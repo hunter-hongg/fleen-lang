@@ -36,7 +36,7 @@ unsafe func demo(): int {
 - `ptr<T>` is a raw pointer type (recognized in type position). It is **non-Copy** and move-only (`clone p` is `CloneOfPointer`). It is **non-storable** (`PtrNotStorable`): no struct fields, array elements, box cells, or globals — a pointer lives in a local, a parameter, or a return value.
 - `addr place` takes the address of a place and yields `ptr<T>`. `addr` rejects immutable bases (`AddrOfImmutable` — parameters are immutable) and `ref`-parameter bases (`AddrOfRefParam`).
 - `deref_ptr p` reads a copy out of the referent; `deref_ptr p = v` writes through the pointer. `deref` remains **box-only**.
-- 0.0.5 defines `addr` over place forms such as locals, globals, direct struct fields, array elements, and box interiors; supported place forms can vary by toolchain build (see `examples/0.0.5/tour`).
+- 0.0.5 defines `addr` over place forms such as locals, globals, direct struct fields, array elements, and box interiors; supported place forms can vary by toolchain build (see [`examples/0.0.5/tour`](https://github.com/hunter-hongg/fleen-lang/tree/master/examples/0.0.5/tour)).
 
 ## 16.3 Safety and boundary rules
 
@@ -60,4 +60,4 @@ Known limit (0.0.5): an `unsafe func` called *through a function value* can esca
 
 ## 16.5 Example
 
-See [examples/0.0.5/tour](../../../examples/0.0.5/tour) (`addr`/`deref_ptr`, local/global places, `unsafe`/`trusted`, move-only `ptr<T>`, `async unsafe` + `PtrAcrossBoundary` note), verified with the 0.0.5 compiler.
+See [`examples/0.0.5/tour`](https://github.com/hunter-hongg/fleen-lang/tree/master/examples/0.0.5/tour) (`addr`/`deref_ptr`, local/global places, `unsafe`/`trusted`, move-only `ptr<T>`, `async unsafe` + `PtrAcrossBoundary` note), verified with the 0.0.5 compiler.

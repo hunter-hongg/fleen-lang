@@ -17,7 +17,7 @@ export default defineConfig({
       locales: {
         root: {
           label: 'English',
-          lang: 'en-US',
+          lang: 'en',
         },
         zh: {
           label: '简体中文',

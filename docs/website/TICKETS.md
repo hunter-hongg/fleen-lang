@@ -223,6 +223,12 @@
 **Depends on**: T05.
 **Refs**: PLAN §1 D4, §8.1。
 
+> **Note**（T07，缺一侧策略，D4/D9）：选择“**构建失败**”而非“隐藏语言切换”。
+> 原因：PLAN D4 要求每页两种语言版本都存在；静默隐藏切换会掩盖内容缺口。
+> `scripts/build-docs.js` 的 D9(c) 在生成期断言 en/zh 章节数一致且逐章对齐；
+> `tests/static-output.mjs` 在构建产物上断言每个非 404 页面都有互指的
+> `hreflang="en"` 与 `hreflang="zh-CN"` alternate，且 peer href 保留当前页面/版本。
+
 ---
 
 ## T08 — Pagefind 搜索 (D6)

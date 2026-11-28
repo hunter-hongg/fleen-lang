@@ -36,7 +36,7 @@ unsafe func demo(): int {
 - `ptr<T>` 是原始指针类型（在类型位置识别）。**非 Copy**、仅 move（`clone p` 报 `CloneOfPointer`）。**不可存储**（`PtrNotStorable`）：不能作为结构体字段、数组元素、box 单元或全局变量，只能存在于局部变量、参数或返回值。
 - `addr place` 取得位置地址并返回 `ptr<T>`。`addr` 拒绝不可变基址（`AddrOfImmutable`——参数不可变）和 `ref` 参数基址（`AddrOfRefParam`）。
 - `deref_ptr p` 读出拷贝；`deref_ptr p = v` 通过指针写入。`deref` 仍**仅用于 box**。
-- 0.0.5 定义了对局部变量、全局变量、直接结构体字段、数组元素、box 内部等位置形式的 `addr`；具体构建对位置形式的支持可能不同（参见 `examples/0.0.5/tour`）。
+- 0.0.5 定义了对局部变量、全局变量、直接结构体字段、数组元素、box 内部等位置形式的 `addr`；具体构建对位置形式的支持可能不同（参见 [`examples/0.0.5/tour`](https://github.com/hunter-hongg/fleen-lang/tree/master/examples/0.0.5/tour)）。
 
 ## 16.3 安全与边界规则
 
@@ -60,4 +60,4 @@ unsafe func demo(): int {
 
 ## 16.5 示例
 
-参见 [examples/0.0.5/tour](../../../examples/0.0.5/tour)（`addr`/`deref_ptr`、局部/全局位置、`unsafe`/`trusted`、仅 move 的 `ptr<T>`、`async unsafe` 与 `PtrAcrossBoundary` 说明），已用 0.0.5 编译器验证。
+参见 [`examples/0.0.5/tour`](https://github.com/hunter-hongg/fleen-lang/tree/master/examples/0.0.5/tour)（`addr`/`deref_ptr`、局部/全局位置、`unsafe`/`trusted`、仅 move 的 `ptr<T>`、`async unsafe` 与 `PtrAcrossBoundary` 说明），已用 0.0.5 编译器验证。

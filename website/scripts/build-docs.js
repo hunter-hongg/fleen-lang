@@ -1,16 +1,25 @@
-// T05 — 构建期：把 lang_docs/<最新版本>/{en,zh} 的 16 章 + README 生成为
-// Starlight docs 集合（root 语言在 src/content/docs/ 根，zh 在 src/content/docs/zh/），
-// 并生成 src/config/sidebar.js（按语言翻译 label，link 不带 locale 前缀，Starlight 自动加）。
+// T06+T07 — 构建期：把 lang_docs/<每个版本>/{en,zh} 的 16 章 + README 生成为
+// Starlight docs 集合。路由布局（slug→locale 由 slug 第一个路径段决定；文档一律放在
+// docs/ 子目录下以匹配 PLAN D3/D4 的 /docs/... 路由）：
+//
+//   英文（root locale）：src/content/docs/docs/<版本>/*.md → /docs/<版本>/<章>
+//                                 src/content/docs/docs/*.md        → /docs/<章>        （仅最新版，D3）
+//   中文（zh locale）：  src/content/docs/zh/docs/<版本>/*.md → /zh/docs/<版本>/<章>
+//                                 src/content/docs/zh/docs/*.md     → /zh/docs/<章>     （仅最新版）
+//
+// 旧版本页面注入 frontmatter（PLAN §8.1）：
+//   banner： “你正在查看 0.0.9 版的文档，最新版为 0.0.11”（双语）
+//   head：   <link rel="canonical" href="<最新版等价页面 /docs/... URL>">（SEO）
+//
+// 最新版同时出现在根路由（/docs/<章>）与 pinned 路由（/docs/<最新版>/<章>）。
+//
 // 零第三方依赖；缺章节、语种不一致、章节互链失效时立即退出非零（构建失败）。
+// 只读 lang_docs，不改写文案（仅把章节互链改写成带版本前缀的 Starlight slug 路径）。
+// 本脚本只清掉它自己生成的文件，绝不触碰 src/content/docs/ 下手写且已提交的页面。
 //
-// 单一事实来源（PLAN D2）：只读 lang_docs，不改写文案（仅把章节互链改写成 Starlight
-// slug 路径）。本脚本只清掉它自己生成的文件，绝不触碰 src/content/docs/ 下
-// 手写且已提交的页面（如 introduction.md）。
-//
-// 断言（PLAN D9，构建即校验）：
+// 断言（PLAN D9）：
 //   (a) 生成的章节互链都指向真实存在的章节 slug（坏链即失败）；
-//   (c) en / zh 章节数一致且逐章序号对齐。
-//   （D9(b) 版本号一致性、(d) 高亮关键字集，由 ci.yml 的 versions job 负责。）
+//   (c) en / zh 章节数一致且逐章序号对齐；每个版本章节数 == CHAPTER_COUNT。
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,32 +28,36 @@ const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
-// quickstart 取自 README 的上手段落（不新写一份上手文档）。该段标题按语种不同
-// （en “Running a Fleen program” / zh “运行 Fleen 程序”），含 cargo fln 与
-// flint run 的安装/运行说明。
 const QUICKSTART_HEADING = { en: 'Running a Fleen program', zh: '运行 Fleen 程序' };
 const CHAPTER_COUNT = 16;
+const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
-function latestVersionIn(langDocsDir) {
-  const versions = readdirSync(langDocsDir).filter((d) => /^\d+\.\d+\.\d+$/.test(d));
-  if (versions.length === 0) {
-    throw new Error(`T05: no versions found under ${langDocsDir}`);
+// 语义版本降序（最新在前）。
+function semverDesc(a, b) {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i += 1) {
+    if (pa[i] !== pb[i]) return pb[i] - pa[i];
   }
-  return versions.sort((a, b) => {
-    const pa = a.split('.').map(Number);
-    const pb = b.split('.').map(Number);
-    for (let i = 0; i < 3; i += 1) {
-      if (pa[i] !== pb[i]) return pb[i] - pa[i];
-    }
-    return 0;
-  })[0];
+  return 0;
+}
+
+function versionsIn(langDocsDir) {
+  if (!existsSync(langDocsDir)) {
+    throw new Error(`T06: lang_docs dir not found: ${langDocsDir}`);
+  }
+  const versions = readdirSync(langDocsDir).filter((d) => VERSION_RE.test(d));
+  if (versions.length === 0) {
+    throw new Error(`T06: no versions found under ${langDocsDir}`);
+  }
+  return versions.sort(semverDesc);
 }
 
 function readUtf8(path) {
   try {
     return readFileSync(path, 'utf8');
   } catch (err) {
-    throw new Error(`T05: cannot read ${path}: ${err.code ?? err.message}`);
+    throw new Error(`T06: cannot read ${path}: ${err.code ?? err.message}`);
   }
 }
 
@@ -54,35 +67,52 @@ function chapterFiles(dir) {
     .sort((a, b) => a.localeCompare(b));
 }
 
-// 章节标题取自 Markdown 一级标题（ticket：不另立一份目录清单）。缺 H1 即失败，
-// 不静默回退成 “Untitled”（那会让侧栏出现无意义条目而不被发现）。
+// 章节标题取自 Markdown 一级标题。缺 H1 即失败，不静默回退成 “Untitled”。
 function firstH1(md, source) {
   const m = md.match(/^#\s+(.+)/m);
-  if (!m) throw new Error(`T05: ${source} has no H1 heading; cannot derive its sidebar title`);
+  if (!m) throw new Error(`T06: ${source} has no H1 heading; cannot derive its sidebar title`);
   return m[1].trim();
 }
 
-// 把章节内部互链 "01-xxx.md" -> "/01-xxx"（Starlight slug 路径），保留锚点。
+// 把章节内部互链 "01-xxx.md" -> "/docs/<版本>/01-xxx"（Starlight slug 路径），保留锚点。
+// 当 version 为空字符串时（最新版发布到根路由），目标为 "/docs/01-xxx"。
+// 当 locale 为 'zh' 时，目标为 "/zh/docs/<版本>/<章>" 或 "/zh/docs/<章>"。
+// slug→locale 由 slug 第一个路径段决定；文档放在 docs/ 子目录下，故 slug 为 docs/...
 // 只改写链接目标，不改动任何文字内容（D2：读仓库 Markdown，不改写文案）。
-function rewriteLinks(md) {
-  return md.replace(/]\((\d\d-[^)]*?)\.md(#.*)?\)/g, (_m, file, anchor = '') => `](/${file}${anchor || ''})`);
+function rewriteLinks(md, { version = '', locale = 'en' } = {}) {
+  const prefix = (locale === 'zh' ? '/zh' : '') + '/docs' + (version ? `/${version}` : '');
+  return md.replace(
+    /]\((\d\d-[^)]*?)\.md(#.*)?\)/g,
+    (_m, file, anchor = '') => `](${prefix}/${file}${anchor || ''})`,
+  );
 }
 
 // D9(a)：改写后的互链必须指向真实生成的章节。返回失效目标列表（空 = 全部可解析）。
-export function brokenCrossLinks(mdFiles) {
-  const slugs = new Set(mdFiles.map((f) => `/${f.name.replace(/\.md$/, '')}`));
-  slugs.add('/'); // README 首页
+// files: [{ name, body }]；name 是内容根下的相对路径
+//   例如 "docs/0.0.11/01-c.md"、"zh/docs/0.0.11/01-c.md"、"docs/01-c.md"。
+export function brokenCrossLinks(files) {
+  const norm = (s) => s.replace(/\/+$/, '') || '/';
+  const slugs = new Set(files.map((f) => norm(`/${f.name.replace(/\.md$/, '')}`)));
+  // 根路由 / docs 入口 / quickstart（最新版发布在 /docs/...）。
+  for (const s of ['/', '/docs', '/zh', '/zh/docs', '/docs/quickstart', '/zh/docs/quickstart']) {
+    slugs.add(norm(s));
+  }
   const broken = [];
-  for (const { name, body } of mdFiles) {
-    for (const [, target] of body.matchAll(/\]\((\/\d\d-[^)#]*)(#[^)]*)?\)/g)) {
-      if (!slugs.has(target)) broken.push(`${name} -> ${target}`);
+  // 匹配章节互链：可带 /zh 语种前缀，/docs 固定根，可带 /<版本>/，后跟章节号
+  //   /docs/02-b            最新页
+  //   /zh/docs/02-b         最新中文页
+  //   /docs/0.0.11/02-b     版本页
+  //   /zh/docs/0.0.11/02-b  版本中文页
+  const linkRe = /\]\(((?:\/zh)?\/docs\/(?:\d+\.\d+\.\d+\/)?\d\d-[^)#]*)(#[^)]*)?\)/g;
+  for (const { name, body } of files) {
+    for (const [, target] of body.matchAll(linkRe)) {
+      if (!slugs.has(norm(target))) broken.push(`${name} -> ${target}`);
     }
   }
   return broken;
 }
 
-// 从 README 抽取 quickstart 段落正文（不含该级标题本身）。缺失即返回 null，
-// 由调用方决定是否让构建失败（本脚本：缺失即失败，避免页面静默消失）。
+// 从 README 抽取 quickstart 段落正文（不含该级标题本身）。缺失即返回 null。
 export function extractQuickstart(readme, heading = QUICKSTART_HEADING.en) {
   const headingRe = /^##\s+(.+)$/gm;
   let start = -1;
@@ -104,110 +134,291 @@ function jsString(s) {
   return JSON.stringify(String(s));
 }
 
-// 清理“上一轮生成的同名文件”，只删生成物本身；手写页面（introduction.md 等，
-// 已提交）保持原样不受影响 —— 绝不整目录 rmSync。
-function cleanGenerated(contentDir, zhContentDir) {
-  if (existsSync(contentDir)) {
-    for (const entry of readdirSync(contentDir)) {
-      if (/^\d\d-.*\.md$/.test(entry) || entry === 'index.md' || entry === 'quickstart.md') {
-        rmSync(join(contentDir, entry), { force: true });
+function isGeneratedDocFile(name) {
+  return name === 'index.md' || name === 'quickstart.md' || /^\d\d-.*\.md$/.test(name);
+}
+
+// 清理“上一轮生成的同名文件”，只删生成物本身；手写页面（introduction.md 等，已提交）
+// 保持原样不受影响 —— 绝不整目录 rmSync。
+// 清理范围：contentDir/docs/（en）、contentDir/zh/docs/（zh）下的生成文件与版本子目录，
+// 以及 contentDir/zh/ 下的旧版生成文件（迁移兼容）。zh/ 目录本身不整体删除，避免误删
+// 手写的 zh 页面（Standards Finding 3）。
+function cleanGenerated(contentDir) {
+  const cleanDir = (dir) => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      if (isGeneratedDocFile(entry)) {
+        rmSync(full, { force: true });
+      } else if (VERSION_RE.test(entry)) {
+        rmSync(full, { recursive: true, force: true });
       }
     }
+  };
+
+  // 迁移兼容：旧结构把生成文件放在 contentDir 根与 zh/ 根。
+  cleanDir(contentDir);
+  const zhDir = join(contentDir, 'zh');
+  cleanDir(zhDir);
+
+  // 新结构：生成文件放在 docs/ 子目录下。
+  cleanDir(join(contentDir, 'docs'));
+  cleanDir(join(zhDir, 'docs'));
+
+  mkdirSync(join(contentDir, 'docs'), { recursive: true });
+  mkdirSync(join(zhDir, 'docs'), { recursive: true });
+}
+
+// 旧版本横幅文本（PLAN §8.1）。
+function bannerText(locale, version, latestVersion) {
+  if (locale === 'zh') {
+    return `你正在查看 ${version} 版的文档，最新版为 ${latestVersion}。`;
   }
-  rmSync(zhContentDir, { recursive: true, force: true });
-  mkdirSync(zhContentDir, { recursive: true });
+  return `You are viewing documentation for version ${version}. The latest version is ${latestVersion}.`;
+}
+
+// 最新版等价页面的 canonical URL（/docs/... 根路由，不带版本前缀，D3）。
+function canonicalUrl(locale, chapterSlug) {
+  const base = (locale === 'zh' ? '/zh' : '') + '/docs';
+  const slug = chapterSlug ? chapterSlug.replace(/^\/+|\/+$/g, '') : '';
+  const path = slug ? `${base}/${slug}/` : `${base}/`;
+  return `https://fleen-lang.github.io${path.replace(/\/+/g, '/')}`;
+}
+
+const LOCALE_PREFIX = { en: '', zh: '/zh' };
+const DOCS_BASE = '/docs';
+
+function docsPath(locale, ...segments) {
+  const seg = segments.filter(Boolean).join('/');
+  return `${LOCALE_PREFIX[locale]}${DOCS_BASE}/${seg ? `${seg}/` : ''}`.replace(/\/+/g, '/');
+}
+
+function sidebarLink(...segments) {
+  const seg = segments.filter(Boolean).join('/');
+  return `${DOCS_BASE}/${seg ? seg : ''}`.replace(/\/+/g, '/');
+}
+
+// 为单个 (版本, 语种) 生成所有页面，返回 { files, items }。
+function generateVersion(locale, versionDir, outDir, version, latestVersion, isLatest) {
+  const readme = readUtf8(join(versionDir, locale, 'README.md'));
+  const title = firstH1(readme, `${locale}/README.md`);
+
+  const isOld = version !== latestVersion;
+  const localeDir = locale === 'zh' ? 'zh/' : '';
+
+  const files = [];
+  const items = []; // { label, link, zhLabel }
+
+  // README 作为文档首页（/docs/<版本>/ 或 /docs/）。
+  const readmeLinked = rewriteLinks(readme, { version, locale });
+  const indexExtra = isOld
+    ? `\nbanner: { content: ${jsString(bannerText(locale, version, latestVersion))} }\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, '')}" } }]`
+    : isLatest
+      ? `\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, '')}" } }]`
+      : '';
+  writeFileSync(
+    join(outDir, 'index.md'),
+    `---\ntitle: ${jsString(title)}${indexExtra}\n---\n\n${readmeLinked}\n`,
+  );
+  files.push({ name: `${localeDir}docs/${version}/index.md`, body: readmeLinked });
+  items.push({ label: 'Overview', link: isLatest ? DOCS_BASE : sidebarLink(version), zhLabel: '概览' });
+
+  const chaps = chapterFiles(join(versionDir, locale));
+  if (chaps.length !== CHAPTER_COUNT) {
+    throw new Error(
+      `T06: expected ${CHAPTER_COUNT} chapters for ${locale}/${version}, got ${chaps.length}`,
+    );
+  }
+
+  for (let i = 0; i < chaps.length; i += 1) {
+    const f = chaps[i];
+    const md = readUtf8(join(versionDir, locale, f));
+    const chapTitle = firstH1(md, f);
+    const linked = rewriteLinks(md, { version, locale });
+    const chapSlug = f.replace(/\.md$/, '');
+    const chapExtra = isOld
+      ? `\nbanner: { content: ${jsString(bannerText(locale, version, latestVersion))} }\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, chapSlug)}" } }]`
+      : isLatest
+        ? `\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, chapSlug)}" } }]`
+        : '';
+    let body = linked;
+    if (isOld) {
+      const latestLink = docsPath(locale, chapSlug);
+      body = `${linked}\n\n> [前往最新版 ${latestVersion} 同页](${latestLink}) | [Go to latest version ${latestVersion}](${latestLink})`;
+    }
+    writeFileSync(join(outDir, f), `---\ntitle: ${jsString(chapTitle)}${chapExtra}\n---\n\n${body}\n`);
+    files.push({ name: `${localeDir}docs/${version}/${f}`, body });
+    items.push({
+      label: chapTitle,
+      link: isLatest ? sidebarLink(chapSlug) : sidebarLink(version, chapSlug),
+      zhLabel: locale === 'zh' ? chapTitle : '',
+    });
+  }
+
+  // /docs/<版本>/quickstart
+  const qs = extractQuickstart(readme, QUICKSTART_HEADING[locale]);
+  if (!qs) {
+    throw new Error(
+      `T06: ${locale} README for ${version} has no '## ${QUICKSTART_HEADING[locale]}' section for /${version}/quickstart`,
+    );
+  }
+  const qsExtra = isOld
+    ? `\nbanner: { content: ${jsString(bannerText(locale, version, latestVersion))} }\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, 'quickstart')}" } }]`
+    : isLatest
+      ? `\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, 'quickstart')}" } }]`
+      : '';
+  let qsBody = qs;
+  if (isOld) {
+    const latestLink = docsPath(locale, 'quickstart');
+    qsBody = `${qs}\n\n> [前往最新版 ${latestVersion} 同页](${latestLink}) | [Go to latest version ${latestVersion}](${latestLink})`;
+  }
+  writeFileSync(join(outDir, 'quickstart.md'), `---\ntitle: Quick Start${qsExtra}\n---\n\n${qsBody}\n`);
+  files.push({ name: `${localeDir}docs/${version}/quickstart.md`, body: qsBody });
+  items.push({
+    label: 'Quick Start',
+    link: isLatest ? sidebarLink('quickstart') : sidebarLink(version, 'quickstart'),
+    zhLabel: '快速开始',
+  });
+
+  return { files, items };
+}
+
+// 最新版同时发布到根路由（/docs/<章>、/zh/docs/<章>）。
+// D3：/docs/<章> 自身 canonical 指向自己；根路由首页同理。
+function publishLatestRoot(locale, versionDir, rootOutDir) {
+  const readme = readUtf8(join(versionDir, locale, 'README.md'));
+  const localeDir = locale === 'zh' ? 'zh/' : '';
+  const files = [];
+
+  const readmeLinked = rewriteLinks(readme, { locale });
+  writeFileSync(
+    join(rootOutDir, 'index.md'),
+    `---\ntitle: ${jsString(firstH1(readme, `${locale}/README.md`))}\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, '')}" } }]\n---\n\n${readmeLinked}\n`,
+  );
+  files.push({ name: `${localeDir}docs/index.md`, body: readmeLinked });
+
+  const chaps = chapterFiles(join(versionDir, locale));
+  if (chaps.length !== CHAPTER_COUNT) {
+    throw new Error(
+      `T06: expected ${CHAPTER_COUNT} chapters for ${locale}/${versionDir}, got ${chaps.length}`,
+    );
+  }
+  for (let i = 0; i < chaps.length; i += 1) {
+    const f = chaps[i];
+    const md = readUtf8(join(versionDir, locale, f));
+    const chapLinked = rewriteLinks(md, { locale });
+    const chapSlug = f.replace(/\.md$/, '');
+    writeFileSync(
+      join(rootOutDir, f),
+      `---\ntitle: ${jsString(firstH1(md, f))}\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, chapSlug)}" } }]\n---\n\n${chapLinked}\n`,
+    );
+    files.push({ name: `${localeDir}docs/${f}`, body: chapLinked });
+  }
+
+  const qs = extractQuickstart(readme, QUICKSTART_HEADING[locale]);
+  if (!qs) {
+    throw new Error(`T06: ${locale} README lacks quickstart section`);
+  }
+  const qsBlurb =
+    locale === 'zh'
+      ? `本文是[完整参考](${docsPath('zh')})的节选。完整的语言指南请见该页。`
+      : `An excerpt of the [full reference](${docsPath('en')}). See that page for the complete guide.`;
+  writeFileSync(
+    join(rootOutDir, 'quickstart.md'),
+    `---\ntitle: Quick Start\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, 'quickstart')}" } }]\n---\n\n${qsBlurb}\n\n${qs}\n`,
+  );
+  files.push({ name: `${localeDir}docs/quickstart.md`, body: qs });
+
+  return files;
+}
+
+function assertVersionChapters(versionDir, version) {
+  for (const locale of ['en', 'zh']) {
+    const dir = join(versionDir, locale);
+    const chaps = chapterFiles(dir);
+    const nums = chaps.map((f) => Number(f.slice(0, 2)));
+    const expected = Array.from({ length: CHAPTER_COUNT }, (_, i) => i + 1);
+    if (chaps.length !== CHAPTER_COUNT || nums.some((n, i) => n !== expected[i])) {
+      throw new Error(
+        `T06: ${locale}/${version} must contain chapters 01..${String(CHAPTER_COUNT).padStart(2, '0')}; got ${chaps.length} [${nums.join(',')}]`,
+      );
+    }
+  }
+  const enNums = chapterFiles(join(versionDir, 'en')).map((f) => Number(f.slice(0, 2)));
+  const zhNums = chapterFiles(join(versionDir, 'zh')).map((f) => Number(f.slice(0, 2)));
+  if (enNums.length !== zhNums.length || enNums.some((n, i) => n !== zhNums[i])) {
+    throw new Error(
+      `T06: ${version} en/zh chapter numbers misaligned: en=${enNums.join(',')} zh=${zhNums.join(',')}`,
+    );
+  }
 }
 
 // 主流程，返回统计供测试断言；不依赖 process.exit。
-// paths 覆盖默认目录，供测试注入临时 lang_docs / 输出目录（其余调用方用真实仓库布局）。
+// paths 覆盖默认目录，供测试注入临时 lang_docs / 输出目录。
 export function run(paths = {}) {
   const websiteDir = paths.websiteDir ?? WEBSITE_DIR;
   const langDocsDir = paths.langDocsDir ?? join(paths.root ?? ROOT, 'lang_docs');
   const contentDir = paths.contentDir ?? join(websiteDir, 'src', 'content', 'docs');
-  const zhContentDir = join(contentDir, 'zh');
   const sidebarPath = paths.sidebarPath ?? join(websiteDir, 'src', 'config', 'sidebar.js');
 
-  const VERSION = latestVersionIn(langDocsDir);
-  const versionDir = join(langDocsDir, VERSION);
+  const versions = versionsIn(langDocsDir);
+  const latestVersion = versions[0];
 
-  cleanGenerated(contentDir, zhContentDir);
+  cleanGenerated(contentDir);
 
-  const readmeEn = readUtf8(join(versionDir, 'en', 'README.md'));
-  const readmeZh = readUtf8(join(versionDir, 'zh', 'README.md'));
+  const allFiles = []; // { name, body } 用于 D9(a)
+  const versionSidebar = {}; // version -> { en: items, zh: items }
 
-  const items = [];
-  const generated = [];
+  for (const version of versions) {
+    const versionDir = join(langDocsDir, version);
+    const isLatest = version === latestVersion;
+    assertVersionChapters(versionDir, version); // D9(c) + T06: every version has 01..16 in both locales
 
-  // README 作为文档首页（slug 根 /）：root(英文) 在 content/docs/ 根，zh 在 content/docs/zh/
-  // 侧栏 label 用固定词 Overview，而非把整条版本横幅 H1 塞进导航。
-  writeFileSync(join(contentDir, 'index.md'), `---\ntitle: ${jsString(firstH1(readmeEn, 'en/README.md'))}\n---\n\n${rewriteLinks(readmeEn)}\n`);
-  writeFileSync(join(zhContentDir, 'index.md'), `---\ntitle: ${jsString(firstH1(readmeZh, 'zh/README.md'))}\n---\n\n${rewriteLinks(readmeZh)}\n`);
-  items.push({ label: 'Overview', link: '/', zhLabel: '概览' });
+    const enOut = join(contentDir, 'docs', version);
+    const zhOut = join(contentDir, 'zh', 'docs', version);
+    mkdirSync(enOut, { recursive: true });
+    mkdirSync(zhOut, { recursive: true });
 
-  const chapsEn = chapterFiles(join(versionDir, 'en'));
-  const chapsZh = chapterFiles(join(versionDir, 'zh'));
-  if (chapsEn.length !== CHAPTER_COUNT || chapsZh.length !== CHAPTER_COUNT) {
-    throw new Error(
-      `T05: expected ${CHAPTER_COUNT} chapters per locale (got ${chapsEn.length} en / ${chapsZh.length} zh)`,
-    );
-  }
+    const enResult = generateVersion('en', versionDir, enOut, version, latestVersion, isLatest);
+    const zhResult = generateVersion('zh', versionDir, zhOut, version, latestVersion, isLatest);
 
-  const chapterNum = (f) => Number(f.slice(0, 2));
+    versionSidebar[version] = { en: enResult.items, zh: zhResult.items };
+    allFiles.push(...enResult.files, ...zhResult.files);
 
-  for (let i = 0; i < CHAPTER_COUNT; i += 1) {
-    const fEn = chapsEn[i];
-    const fZh = chapsZh[i];
-    if (chapterNum(fEn) !== chapterNum(fZh)) {
-      throw new Error(`T05: chapter order mismatch en ${fEn} vs zh ${fZh}`);
+    if (isLatest) {
+      const enRootOut = join(contentDir, 'docs');
+      const zhRootOut = join(contentDir, 'zh', 'docs');
+      mkdirSync(enRootOut, { recursive: true });
+      mkdirSync(zhRootOut, { recursive: true });
+      allFiles.push(...publishLatestRoot('en', versionDir, enRootOut));
+      allFiles.push(...publishLatestRoot('zh', versionDir, zhRootOut));
     }
-
-    const mdEn = readUtf8(join(versionDir, 'en', fEn));
-    const mdZh = readUtf8(join(versionDir, 'zh', fZh));
-    const titleEn = firstH1(mdEn, fEn);
-    const titleZh = firstH1(mdZh, fZh);
-    const linkedEn = rewriteLinks(mdEn);
-    const linkedZh = rewriteLinks(mdZh);
-
-    writeFileSync(join(contentDir, fEn), `---\ntitle: ${jsString(titleEn)}\n---\n\n${linkedEn}\n`);
-    writeFileSync(join(zhContentDir, fZh), `---\ntitle: ${jsString(titleZh)}\n---\n\n${linkedZh}\n`);
-    generated.push({ name: fEn, body: linkedEn });
-    generated.push({ name: `zh/${fZh}`, body: linkedZh });
-
-    items.push({ label: titleEn, link: `/${fEn.replace(/\.md$/, '')}`, zhLabel: titleZh });
   }
 
-  // /docs/quickstart：内容取自 README 的上手段落（不新写一份上手文档）。
-  // 两侧任一缺失即构建失败（D9：fail loudly，不静默跳过 ticket 要求的路由）。
-  // 该段在 README（文档首页）里也渲染，为遵守 D2「一个概念只写一次，其余位置链接过去」，
-  // quickstart 页顶部指向完整参考首页，而非当作第二份独立上手文档。
-  const qsEn = extractQuickstart(readmeEn, QUICKSTART_HEADING.en);
-  const qsZh = extractQuickstart(readmeZh, QUICKSTART_HEADING.zh);
-  if (!qsEn) throw new Error(`T05: en README has no '## ${QUICKSTART_HEADING.en}' section for /quickstart`);
-  if (!qsZh) throw new Error(`T05: zh README has no '## ${QUICKSTART_HEADING.zh}' section for /quickstart`);
-  writeFileSync(
-    join(contentDir, 'quickstart.md'),
-    `---\ntitle: Quick Start\n---\n\nAn excerpt of the [full reference](/). See that page for the complete guide.\n\n${qsEn}\n`,
-  );
-  writeFileSync(
-    join(zhContentDir, 'quickstart.md'),
-    `---\ntitle: Quick Start\n---\n\n本文是[完整参考](/zh/)的节选。完整的语言指南请见该页。\n\n${qsZh}\n`,
-  );
-  items.push({ label: 'Quick Start', link: '/quickstart', zhLabel: '快速开始' });
-
-  // D9(a)：章节互链必须都能解析到真实章节，否则构建失败。
-  const broken = brokenCrossLinks(generated);
-  if (broken.length > 0) {
-    throw new Error(`T05: ${broken.length} broken chapter cross-link(s):\n  ${broken.join('\n  ')}`);
-  }
-
-  // 生成侧栏配置（Starlight 期待数组；label 英文，translations.zh 中文；link 根路径）
+  // 生成侧栏配置：首个条目为“版本”分组（列出所有真实存在的版本），随后是最新版章节。
   const lines = [
-    '// Auto-generated by scripts/build-docs.js (T05). Do not edit by hand.',
+    '// Auto-generated by scripts/build-docs.js (T06/T07). Do not edit by hand.',
     'export const docsSidebar = [',
   ];
-  for (const it of items) {
+
+  lines.push(`  { label: "Versions", translations: { zh: "版本" }, items: [`);
+  for (let i = 0; i < versions.length; i += 1) {
+    const v = versions[i];
+    const last = i === versions.length - 1;
     lines.push(
-      `  { label: ${jsString(it.label)}, link: ${jsString(it.link)}, translations: { zh: ${jsString(it.zhLabel)} } },`,
+      `    { label: ${jsString(v)}, link: ${jsString(sidebarLink(v))}, translations: { zh: ${jsString(v)} } }${last ? '' : ','}`,
+    );
+  }
+  lines.push(`  ],},`);
+
+  const latestItems = versionSidebar[latestVersion];
+  const enItems = latestItems.en;
+  const zhItems = latestItems.zh;
+  for (let i = 0; i < enItems.length; i += 1) {
+    const en = enItems[i];
+    const zh = zhItems[i];
+    lines.push(
+      `  { label: ${jsString(en.label)}, link: ${jsString(en.link)}, translations: { zh: ${jsString(zh.zhLabel || en.label)} } },`,
     );
   }
   lines.push('];');
@@ -215,11 +426,39 @@ export function run(paths = {}) {
   mkdirSync(dirname(sidebarPath), { recursive: true });
   writeFileSync(sidebarPath, lines.join('\n') + '\n');
 
-  return { version: VERSION, chapters: CHAPTER_COUNT, sidebarEntries: items.length };
+  // D9(c) post-loop guard (actionable): latest sidebar must expose 16 chapters in both locales.
+  const chapRe = /\d\d-/;
+  const enSidebarChaps = enItems.filter((it) => chapRe.test(it.link));
+  const zhSidebarChaps = zhItems.filter((it) => chapRe.test(it.link));
+  const chapNum = (link) => Number(link.match(/\d\d/)?.[0]);
+  if (
+    enSidebarChaps.length !== CHAPTER_COUNT ||
+    zhSidebarChaps.length !== CHAPTER_COUNT ||
+    enSidebarChaps.some((e, i) => chapNum(e.link) !== chapNum(zhSidebarChaps[i].link))
+  ) {
+    throw new Error(
+      `T06: latest ${latestVersion} sidebar chapter mismatch: en=${enSidebarChaps.length} [${enSidebarChaps.map((e) => chapNum(e.link)).join(',')}], zh=${zhSidebarChaps.length} [${zhSidebarChaps.map((e) => chapNum(e.link)).join(',')}]`,
+    );
+  }
+
+  // D9(a)：章节互链必须都能解析到真实章节，否则构建失败。
+  const broken = brokenCrossLinks(allFiles);
+  if (broken.length > 0) {
+    throw new Error(`T06: ${broken.length} broken chapter cross-link(s):\n  ${broken.join('\n  ')}`);
+  }
+
+  return {
+    version: latestVersion,
+    versions,
+    chapters: CHAPTER_COUNT,
+    sidebarEntries: enItems.length,
+  };
 }
 
 // 仅在作为脚本直接执行时运行（测试通过 import { run } 复用，避免副作用）。
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { version, chapters, sidebarEntries } = run();
-  console.log(`T05 OK: ${version} — ${chapters} chapters, ${sidebarEntries} sidebar entries (root + zh)`);
+  const { version, versions, chapters, sidebarEntries } = run();
+  console.log(
+    `T06 OK: latest=${version} (${versions.join(', ')}) — ${chapters} chapters, ${sidebarEntries} sidebar entries`,
+  );
 }

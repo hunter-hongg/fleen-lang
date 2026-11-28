@@ -1,9 +1,11 @@
-// T05 generator assertions (run without a build; Node stdlib only).
+// T05-T07 generator assertions (run without a build; Node stdlib only).
 // Covers the logic the D9 build gate depends on:
 //   - chapter cross-link rewriting + the D9(a) broken-link assertion
 //   - quickstart extraction from the README's getting-started section
 //   - end-to-end run(): chapter/quickstart/sidebar emission + loud failure
 //     on a missing chapter (D9c) and on a missing quickstart section.
+//   - T06/T07: versioned layout, old-version banner/canonical, zh quickstart
+//     locale blurb, per-version chapter-count guard, zh hand-written preservation.
 // Run: node --test tests/build-docs.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,27 +33,28 @@ cargo fln hello.fln
 
 test('brokenCrossLinks flags chapter links that point at no generated chapter', () => {
   const files = [
-    { name: '01-a.md', body: 'see [b](/02-b) and [missing](/99-nope)' },
-    { name: '02-b.md', body: 'back to [a](/01-a#anchor)' },
+    { name: 'docs/01-a.md', body: 'see [b](/docs/02-b) and [missing](/docs/99-nope)' },
+    { name: 'docs/02-b.md', body: 'back to [a](/docs/01-a#anchor)' },
   ];
-  assert.deepEqual(brokenCrossLinks(files), ['01-a.md -> /99-nope']);
+  assert.deepEqual(brokenCrossLinks(files), ['docs/01-a.md -> /docs/99-nope']);
 });
 
-test('brokenCrossLinks accepts the README root link and anchored chapter links', () => {
+test('brokenCrossLinks accepts docs root, quickstart, and anchored chapter links', () => {
   const files = [
-    { name: '01-a.md', body: '[home](/) [b](/02-b#section)' },
-    { name: '02-b.md', body: '[a](/01-a)' },
+    { name: 'docs/01-a.md', body: '[home](/docs/) [qs](/docs/quickstart) [b](/docs/02-b#section)' },
+    { name: 'docs/02-b.md', body: '[a](/docs/01-a)' },
   ];
   assert.deepEqual(brokenCrossLinks(files), []);
 });
 
-test('brokenCrossLinks checks both locales', () => {
+test('brokenCrossLinks checks both locales and versioned paths', () => {
   const files = [
-    { name: '01-a.md', body: '[ok](/02-b)' },
-    { name: 'zh/01-a.md', body: '[broken](/03-nope)' },
-    { name: '02-b.md', body: '' },
+    { name: 'docs/0.0.1/01-a.md', body: '[ok](/docs/0.0.1/02-b)' },
+    { name: 'zh/docs/0.0.1/01-a.md', body: '[broken](/zh/docs/0.0.1/03-nope)' },
+    { name: 'docs/0.0.1/02-b.md', body: '' },
+    { name: 'zh/docs/0.0.1/02-b.md', body: '' },
   ];
-  assert.deepEqual(brokenCrossLinks(files), ['zh/01-a.md -> /03-nope']);
+  assert.deepEqual(brokenCrossLinks(files), ['zh/docs/0.0.1/01-a.md -> /zh/docs/0.0.1/03-nope']);
 });
 
 test('extractQuickstart returns only the getting-started section body', () => {
@@ -66,11 +69,7 @@ test('extractQuickstart returns null when the section is absent', () => {
   assert.equal(extractQuickstart('# T\n\n## Contents\n\nx\n'), null);
 });
 
-// Build a fake lang_docs/<version>/{en,zh} tree with 16 chapters + a README
-// whose getting-started section is present, then run the generator into temp dirs.
-function makeFakeRepo({ dropChapter16 = false, dropQuickstart = false } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'fleen-docsgen-'));
-  const versionDir = join(root, 'lang_docs', '0.0.0');
+function writeVersion(versionDir, { dropChapter16 = false, dropQuickstart = false, dropChapter16ZhOnly = false } = {}) {
   for (const loc of ['en', 'zh']) {
     mkdirSync(join(versionDir, loc), { recursive: true });
     const heading = loc === 'en' ? 'Running a Fleen program' : '运行 Fleen 程序';
@@ -78,17 +77,23 @@ function makeFakeRepo({ dropChapter16 = false, dropQuickstart = false } = {}) {
       join(versionDir, loc, 'README.md'),
       dropQuickstart ? '# T\n\n## Contents\n\nx\n' : `${README_BODY.replace('Running a Fleen program', heading)}\n`,
     );
-    for (let i = 1; i <= (dropChapter16 ? 15 : 16); i += 1) {
+    const max = dropChapter16 || (dropChapter16ZhOnly && loc === 'zh') ? 15 : 16;
+    for (let i = 1; i <= max; i += 1) {
       const n = String(i).padStart(2, '0');
       const next = i === 16 ? '01' : String(i + 1).padStart(2, '0');
       const title = loc === 'en' ? `Chapter ${n}` : `第 ${n} 章`;
-      writeFileSync(join(versionDir, loc, `${n}-c.md`), `# ${title}\n\nLink to [other](/${next}-c).\n`);
+      writeFileSync(join(versionDir, loc, `${n}-c.md`), `# ${title}\n\nLink to [other](${next}-c.md).\n`);
     }
   }
+}
+
+function makeFakeRepo(opts = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'fleen-docsgen-'));
+  writeVersion(join(root, 'lang_docs', '0.0.0'), opts);
   return { root };
 }
 
-test('run() emits 16 chapters, quickstart and an 18-entry sidebar', () => {
+test('run() emits versioned + latest-root docs, quickstart, and sidebar under /docs', () => {
   const { root } = makeFakeRepo();
   const langDocs = join(root, 'lang_docs');
   const contentDir = join(root, 'content');
@@ -101,30 +106,77 @@ test('run() emits 16 chapters, quickstart and an 18-entry sidebar', () => {
 
   for (let i = 1; i <= 16; i += 1) {
     const n = String(i).padStart(2, '0');
-    assert.ok(existsSync(join(contentDir, `${n}-c.md`)), `missing en ${n}`);
-    assert.ok(existsSync(join(contentDir, 'zh', `${n}-c.md`)), `missing zh ${n}`);
+    assert.ok(existsSync(join(contentDir, 'docs', `${n}-c.md`)), `missing en latest ${n}`);
+    assert.ok(existsSync(join(contentDir, 'zh', 'docs', `${n}-c.md`)), `missing zh latest ${n}`);
+    assert.ok(existsSync(join(contentDir, 'docs', '0.0.0', `${n}-c.md`)), `missing en versioned ${n}`);
+    assert.ok(existsSync(join(contentDir, 'zh', 'docs', '0.0.0', `${n}-c.md`)), `missing zh versioned ${n}`);
   }
-  assert.ok(existsSync(join(contentDir, 'index.md')));
-  assert.ok(existsSync(join(contentDir, 'quickstart.md')));
+  assert.ok(existsSync(join(contentDir, 'docs', 'index.md')));
+  assert.ok(existsSync(join(contentDir, 'docs', 'quickstart.md')));
+  assert.ok(existsSync(join(contentDir, 'zh', 'docs', 'quickstart.md')));
 
   const sidebar = readFileSync(sidebarPath, 'utf8');
   assert.match(sidebar, /export const docsSidebar = \[/);
-  assert.match(sidebar, /"\/quickstart"/);
-  assert.match(sidebar, /"\/01-c"/);
+  assert.match(sidebar, /"\/docs\/quickstart"/);
+  assert.match(sidebar, /"\/docs\/01-c"/);
+  assert.match(sidebar, /"\/docs\/0.0.0"/);
 
-  // the rewritten cross-link in the generated chapter resolves (D9a)
-  const gen = readFileSync(join(contentDir, '01-c.md'), 'utf8');
-  assert.match(gen, /\]\(\/02-c\)/);
+  const gen = readFileSync(join(contentDir, 'docs', '01-c.md'), 'utf8');
+  assert.match(gen, /\]\(\/docs\/02-c\)/);
+  assert.match(gen, /rel: "canonical"/);
 
   rmSync(root, { recursive: true, force: true });
 });
 
-test('run() fails loudly when a chapter is missing (D9c)', () => {
+test('run() preserves hand-written tracked pages in contentDir (does not rmSync the tree)', () => {
+  const { root } = makeFakeRepo();
+  const langDocs = join(root, 'lang_docs');
+  const contentDir = join(root, 'content');
+  mkdirSync(contentDir, { recursive: true });
+  const handwritten = join(contentDir, 'introduction.md');
+  writeFileSync(handwritten, '---\ntitle: Introduction\n---\n\nhand-written, must survive a rebuild\n');
+
+  run({ langDocsDir: langDocs, contentDir, sidebarPath: join(root, 'sidebar.js') });
+
+  assert.ok(existsSync(handwritten), 'generator deleted a hand-written page');
+  assert.equal(readFileSync(handwritten, 'utf8'), '---\ntitle: Introduction\n---\n\nhand-written, must survive a rebuild\n');
+
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('run() preserves hand-written zh pages (Standards Finding 3 regression)', () => {
+  const { root } = makeFakeRepo();
+  const langDocs = join(root, 'lang_docs');
+  const contentDir = join(root, 'content');
+  mkdirSync(join(contentDir, 'zh'), { recursive: true });
+  const handwrittenZh = join(contentDir, 'zh', 'introduction.md');
+  writeFileSync(handwrittenZh, '---\ntitle: 介绍\n---\n\nzh hand-written\n');
+
+  run({ langDocsDir: langDocs, contentDir, sidebarPath: join(root, 'sidebar.js') });
+
+  assert.ok(existsSync(handwrittenZh), 'generator deleted a hand-written zh page');
+  assert.equal(readFileSync(handwrittenZh, 'utf8'), '---\ntitle: 介绍\n---\n\nzh hand-written\n');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('run() fails loudly when a chapter is missing (D9c, per-version)', () => {
   const { root } = makeFakeRepo({ dropChapter16: true });
   const langDocs = join(root, 'lang_docs');
   assert.throws(
     () => run({ langDocsDir: langDocs, contentDir: join(root, 'content'), sidebarPath: join(root, 'sidebar.js') }),
-    /expected 16 chapters per locale/,
+    /en\/0\.0\.0 must contain chapters 01\.\.16; got 15/,
+  );
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('run() fails loudly when an old version is missing a chapter in both locales (Standards Finding 2)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fleen-docsgen-'));
+  writeVersion(join(root, 'lang_docs', '0.0.1')); // latest, complete
+  writeVersion(join(root, 'lang_docs', '0.0.0'), { dropChapter16: true }); // old, missing in both
+  const langDocs = join(root, 'lang_docs');
+  assert.throws(
+    () => run({ langDocsDir: langDocs, contentDir: join(root, 'content'), sidebarPath: join(root, 'sidebar.js') }),
+    /en\/0\.0\.0 must contain chapters 01\.\.16; got 15/,
   );
   rmSync(root, { recursive: true, force: true });
 });
@@ -139,19 +191,42 @@ test('run() fails loudly when the README lacks a quickstart section (ticket /qui
   rmSync(root, { recursive: true, force: true });
 });
 
-test('run() preserves hand-written tracked pages in contentDir (does not rmSync the tree)', () => {
+test('run() emits locale-correct zh root quickstart blurb (Standards Finding 1)', () => {
   const { root } = makeFakeRepo();
   const langDocs = join(root, 'lang_docs');
   const contentDir = join(root, 'content');
-  mkdirSync(contentDir, { recursive: true });
-  const handwritten = join(contentDir, 'introduction.md');
-  writeFileSync(handwritten, '---\ntitle: Introduction\n---\n\nhand-written, must survive a rebuild\n');
-
   run({ langDocsDir: langDocs, contentDir, sidebarPath: join(root, 'sidebar.js') });
 
-  // A previous version rmSync'd the whole contentDir, deleting this tracked page.
-  assert.ok(existsSync(handwritten), 'generator deleted a hand-written page');
-  assert.equal(readFileSync(handwritten, 'utf8'), '---\ntitle: Introduction\n---\n\nhand-written, must survive a rebuild\n');
+  const zhQs = readFileSync(join(contentDir, 'zh', 'docs', 'quickstart.md'), 'utf8');
+  assert.match(zhQs, /本文是\[完整参考\]\(\/zh\/docs\/\)的节选/);
+  assert.doesNotMatch(zhQs, /An excerpt of the \[full reference\]\(\/\)/);
+
+  const enQs = readFileSync(join(contentDir, 'docs', 'quickstart.md'), 'utf8');
+  assert.match(enQs, /An excerpt of the \[full reference\]\(\/docs\/\)/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('run() emits old-version banner, canonical to latest, and latest link (T06)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fleen-docsgen-'));
+  writeVersion(join(root, 'lang_docs', '0.0.1')); // latest
+  writeVersion(join(root, 'lang_docs', '0.0.0')); // old
+  const langDocs = join(root, 'lang_docs');
+  const contentDir = join(root, 'content');
+  run({ langDocsDir: langDocs, contentDir, sidebarPath: join(root, 'sidebar.js') });
+
+  const oldEn = readFileSync(join(contentDir, 'docs', '0.0.0', '01-c.md'), 'utf8');
+  assert.match(oldEn, /banner: \{ content: "You are viewing documentation for version 0\.0\.0\. The latest version is 0\.0\.1\."/);
+  assert.match(oldEn, /rel: "canonical", href: "https:\/\/fleen-lang\.github\.io\/docs\/01-c\/"/);
+  assert.match(oldEn, /\[前往最新版 0\.0\.1 同页\]\(\/docs\/01-c\/\)/);
+
+  const oldZh = readFileSync(join(contentDir, 'zh', 'docs', '0.0.0', '01-c.md'), 'utf8');
+  assert.match(oldZh, /你正在查看 0\.0\.0 版的文档，最新版为 0\.0\.1。/);
+  assert.match(oldZh, /https:\/\/fleen-lang\.github\.io\/zh\/docs\/01-c\/"/);
+  assert.match(oldZh, /\(\/zh\/docs\/01-c\/\)/);
+
+  const latestEn = readFileSync(join(contentDir, 'docs', '01-c.md'), 'utf8');
+  assert.doesNotMatch(latestEn, /banner:/);
+  assert.match(latestEn, /rel: "canonical", href: "https:\/\/fleen-lang\.github\.io\/docs\/01-c\/"/);
 
   rmSync(root, { recursive: true, force: true });
 });
