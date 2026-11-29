@@ -9,16 +9,17 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "node scripts/build-docs.js && node scripts/homepage.js && node scripts/fleen-grammar.js && node scripts/download.js && node scripts/releases.js && astro build",
+    "build": "node scripts/build-docs.js && node scripts/homepage.js && node scripts/fleen-grammar.js && node scripts/download.js && node scripts/releases.js && node scripts/examples.js && astro build",
     "build-docs": "node scripts/build-docs.js",
-    "test": "node --test tests/build-docs.mjs tests/homepage.mjs tests/fleen-grammar.mjs tests/download.mjs tests/releases.mjs",
+    "test": "node --test tests/build-docs.mjs tests/homepage.mjs tests/fleen-grammar.mjs tests/download.mjs tests/releases.mjs tests/examples.mjs",
     "test-static": "node tests/static-output.mjs",
     "preview": "astro preview",
     "check": "astro check",
     "homepage": "node scripts/homepage.js",
     "grammar": "node scripts/fleen-grammar.js",
     "download": "node scripts/download.js",
-    "releases": "node scripts/releases.js"
+    "releases": "node scripts/releases.js",
+    "examples": "node scripts/examples.js"
   },
   "dependencies": {
     "@astrojs/check": "0.9.12",

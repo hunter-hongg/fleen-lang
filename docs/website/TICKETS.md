@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T12 done. T13–T19 not started.** T04–T08 deliver a static
+> **Status: T01–T13 done. T14–T19 not started.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -506,15 +506,50 @@
 
 ---
 
-## T13 — 示例库 `/examples` (D2)
+## T13 — 示例库 `/examples` (D2) — **done**
 
-- [ ] 构建期扫描 `examples/0.0.1`–`examples/0.0.11`，按版本分组列表。
-- [ ] 单例页：带行号源码 + 预期输出 + 对应 `tests/e2e/valid/<名称>.expected`
+- [x] 构建期扫描 `examples/0.0.1`–`examples/0.0.11`，按版本分组列表。
+- [x] 单例页：带行号源码 + 预期输出 + 对应 `tests/e2e/valid/<名称>.expected`
       的链接。
-- [ ] 精选位：`examples/0.0.11/tour/`，展示 `flint.toml`、`src/` 目录树与
+- [x] 精选位：`examples/0.0.11/tour/`，展示 `flint.toml`、`src/` 目录树与
       跨模块调用片段。
-- [ ] 多文件示例（`tour`）明确标注"需 `--project` / `flint run`，浏览器内
+- [x] 多文件示例（`tour`）明确标注"需 `--project` / `flint run`，浏览器内
       演练场暂不支持"，避免与 T17 的能力混淆（D8）。
+
+> **Note（落地记录，append-only）**
+> - **数据层**：`website/scripts/examples.js` 在构建期扫描 `examples/<version>/`
+>   （`VERSION_RE` 目录，semver 降序分组），识别顶层 `*.fln` 为单文件示例、含
+>   `flint.toml` 的子目录为多文件项目示例。输出 `src/config/examples.js`
+>   （gitignored，D2）。缺少精选 `examples/0.0.11/tour` 或版本目录无示例直接抛错
+>   （D9 build-is-the-check）。
+> - **预期输出解析**：优先同目录 `<name>.expected`，否则回退
+>   `tests/e2e/valid/<name>.expected`；若存在 `.stderr`/`.exit` 则记录为 error
+>   预期（`err_exit`）；无记录则页面显示诚实的“未记录预期输出”标记，不伪造。
+>   `tests/e2e/valid/<name>.expected` 仅在实际存在时渲染仓库链接。
+> - **精选 tour（T13 item 3）**：`0.0.11/tour` 详情页展示 `flint.toml`、`src/`
+>   目录树、跨模块调用片段（启发式选取 main/import-heavy 源文件片段）与项目目录树；
+>   项目文件以 `<details>` 展开显示带行号源码。
+> - **D8 边界**：所有 `kind=project` 示例在列表与详情页标注“需 `--project` /
+>   `flint run`，浏览器内演练场暂不支持”；不提供可运行的 playground 行为（T17）。
+> - **页面/组件**：`Examples.astro`（列表）+ `ExampleDetail.astro`（详情）+
+>   `ExampleDetailPage.astro`（StarlightPage 包装）；`/examples`、`/zh/examples` 替换
+>   StubPage；`/examples/[version]/[name]`、`/zh/examples/[version]/[name]` 通过
+>   `getStaticPaths` 生成 18×2 详情页。列表页输出 JSON-LD ItemList。
+> - **构建/测试接线**：`package.json` build 增加 `node scripts/examples.js`，test 增加
+>   `tests/examples.mjs`，新增 `examples` script；`.gitignore` 忽略
+>   `src/config/examples.js`；StubPage 注释移除 T13。
+> - **质量门**：`cd website && node --test tests/build-docs.mjs tests/homepage.mjs tests/fleen-grammar.mjs tests/download.mjs tests/releases.mjs tests/examples.mjs`
+>   48 pass（含 examples 4 项）；`npm run build` 393 pages（393 HTML indexed by Pagefind）；
+>   `node tests/static-output.mjs` T13 断言全绿（2 个列表页 + 36 个详情页：分组、
+>   featured、行号源码、预期输出/none 标记、e2e 链接、project 的 flint.toml/src 树/
+>   跨模块片段/D8 警告），T08/T09/T10/T11/T12/375px 无回归。
+> - **Review 修正（code-review）**：移除 `examples.js` 模块级可变状态 `_root`/`ROOT_PLACEHOLDER`
+>   与死代码 `readExpectedOutput`/`readProjectFile`，统一为 `resolveExpectedOutput(root, ...)`；
+>   `ExampleDetail.astro` 删除未使用 `e2eFlnHref` no-op；单文件详情页补充 PLAN §7.5
+>   “Open in playground” 链接（`/play#code=...`，供 T17 消费）；无对应
+>   `tests/e2e/valid/<name>.expected` 时显示诚实 missing note 并链接 `tests/e2e/valid/`；
+>   project cross-module snippet 亦标记 `data-t13-source`；`tests/examples.mjs` real-repo 用例改用
+>   临时 `outPath`；static-output 增加 file 详情页 `data-t13-open-playground` 断言。
 
 **Depends on**: T04。
 **Refs**: PLAN §7.5, §8。

@@ -1,0 +1,25 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import ExampleDetail from './ExampleDetail.astro';
+
+interface Props {
+  example: any;
+  locale?: 'en' | 'zh';
+}
+
+const { example: e, locale = 'en' } = Astro.props as Props;
+const zh = locale === 'zh';
+const kindLabel = e.kind === 'project' ? (zh ? '多文件项目' : 'multi-file project') : (zh ? '单文件示例' : 'single-file example');
+const pageTitle = zh ? `示例：${e.name}` : `Example: ${e.name}`;
+const pageDescription = e.summary
+  ? e.summary
+  : (zh ? `Fleen ${e.version} 的 ${kindLabel} ${e.name}。` : `${kindLabel} ${e.name} from Fleen ${e.version}.`);
+---
+<StarlightPage
+  frontmatter={{
+    title: pageTitle,
+    description: pageDescription,
+  }}
+>
+  <ExampleDetail example={e} locale={locale} />
+</StarlightPage>

@@ -1,14 +1,28 @@
 ---
-import StubPage from '../../components/StubPage.astro';
-import { HOME } from '../../config/homepage.js';
-const tourPath = `examples/${HOME.version}/tour`;
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Examples from '../../components/Examples.astro';
+import { EXAMPLES } from '../../config/examples.js';
+
+const listLd = {
+  '@context': 'https://schema.org',
+  '@type': 'ItemList',
+  name: 'Fleen 示例',
+  itemListOrder: 'https://schema.org/ItemListUnordered',
+  numberOfItems: EXAMPLES.total,
+  itemListElement: EXAMPLES.groups.flatMap((g) => g.examples).map((e, i) => ({
+    '@type': 'ListItem',
+    position: i + 1,
+    url: `https://fleen-lang.github.io/zh/examples/${e.version}/${e.name}/`,
+    name: `${e.version}/${e.name}`,
+  })),
+};
 ---
-<StubPage
-  title="示例"
-  description="Fleen 示例——尚未在站内呈现。"
-  note="示例库页（T13）尚未构建。可运行示例按版本分目录存放在仓库中。"
-  links={[
-    { label: 'examples/ 目录', href: `${HOME.repoUrl}/tree/master/examples` },
-    { label: tourPath, href: `${HOME.repoUrl}/tree/master/${tourPath}` },
-  ]}
-/>
+<StarlightPage
+  frontmatter={{
+    title: '示例',
+    description: '按版本分组的 Fleen 可运行示例，包含源码、预期输出与 e2e 测试链接。',
+    head: [{ tag: 'script', attrs: { type: 'application/ld+json' }, content: JSON.stringify(listLd) }],
+  }}
+>
+  <Examples locale="zh" />
+</StarlightPage>

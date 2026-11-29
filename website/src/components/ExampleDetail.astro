@@ -1,0 +1,267 @@
+---
+/**
+ * T13 — 单个示例详情（PLAN §7.5, D2, D8）。
+ * 展示带行号源码、预期输出、tests/e2e/valid/<name>.expected 链接。
+ * 多文件项目额外展示 flint.toml、src/ 目录树、跨模块调用片段，并标注 D8 限制。
+ */
+import { HOME } from '../config/homepage.js';
+
+interface E2eRef {
+  flnExists: boolean;
+  expectedExists: boolean;
+  flnPath: string | null;
+  expectedPath: string | null;
+}
+interface ExpectedOutput {
+  kind: 'stdout' | 'error';
+  text?: string;
+  stderr?: string;
+  exitCode?: string;
+  source?: string;
+}
+interface ProjectFile { path: string; text: string }
+interface CrossModuleSnippet { path: string; text: string; truncated: boolean }
+interface Example {
+  name: string;
+  version: string;
+  kind: 'file' | 'project';
+  title: string;
+  summary: string;
+  repoPath: string;
+  repoUrl: string;
+  source?: string;
+  expectedOutput?: ExpectedOutput | null;
+  e2e?: E2eRef | null;
+  playgroundSupported: boolean;
+  flintToml?: string;
+  treeLines?: string[];
+  srcTreeLines?: string[];
+  files?: ProjectFile[];
+  crossModuleSnippet?: CrossModuleSnippet | null;
+}
+
+interface Props {
+  example: Example;
+  locale?: 'en' | 'zh';
+}
+const { example: e, locale = 'en' } = Astro.props as Props;
+const zh = locale === 'zh';
+const repoUrl = HOME.repoUrl;
+const base = zh ? '/zh/examples/' : '/examples/';
+
+const T = zh
+  ? {
+      back: '← 返回示例库',
+      source: '源码',
+      expectedOutput: '预期输出',
+      noExpected: '仓库中未记录该示例的预期输出。',
+      stderr: '预期 stderr',
+      exitCode: '预期退出码',
+      e2eLink: '对应的 e2e 测试 expected',
+      e2eMissing: 'tests/e2e/valid 中无对应 expected',
+      e2eFlnLink: '对应的 e2e 测试源',
+      openPlayground: '在演练场打开',
+      repoSource: '仓库中的源文件',
+      repoDir: '仓库中的目录',
+      multiFileWarning: '多文件示例：需 --project / flint run，浏览器内演练场暂不支持（D8）。',
+      flintToml: 'flint.toml',
+      srcTree: 'src/ 目录树',
+      tree: '项目目录树',
+      crossModule: '跨模块调用片段',
+      files: '项目文件',
+      truncated: '（片段已截断，完整内容见仓库。）',
+      project: '多文件项目',
+      single: '单文件',
+    }
+  : {
+      back: '← Back to examples',
+      source: 'Source',
+      expectedOutput: 'Expected output',
+      noExpected: 'No expected output is recorded for this example in the repository.',
+      stderr: 'Expected stderr',
+      exitCode: 'Expected exit code',
+      e2eLink: 'Corresponding e2e expected',
+      e2eMissing: 'No corresponding expected in tests/e2e/valid',
+      e2eFlnLink: 'Corresponding e2e test source',
+      openPlayground: 'Open in playground',
+      repoSource: 'Source in repository',
+      repoDir: 'Directory in repository',
+      multiFileWarning: 'Multi-file example: requires --project / flint run; not supported in the browser playground (D8).',
+      flintToml: 'flint.toml',
+      srcTree: 'src/ tree',
+      tree: 'Project tree',
+      crossModule: 'Cross-module call snippet',
+      files: 'Project files',
+      truncated: '(Snippet truncated; see the repository for full content.)',
+      project: 'Multi-file project',
+      single: 'Single file',
+    };
+
+function withLineNumbers(text: string): string {
+  const normalized = text.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  // drop a single trailing empty line caused by final newline
+  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+  const width = String(lines.length).length;
+  return lines.map((line, i) => `${String(i + 1).padStart(width, ' ')} | ${line}`).join('\n');
+}
+
+const sourceText = e.kind === 'file' ? (e.source ?? '') : '';
+const sourceNumbered = sourceText ? withLineNumbers(sourceText) : '';
+const e2eExpectedHref = e.e2e?.expectedPath ? `${repoUrl}/blob/master/${e.e2e.expectedPath}` : null;
+const e2eValidDirHref = `${repoUrl}/tree/master/tests/e2e/valid`;
+const playHref = e.kind === 'file' ? `${zh ? '/zh/play' : '/play'}#code=${encodeURIComponent(sourceText)}` : null;
+---
+<div class="t13-detail" data-t13-detail data-t13-kind={e.kind} data-t13-example={`${e.version}/${e.name}`}>
+  <p class="t13-back"><a href={base}>{T.back}</a></p>
+
+  <div class="t13-head">
+    <p class="t13-kicker">{e.version} · {e.kind === 'project' ? T.project : T.single}</p>
+    <h2 class="t13-title">{e.name}{e.kind === 'project' ? '/' : '.fln'}</h2>
+    {e.summary && <p class="t13-summary">{e.summary}</p>}
+  </div>
+
+  {e.kind === 'project' && (
+    <p class="t13-warning" data-t13-multifile-warning>{T.multiFileWarning}</p>
+  )}
+
+  <div class="t13-links">
+    <a href={e.repoUrl}>{e.kind === 'project' ? T.repoDir : T.repoSource}</a>
+    {playHref && <a href={playHref} data-t13-open-playground>{T.openPlayground}</a>}
+    {e2eExpectedHref
+      ? <a href={e2eExpectedHref} data-t13-e2e-expected>{T.e2eLink}</a>
+      : <a href={e2eValidDirHref} data-t13-e2e-expected-missing>{T.e2eMissing}</a>}
+    {e.e2e?.flnPath && <a href={`${repoUrl}/blob/master/${e.e2e.flnPath}`} data-t13-e2e-fln>{T.e2eFlnLink}</a>}
+  </div>
+
+  {e.kind === 'file' && (
+    <section class="t13-section" aria-labelledby="t13-source">
+      <h3 id="t13-source">{T.source}</h3>
+      <pre class="t13-code" data-t13-source><code>{sourceNumbered}</code></pre>
+    </section>
+  )}
+
+  {e.kind === 'project' && e.flintToml && (
+    <section class="t13-section" aria-labelledby="t13-flint-toml">
+      <h3 id="t13-flint-toml">{T.flintToml}</h3>
+      <pre class="t13-code" data-t13-flint-toml><code>{e.flintToml.trimEnd()}</code></pre>
+    </section>
+  )}
+
+  {e.kind === 'project' && e.srcTreeLines && e.srcTreeLines.length > 0 && (
+    <section class="t13-section" aria-labelledby="t13-src-tree">
+      <h3 id="t13-src-tree">{T.srcTree}</h3>
+      <pre class="t13-code" data-t13-src-tree><code>{e.srcTreeLines.join('\n')}</code></pre>
+    </section>
+  )}
+
+  {e.kind === 'project' && e.crossModuleSnippet && (
+    <section class="t13-section" aria-labelledby="t13-cross-module">
+      <h3 id="t13-cross-module">{T.crossModule} <span class="t13-snippet-path">({e.crossModuleSnippet.path})</span></h3>
+      <pre class="t13-code" data-t13-cross-module data-t13-source><code>{withLineNumbers(e.crossModuleSnippet.text)}</code></pre>
+      {e.crossModuleSnippet.truncated && <p class="t13-muted">{T.truncated}</p>}
+    </section>
+  )}
+
+  {e.kind === 'project' && e.treeLines && e.treeLines.length > 0 && (
+    <section class="t13-section" aria-labelledby="t13-tree">
+      <h3 id="t13-tree">{T.tree}</h3>
+      <pre class="t13-code" data-t13-tree><code>{e.treeLines.join('\n')}</code></pre>
+    </section>
+  )}
+
+  <section class="t13-section" aria-labelledby="t13-expected">
+    <h3 id="t13-expected">{T.expectedOutput}</h3>
+    {e.expectedOutput ? (
+      e.expectedOutput.kind === 'stdout' ? (
+        <pre class="t13-code" data-t13-expected="stdout"><code>{(e.expectedOutput.text ?? '').replace(/\n$/, '')}</code></pre>
+      ) : (
+        <div class="t13-error-expected" data-t13-expected="error">
+          {e.expectedOutput.stderr && (
+            <>
+              <h4 class="t13-subhead">{T.stderr}</h4>
+              <pre class="t13-code"><code>{e.expectedOutput.stderr.replace(/\n$/, '')}</code></pre>
+            </>
+          )}
+          {e.expectedOutput.exitCode && (
+            <p class="t13-exit"><strong>{T.exitCode}:</strong> <code>{e.expectedOutput.exitCode}</code></p>
+          )}
+        </div>
+      )
+    ) : (
+      <p class="t13-muted" data-t13-expected="none">{T.noExpected}</p>
+    )}
+  </section>
+
+  {e.kind === 'project' && e.files && e.files.length > 0 && (
+    <section class="t13-section" aria-labelledby="t13-files">
+      <h3 id="t13-files">{T.files}</h3>
+      <div class="t13-files">
+        {e.files.filter((f) => /\.(fln|toml)$/.test(f.path)).map((f) => (
+          <details class="t13-file" data-t13-file={f.path}>
+            <summary><code>{f.path}</code></summary>
+            <pre class="t13-code"><code>{withLineNumbers(f.text)}</code></pre>
+          </details>
+        ))}
+      </div>
+    </section>
+  )}
+</div>
+
+<style>
+  .t13-detail {
+    --t13-border: var(--sl-color-gray-5);
+    --t13-bg: color-mix(in srgb, var(--sl-color-gray-6) 72%, transparent);
+    --t13-muted: var(--sl-color-gray-2);
+    --t13-accent: var(--sl-color-accent);
+    --t13-text: var(--sl-color-text);
+    display: grid;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+  .t13-back { margin: 0; }
+  .t13-back a { color: var(--t13-accent); text-decoration: none; }
+  .t13-back a:hover { text-decoration: underline; }
+  .t13-head { display: grid; gap: 0.35rem; }
+  .t13-kicker { margin: 0; color: var(--t13-muted); font-size: 0.9rem; }
+  .t13-title { margin: 0; font-size: clamp(1.5rem, 2.6vw, 2rem); font-family: var(--sl-font-mono, monospace); }
+  .t13-summary { margin: 0; color: var(--t13-muted); line-height: 1.65; }
+  .t13-warning {
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    border-radius: 0.65rem;
+    border: 1px solid color-mix(in srgb, var(--sl-color-orange, #e6a23c) 35%, var(--t13-border));
+    background: color-mix(in srgb, var(--sl-color-orange, #e6a23c) 10%, transparent);
+    color: var(--sl-color-orange-high, #ffcc80);
+  }
+  .t13-links { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; font-size: 0.92rem; }
+  .t13-links a { color: var(--t13-accent); text-decoration: none; }
+  .t13-links a:hover { text-decoration: underline; }
+  .t13-section { display: grid; gap: 0.6rem; min-width: 0; }
+  .t13-section h3 { margin: 0; font-size: 1.1rem; }
+  .t13-subhead { margin: 0.25rem 0 0.35rem; font-size: 0.95rem; color: var(--t13-muted); }
+  .t13-snippet-path { font-weight: 400; font-size: 0.9rem; color: var(--t13-muted); font-family: var(--sl-font-mono, monospace); }
+  .t13-code {
+    margin: 0;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--t13-border);
+    border-radius: 0.7rem;
+    background: var(--t13-bg);
+    overflow-x: auto;
+    font-size: 0.88rem;
+    line-height: 1.6;
+  }
+  .t13-code code { font-family: var(--sl-font-mono, monospace); }
+  .t13-muted { margin: 0; color: var(--t13-muted); }
+  .t13-exit { margin: 0.5rem 0 0; }
+  .t13-files { display: grid; gap: 0.6rem; }
+  .t13-file {
+    border: 1px solid var(--t13-border);
+    border-radius: 0.65rem;
+    background: color-mix(in srgb, var(--sl-color-gray-6) 45%, transparent);
+    min-width: 0;
+  }
+  .t13-file summary { cursor: pointer; padding: 0.65rem 0.9rem; font-size: 0.92rem; }
+  .t13-file summary:focus-visible { outline: 2px solid var(--t13-accent); outline-offset: -2px; border-radius: 0.65rem; }
+  .t13-file .t13-code { border: 0; border-top: 1px solid var(--t13-border); border-radius: 0 0 0.65rem 0.65rem; }
+</style>

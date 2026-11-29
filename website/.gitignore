@@ -33,3 +33,6 @@ src/config/download.js
 
 # T12: generated releases data (from scripts/releases.js, D2).
 src/config/releases.js
+
+# T13: generated examples data (from scripts/examples.js, D2).
+src/config/examples.js

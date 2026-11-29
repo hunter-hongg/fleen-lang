@@ -1,0 +1,168 @@
+---
+/**
+ * T13 — /examples 列表页（PLAN §7.5, D2）。
+ * 数据来自 scripts/examples.js 构建期扫描 examples/ 生成的 src/config/examples.js。
+ */
+import { EXAMPLES } from '../config/examples.js';
+import { HOME } from '../config/homepage.js';
+
+interface Props {
+  locale?: 'en' | 'zh';
+}
+const { locale = 'en' } = Astro.props as Props;
+const zh = locale === 'zh';
+const base = zh ? '/zh/examples/' : '/examples/';
+const repoUrl = HOME.repoUrl;
+
+const T = zh
+  ? {
+      lead: '可运行示例按版本分组，构建期从仓库 examples/ 目录扫描生成。单文件示例可直接阅读源码与预期输出；多文件项目示例需用 --project 或 flint run 运行。',
+      featured: '精选',
+      featuredNote: '多模块项目：展示 flint.toml、src/ 目录树与跨模块调用片段。',
+      multiFile: '多文件项目',
+      singleFile: '单文件',
+      openDetail: '查看详情',
+      noExpected: '仓库中未记录预期输出',
+      expected: '预期输出',
+      e2e: 'e2e 测试',
+      playgroundNo: '浏览器内演练场暂不支持',
+      version: '版本',
+      examplesCount: (n: number) => `${n} 个示例`,
+      tourNote: '需 --project / flint run；浏览器内演练场暂不支持（D8）。',
+    }
+  : {
+      lead: 'Runnable examples grouped by version, generated at build time by scanning the repository examples/ directory. Single-file examples show source and expected output; multi-file project examples require --project or flint run.',
+      featured: 'Featured',
+      featuredNote: 'Multi-module project: shows flint.toml, src/ tree, and a cross-module call snippet.',
+      multiFile: 'Multi-file project',
+      singleFile: 'Single file',
+      openDetail: 'View details',
+      noExpected: 'No expected output recorded in repository',
+      expected: 'Expected output',
+      e2e: 'e2e test',
+      playgroundNo: 'Not supported in the browser playground',
+      version: 'Version',
+      examplesCount: (n: number) => `${n} example${n === 1 ? '' : 's'}`,
+      tourNote: 'Requires --project / flint run; not supported in the browser playground (D8).',
+    };
+
+function exampleHref(e: { version: string; name: string }) {
+  return `${base}${e.version}/${e.name}/`;
+}
+
+const featured = EXAMPLES.groups
+  .flatMap((g) => g.examples)
+  .find((e) => e.version === EXAMPLES.featured.version && e.name === EXAMPLES.featured.name);
+---
+<div class="t13-examples" data-t13-examples data-locale={locale}>
+  <p class="t13-lead">{T.lead}</p>
+
+  {featured && (
+    <section class="t13-featured" data-t13-featured={featured.version + '/' + featured.name} aria-labelledby="t13-featured-title">
+      <p class="t13-featured-kicker">{T.featured}</p>
+      <h2 id="t13-featured-title" class="t13-featured-title">
+        <a href={exampleHref(featured)}>{featured.version}/{featured.name}</a>
+      </h2>
+      <p class="t13-featured-note">{T.featuredNote}</p>
+      <p class="t13-featured-summary">{featured.summary}</p>
+      <p class="t13-featured-warning" data-t13-multifile-warning>{T.tourNote}</p>
+      <div class="t13-featured-links">
+        <a class="t13-btn" href={exampleHref(featured)}>{T.openDetail}</a>
+        <a class="t13-btn t13-btn-secondary" href={featured.repoUrl}>{zh ? '仓库目录' : 'Repository directory'}</a>
+      </div>
+    </section>
+  )}
+
+  {EXAMPLES.groups.map((group) => (
+    <section class="t13-group" data-t13-version-group={group.version} aria-labelledby={`t13-v-${group.version.replace(/\./g, '-')}`}>
+      <div class="t13-group-head">
+        <h2 id={`t13-v-${group.version.replace(/\./g, '-')}`} class="t13-group-title">{T.version} {group.version}</h2>
+        <span class="t13-group-count">{T.examplesCount(group.examples.length)}</span>
+      </div>
+      <ul class="t13-list">
+        {group.examples.map((e) => (
+          <li class="t13-card" data-t13-example={`${e.version}/${e.name}`} data-t13-kind={e.kind}>
+            <div class="t13-card-head">
+              <a class="t13-card-title" href={exampleHref(e)}>{e.name}{e.kind === 'project' ? '/' : '.fln'}</a>
+              <span class={`t13-badge ${e.kind === 'project' ? 't13-badge-project' : 't13-badge-file'}`} data-t13-badge={e.kind}>
+                {e.kind === 'project' ? T.multiFile : T.singleFile}
+              </span>
+            </div>
+            {e.summary && <p class="t13-summary">{e.summary}</p>}
+            <div class="t13-meta">
+              {e.expectedOutput ? (
+                <span class="t13-meta-ok">{T.expected}</span>
+              ) : (
+                <span class="t13-meta-muted">{T.noExpected}</span>
+              )}
+              {e.e2e?.expectedPath && (
+                <a class="t13-meta-link" href={`${repoUrl}/blob/master/${e.e2e.expectedPath}`}>{T.e2e}</a>
+              )}
+              {e.kind === 'project' && (
+                <span class="t13-meta-warn" data-t13-multifile-warning>{T.playgroundNo}</span>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ))}
+</div>
+
+<style>
+  .t13-examples {
+    --t13-border: var(--sl-color-gray-5);
+    --t13-bg: color-mix(in srgb, var(--sl-color-gray-6) 72%, transparent);
+    --t13-muted: var(--sl-color-gray-2);
+    --t13-accent: var(--sl-color-accent);
+    --t13-text: var(--sl-color-text);
+    display: grid;
+    gap: 1.5rem;
+    min-width: 0;
+  }
+  .t13-lead { margin: 0; font-size: 1.02rem; line-height: 1.7; }
+  .t13-featured {
+    border: 1px solid color-mix(in srgb, var(--t13-accent) 35%, var(--t13-border));
+    border-radius: 0.9rem;
+    padding: 1.1rem 1.2rem;
+    background: color-mix(in srgb, var(--t13-accent-low, var(--sl-color-accent-low)) 35%, transparent);
+  }
+  .t13-featured-kicker { margin: 0; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--t13-accent); }
+  .t13-featured-title { margin: 0.3rem 0 0; font-size: 1.45rem; }
+  .t13-featured-title a { color: var(--t13-text); text-decoration: none; }
+  .t13-featured-title a:hover { color: var(--t13-accent); }
+  .t13-featured-note, .t13-featured-summary, .t13-featured-warning { margin: 0.55rem 0 0; }
+  .t13-featured-warning { color: var(--sl-color-orange-high, #ffcc80); font-size: 0.92rem; }
+  .t13-featured-links { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
+  .t13-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0.45rem 0.85rem; border-radius: 0.55rem; text-decoration: none; font-weight: 600;
+    background: var(--t13-accent); color: var(--sl-color-accent-text, #000);
+  }
+  .t13-btn-secondary { background: transparent; color: var(--t13-text); border: 1px solid var(--t13-border); }
+  .t13-btn:focus-visible { outline: 2px solid var(--t13-accent); outline-offset: 2px; }
+  .t13-group { display: grid; gap: 0.75rem; }
+  .t13-group-head { display: flex; gap: 0.75rem; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+  .t13-group-title { margin: 0; font-size: 1.25rem; }
+  .t13-group-count { color: var(--t13-muted); font-size: 0.9rem; }
+  .t13-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
+  .t13-card { border: 1px solid var(--t13-border); border-radius: 0.75rem; padding: 0.9rem 1rem; background: var(--t13-bg); }
+  .t13-card-head { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .t13-card-title { font-weight: 650; color: var(--t13-text); text-decoration: none; font-family: var(--sl-font-mono, monospace); font-size: 0.98rem; }
+  .t13-card-title:hover { color: var(--t13-accent); }
+  .t13-card-title:focus-visible { outline: 2px solid var(--t13-accent); outline-offset: 2px; border-radius: 0.25rem; }
+  .t13-badge { display: inline-flex; align-items: center; padding: 0.12rem 0.55rem; border-radius: 999px; font-size: 0.74rem; font-weight: 600; border: 1px solid var(--t13-border); white-space: nowrap; }
+  .t13-badge-project { color: var(--sl-color-purple-high, #d8b4fe); background: color-mix(in srgb, var(--sl-color-purple, #a855f7) 14%, transparent); border-color: color-mix(in srgb, var(--sl-color-purple, #a855f7) 35%, var(--t13-border)); }
+  .t13-badge-file { color: var(--t13-muted); }
+  .t13-summary { margin: 0.55rem 0 0; line-height: 1.6; color: var(--t13-muted); }
+  .t13-meta { display: flex; flex-wrap: wrap; gap: 0.45rem 0.8rem; margin-top: 0.6rem; font-size: 0.84rem; color: var(--t13-muted); }
+  .t13-meta-ok { color: var(--sl-color-green-high, #86efac); }
+  .t13-meta-muted { color: var(--t13-muted); }
+  .t13-meta-warn { color: var(--sl-color-orange-high, #ffcc80); }
+  .t13-meta-link { color: var(--t13-accent); text-decoration: none; }
+  .t13-meta-link:hover { text-decoration: underline; }
+  @media (max-width: 640px) {
+    .t13-card { padding: 0.85rem; }
+    .t13-featured { padding: 1rem; }
+  }
+</style>

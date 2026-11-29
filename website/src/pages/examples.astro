@@ -1,14 +1,28 @@
 ---
-import StubPage from '../components/StubPage.astro';
-import { HOME } from '../config/homepage.js';
-const tourPath = `examples/${HOME.version}/tour`;
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Examples from '../components/Examples.astro';
+import { EXAMPLES } from '../config/examples.js';
+
+const listLd = {
+  '@context': 'https://schema.org',
+  '@type': 'ItemList',
+  name: 'Fleen examples',
+  itemListOrder: 'https://schema.org/ItemListUnordered',
+  numberOfItems: EXAMPLES.total,
+  itemListElement: EXAMPLES.groups.flatMap((g) => g.examples).map((e, i) => ({
+    '@type': 'ListItem',
+    position: i + 1,
+    url: `https://fleen-lang.github.io/examples/${e.version}/${e.name}/`,
+    name: `${e.version}/${e.name}`,
+  })),
+};
 ---
-<StubPage
-  title="Examples"
-  description="Fleen examples — not yet on-site."
-  note="The examples library page (T13) is not built yet. Runnable examples, grouped by version, live in the repository."
-  links={[
-    { label: 'examples/ directory', href: `${HOME.repoUrl}/tree/master/examples` },
-    { label: tourPath, href: `${HOME.repoUrl}/tree/master/${tourPath}` },
-  ]}
-/>
+<StarlightPage
+  frontmatter={{
+    title: 'Examples',
+    description: 'Runnable Fleen examples grouped by version, with source, expected output, and e2e test links.',
+    head: [{ tag: 'script', attrs: { type: 'application/ld+json' }, content: JSON.stringify(listLd) }],
+  }}
+>
+  <Examples locale="en" />
+</StarlightPage>

@@ -33,6 +33,13 @@ try {
   fail(`T12: cannot import src/config/releases.js (run \`npm run build\` first): ${e.message}`);
 }
 
+let EXAMPLES = null;
+try {
+  ({ EXAMPLES } = await import('../src/config/examples.js'));
+} catch (e) {
+  fail(`T13: cannot import src/config/examples.js (run \`npm run build\` first): ${e.message}`);
+}
+
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
@@ -613,6 +620,103 @@ async function cdpSession(wsUrl) {
   if (failures === t12FailuresBefore) {
     const n = RELEASES?.releases?.length ?? 0;
     console.log(`T12: releases verified on 2 list pages + ${n * 2} detail pages`);
+  }
+}
+
+// ---- T13 — 示例库 /examples (D2, D8) ----
+{
+  const t13FailuresBefore = failures;
+  const listPages = [
+    { file: join(dist, 'examples', 'index.html'), locale: 'en', path: '/examples/' },
+    { file: join(dist, 'zh', 'examples', 'index.html'), locale: 'zh', path: '/zh/examples/' },
+  ];
+  const htmlEsc = (s) =>
+    String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const includesRawOrEsc = (html, s) => html.includes(s) || html.includes(htmlEsc(s));
+
+  if (!EXAMPLES || !Array.isArray(EXAMPLES.groups)) {
+    fail('T13: src/config/examples.js missing EXAMPLES.groups');
+  } else {
+    const all = EXAMPLES.groups.flatMap((g) => g.examples);
+    const versions = EXAMPLES.groups.map((g) => g.version);
+    if (EXAMPLES.total !== all.length) fail(`T13: EXAMPLES.total ${EXAMPLES.total} != ${all.length}`);
+    if (!EXAMPLES.featured || EXAMPLES.featured.version !== '0.0.11' || EXAMPLES.featured.name !== 'tour') {
+      fail(`T13: featured must be 0.0.11/tour, got ${JSON.stringify(EXAMPLES.featured)}`);
+    }
+
+    for (const pg of listPages) {
+      if (!existsSync(pg.file)) { fail(`T13: missing ${pg.path}`); continue; }
+      const html = readFileSync(pg.file, 'utf8');
+      if (!html.includes('data-t13-examples')) fail(`T13: ${pg.path} missing data-t13-examples marker`);
+      if (html.includes('data-t09-stub')) fail(`T13: ${pg.path} still marked as T09 stub`);
+      if (!html.includes('data-t13-featured="0.0.11/tour"')) fail(`T13: ${pg.path} missing featured 0.0.11/tour`);
+      for (const v of versions) {
+        if (!html.includes(`data-t13-version-group="${v}"`)) fail(`T13: ${pg.path} missing version group ${v}`);
+      }
+      for (const e of all) {
+        const marker = `data-t13-example="${e.version}/${e.name}"`;
+        if (!html.includes(marker)) fail(`T13: ${pg.path} missing example ${e.version}/${e.name}`);
+      }
+      // D8 warning present for multi-file tour on list
+      if (!html.includes('data-t13-multifile-warning')) fail(`T13: ${pg.path} missing multi-file warning marker`);
+    }
+
+    for (const e of all) {
+      for (const loc of [{ base: '/examples/' }, { base: '/zh/examples/' }]) {
+        const path = `${loc.base}${e.version}/${e.name}/`;
+        const file = join(dist, path.replace(/^\//, ''), 'index.html');
+        if (!existsSync(file)) { fail(`T13: missing detail page ${path}`); continue; }
+        const html = readFileSync(file, 'utf8');
+        if (!html.includes('data-t13-detail')) fail(`T13: ${path} missing data-t13-detail`);
+        if (!html.includes(`data-t13-kind="${e.kind}"`)) fail(`T13: ${path} missing kind ${e.kind}`);
+        if (html.includes('data-t09-stub')) fail(`T13: ${path} still marked as T09 stub`);
+
+        if (e.kind === 'file') {
+          if (!html.includes('data-t13-source')) fail(`T13: ${path} missing line-numbered source`);
+          // Line numbers: at least " 1 | " or "1 | "
+          if (!/1\s*\|\s*/.test(html)) fail(`T13: ${path} missing source line numbers`);
+          if (!html.includes('data-t13-open-playground')) fail(`T13: ${path} missing open-in-playground link (PLAN §7.5)`);
+        }
+        if (e.kind === 'project') {
+          if (!html.includes('data-t13-multifile-warning')) fail(`T13: ${path} missing D8 multi-file warning`);
+          if (!html.includes('flint.toml')) fail(`T13: ${path} missing flint.toml`);
+          if (!html.includes('data-t13-src-tree')) fail(`T13: ${path} missing src/ tree`);
+          if (!html.includes('data-t13-cross-module')) fail(`T13: ${path} missing cross-module snippet`);
+          // D8 exact warning text intent
+          const hasProjectWarning = html.includes('--project') && (html.includes('flint run') || includesRawOrEsc(html, 'flint run'));
+          if (!hasProjectWarning) fail(`T13: ${path} missing --project/flint run warning`);
+        }
+
+        // Expected output or explicit none marker
+        const hasExpected = html.includes('data-t13-expected="stdout"') || html.includes('data-t13-expected="error"');
+        const hasNone = html.includes('data-t13-expected="none"');
+        if (!hasExpected && !hasNone) fail(`T13: ${path} missing expected output section`);
+
+        // E2E expected link when present
+        if (e.e2e?.expectedPath) {
+          if (!html.includes('data-t13-e2e-expected')) fail(`T13: ${path} missing e2e expected link`);
+          if (!html.includes(e.e2e.expectedPath)) fail(`T13: ${path} missing e2e expected path ${e.e2e.expectedPath}`);
+        }
+      }
+    }
+
+    // Featured tour specific checks (ticket T13)
+    const tour = all.find((e) => e.version === '0.0.11' && e.name === 'tour');
+    if (!tour) {
+      fail('T13: 0.0.11/tour not found in config');
+    } else {
+      for (const loc of ['/examples/0.0.11/tour/', '/zh/examples/0.0.11/tour/']) {
+        const html = readFileSync(join(dist, loc.replace(/^\//, ''), 'index.html'), 'utf8');
+        if (!html.includes('data-t13-flint-toml')) fail(`T13: ${loc} missing flint.toml section`);
+        if (!html.includes('data-t13-src-tree')) fail(`T13: ${loc} missing src/ tree section`);
+        if (!html.includes('data-t13-cross-module')) fail(`T13: ${loc} missing cross-module snippet section`);
+        if (!html.includes('data-t13-multifile-warning')) fail(`T13: ${loc} missing D8 warning`);
+      }
+    }
+  }
+  if (failures === t13FailuresBefore) {
+    const n = EXAMPLES?.total ?? 0;
+    console.log(`T13: examples verified on 2 list pages + ${n * 2} detail pages`);
   }
 }
 

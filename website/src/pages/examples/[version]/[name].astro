@@ -1,0 +1,16 @@
+---
+import ExampleDetailPage from '../../../components/ExampleDetailPage.astro';
+import { EXAMPLES } from '../../../config/examples.js';
+
+export function getStaticPaths() {
+  return EXAMPLES.groups.flatMap((g) =>
+    g.examples.map((e) => ({
+      params: { version: e.version, name: e.name },
+      props: { example: e },
+    })),
+  );
+}
+
+const { example } = Astro.props;
+---
+<ExampleDetailPage example={example} locale="en" />
