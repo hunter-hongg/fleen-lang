@@ -125,6 +125,20 @@ test('run() emits versioned + latest-root docs, quickstart, and sidebar under /d
   assert.match(gen, /\]\(\/docs\/02-c\)/);
   assert.match(gen, /rel: "canonical"/);
 
+  // T08: root-latest indexed with version filter; pinned-latest excluded from Pagefind.
+  assert.match(gen, /data-pagefind-filter="version"/);
+  assert.match(gen, />0\.0\.0</);
+  assert.doesNotMatch(gen, /\bpagefind:\s*false\b/);
+  const pinned = readFileSync(join(contentDir, 'docs', '0.0.0', '01-c.md'), 'utf8');
+  assert.match(pinned, /\bpagefind:\s*false\b/);
+  assert.doesNotMatch(pinned, /data-pagefind-filter="version"/);
+  const zhRoot = readFileSync(join(contentDir, 'zh', 'docs', '01-c.md'), 'utf8');
+  assert.match(zhRoot, /data-pagefind-filter="version"/);
+
+  // T08: site config exports latest version for Search override.
+  const site = readFileSync(join(root, 'site.js'), 'utf8');
+  assert.match(site, /LATEST_DOCS_VERSION = "0\.0\.0"/);
+
   rmSync(root, { recursive: true, force: true });
 });
 

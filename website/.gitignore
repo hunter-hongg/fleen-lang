@@ -20,3 +20,4 @@ src/content/docs/index.md
 src/content/docs/quickstart.md
 !src/content/docs/introduction.md
 src/config/sidebar.js
+src/config/site.js

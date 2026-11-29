@@ -4,9 +4,11 @@
 // - Page inventory: the skeleton's pages exist.
 // - Local-link check: every href/src in the built HTML resolves to a real
 //   file in `dist/` (anchor fragments ignored; T19 adds full anchor checks).
-import { readdirSync, statSync, readFileSync } from 'node:fs';
+import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { LATEST_DOCS_VERSION } from '../src/config/site.js';
 
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 let failures = 0;
@@ -95,6 +97,93 @@ for (const file of htmlFiles) {
     }
   }
 }
+
+// T08 (PLAN D6): Pagefind index, version partition, default-to-latest, JS budget.
+const pagefindEntry = join(dist, 'pagefind', 'pagefind-entry.json');
+if (!existsSync(pagefindEntry)) {
+  fail('T08: missing dist/pagefind/pagefind-entry.json (Pagefind index not built)');
+} else {
+  const entry = JSON.parse(readFileSync(pagefindEntry, 'utf8'));
+  const langs = Object.keys(entry.languages ?? {});
+  if (!langs.includes('en')) fail('T08: Pagefind index missing "en" language');
+  if (!langs.includes('zh-cn')) fail('T08: Pagefind index missing "zh-cn" language');
+
+  // T08 Chinese tokenization: `<html lang="zh-CN">` + Pagefind auto CJK → zh-cn index.
+  const pagefindDir = join(dist, 'pagefind');
+  if (!files.some((f) => f.includes(`${pagefindDir}${process.platform === 'win32' ? '\\' : '/'}pagefind.zh-cn_`) && f.endsWith('.pf_meta'))) {
+    fail('T08: Pagefind missing zh-cn pf_meta (Chinese tokenization)');
+  }
+  if (!files.some((f) => f.includes(`${pagefindDir}${process.platform === 'win32' ? '\\' : '/'}index`) && /zh-cn_/.test(f))) {
+    fail('T08: Pagefind missing zh-cn index fragments (Chinese tokenization)');
+  }
+  if (!files.some((f) => f.includes(`${pagefindDir}${process.platform === 'win32' ? '\\' : '/'}filter`) && /zh-cn_/.test(f))) {
+    fail('T08: Pagefind missing zh-cn filter data (Chinese tokenization)');
+  }
+  const zhSample = join(dist, 'zh', 'docs', `01-lexical-structure`, 'index.html');
+  if (existsSync(zhSample) && !readFileSync(zhSample, 'utf8').includes('<html lang="zh-CN"')) {
+    fail('T08: Chinese page missing <html lang="zh-CN"> for Pagefind language detection');
+  }
+}
+
+// Search override must expose latest version and default filter call.
+const searchJs = files.find((f) => /Search\.astro_astro_type_script_index_0_lang\..+\.js$/.test(f));
+if (!searchJs) {
+  fail('T08: missing Search component JS bundle in dist/_astro');
+} else {
+  const js = readFileSync(searchJs, 'utf8');
+  if (!js.includes('triggerFilters')) fail('T08: Search JS missing triggerFilters (default-to-latest)');
+}
+
+// Sample docs pages for version filter + pagefind-body rules.
+const sampleDoc = (rel) => join(dist, rel, 'index.html');
+const rootLatest = sampleDoc('docs/01-lexical-structure');
+const zhRootLatest = sampleDoc('zh/docs/01-lexical-structure');
+const pinnedLatest = sampleDoc(`docs/${LATEST_DOCS_VERSION}/01-lexical-structure`);
+const oldVersion = sampleDoc('docs/0.0.10/01-lexical-structure');
+for (const [name, file, expectBody, expectFilter] of [
+  ['root-latest', rootLatest, true, LATEST_DOCS_VERSION],
+  ['zh-root-latest', zhRootLatest, true, LATEST_DOCS_VERSION],
+  ['pinned-latest', pinnedLatest, false, null],
+  ['old-version', oldVersion, true, '0.0.10'],
+]) {
+  if (!existsSync(file)) {
+    fail(`T08: missing sample page ${name}: ${file}`);
+    continue;
+  }
+  const h = readFileSync(file, 'utf8');
+  const hasBody = h.includes('data-pagefind-body');
+  if (hasBody !== expectBody) {
+    fail(`T08: ${name} data-pagefind-body=${hasBody}, expected ${expectBody}`);
+  }
+  if (expectFilter) {
+    const filterTag = `data-pagefind-filter="version"`;
+    if (!h.includes(filterTag) || !h.includes(`>${expectFilter}<`)) {
+      fail(`T08: ${name} missing version filter ${expectFilter}`);
+    }
+  }
+  if (!h.includes(`data-latest-version="${LATEST_DOCS_VERSION}"`)) {
+    fail(`T08: ${name} missing data-latest-version="${LATEST_DOCS_VERSION}"`);
+  }
+}
+
+// First-screen JS budget on docs pages (gzip) must be <= 100KB.
+const docsSample = readFileSync(rootLatest, 'utf8');
+const scriptSrcs = [...docsSample.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]);
+const preloadSrcs = [
+  ...docsSample.matchAll(/<link[^>]+rel="modulepreload"[^>]+href="([^"]+)"/g),
+].map((m) => m[1]);
+const jsRefs = [...new Set([...scriptSrcs, ...preloadSrcs].filter((p) => p.endsWith('.js')))];
+let totalGzip = 0;
+for (const p of jsRefs) {
+  const abs = join(dist, p.replace(/^\//, ''));
+  if (!existsSync(abs)) { fail(`T08: JS ref missing ${p}`); continue; }
+  totalGzip += gzipSync(readFileSync(abs)).length;
+}
+const totalGzipKb = totalGzip / 1024;
+if (totalGzipKb > 100) {
+  fail(`T08: docs page first-screen JS ${totalGzipKb.toFixed(1)}KB gzip exceeds 100KB budget`);
+}
+console.log(`T08: pagefind indexed, version filter default=${LATEST_DOCS_VERSION}, docs JS ${totalGzipKb.toFixed(1)}KB gzip`);
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);

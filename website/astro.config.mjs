@@ -11,6 +11,13 @@ export default defineConfig({
       description: 'Documentation and resources for the Fleen language and toolchain.',
       // D3: /docs 为最新稳定版；旧版本 pinned 路由由后续卡片生成。
       sidebar: docsSidebar,
+      // T08: Pagefind indexes built HTML in `astro:build:done` (Starlight built-in);
+      // `pagefind/` is emitted under `dist/`. No search backend (PLAN D6).
+      pagefind: true,
+      // T08: override Search to partition by version and default to latest.
+      components: {
+        Search: './src/components/Search.astro',
+      },
 
       // D4: 英文无前缀（root），中文 /zh/；语言切换保留当前页面与版本。
       defaultLocale: 'root',

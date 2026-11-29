@@ -5,10 +5,12 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T03 done（T03 范围 0.0.4–0.0.11，用户裁定 0.0.4 以前不做）。T04–T19 not started.** No file exists under `website/` yet; this
-> document is the work breakdown only. Nothing here changes the language: no
-> syntax, no opcode, no `std` module, no version number. The site is a
-> presentation layer over the repository (PLAN D2).
+> **Status: T01–T08 done. T09–T19 not started.** T04–T08 deliver a static
+> Astro + Starlight site under `website/`: `lang_docs`-generated versioned
+> docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
+> Pagefind search partitioned by version with latest as default. Nothing
+> here changes the language: no syntax, no opcode, no `std` module, no
+> version number. The site is a presentation layer over the repository (PLAN D2).
 >
 > **Standing constraints on every card**
 > - **Static only.** No SSR adapter, no server process, no database, no
@@ -181,44 +183,44 @@
 
 ---
 
-## T05 — 文档路由：`/docs` 由 `lang_docs` 生成 (D2)
+## T05 — 文档路由：`/docs` 由 `lang_docs` 生成 (D2) — **done**
 
-- [ ] 构建期读取 `lang_docs/<最新版本>/{en,zh}/01..16`，按文件名前缀的序号
+- [x] 构建期读取 `lang_docs/<最新版本>/{en,zh}/01..16`，按文件名前缀的序号
       排序生成侧栏；`README.md` 作为 `/docs` 首页。
-- [ ] 章节标题取自 Markdown 一级标题，不另立一份目录清单（否则即第二份内容源）。
-- [ ] 页内锚点、上一章/下一章、代码块复制按钮。
-- [ ] 新增 `/docs/quickstart`：内容取自 `README.md` 的安装与 `flint new`
+- [x] 章节标题取自 Markdown 一级标题，不另立一份目录清单（否则即第二份内容源）。
+- [x] 页内锚点、上一章/下一章、代码块复制按钮。
+- [x] 新增 `/docs/quickstart`：内容取自 `README.md` 的安装与 `flint new`
       段落，不新写一份上手文档。
-- [ ] 断言：16 章全部可访问；任一章节缺失则构建失败（D9）。
+- [x] 断言：16 章全部可访问；任一章节缺失则构建失败（D9）。
 
 **Depends on**: T02, T04.
 **Refs**: PLAN §2, §7.1, §7.2, §8 单一事实来源表。
 
 ---
 
-## T06 — 版本选择器、旧版本横幅与 canonical (D3)
+## T06 — 版本选择器、旧版本横幅与 canonical (D3) — **done**
 
-- [ ] 版本列表来自 `lang_docs/` 目录扫描，只列出真实存在的版本。
-- [ ] `/docs/<version>/<章节>` 作为旧版本固定路径；`/docs/<章节>` 指向最新。
-- [ ] 旧版本页面顶部横幅："你正在看 <旧版本> 的文档，最新为 <当前版本>"，
+- [x] 版本列表来自 `lang_docs/` 目录扫描，只列出真实存在的版本。
+- [x] `/docs/<version>/<章节>` 作为旧版本固定路径；`/docs/<章节>` 指向最新。
+- [x] 旧版本页面顶部横幅："你正在看 <旧版本> 的文档，最新为 <当前版本>"，
       链接指向同章节的最新版。
-- [ ] 旧版本页面的 `canonical` 指向最新版对应页；`/docs/<章节>` 自身
+- [x] 旧版本页面的 `canonical` 指向最新版对应页；`/docs/<章节>` 自身
       canonical 指向自己。
-- [ ] 断言：每个 `/docs/<章节>` 在旧版本路径下都存在同名页，否则构建失败。
+- [x] 断言：每个 `/docs/<章节>` 在旧版本路径下都存在同名页，否则构建失败。
 
 **Depends on**: T05.
 **Refs**: PLAN §1 D3, §8.1。
 
 ---
 
-## T07 — 双语路由与 hreflang (D4)
+## T07 — 双语路由与 hreflang (D4) — **done**
 
-- [ ] 英文无前缀（`/docs/...`）、中文 `/zh/docs/...`；语言切换保留当前页面
+- [x] 英文无前缀（`/docs/...`）、中文 `/zh/docs/...`；语言切换保留当前页面
       与当前版本。
-- [ ] 每页输出 `hreflang="en"` 与 `hreflang="zh-CN"` 双向声明。
-- [ ] 断言：`zh` 与 `en` 章节数量一致；缺一侧时该页隐藏语言切换并让构建
+- [x] 每页输出 `hreflang="en"` 与 `hreflang="zh-CN"` 双向声明。
+- [x] 断言：`zh` 与 `en` 章节数量一致；缺一侧时该页隐藏语言切换并让构建
       失败的策略二选一，并在本票据 note 记录所选。
-- [ ] 语言切换不通过 cookie 或客户端脚本实现（D4 拒绝项）。
+- [x] 语言切换不通过 cookie 或客户端脚本实现（D4 拒绝项）。
 
 **Depends on**: T05.
 **Refs**: PLAN §1 D4, §8.1。
@@ -231,15 +233,39 @@
 
 ---
 
-## T08 — Pagefind 搜索 (D6)
+## T08 — Pagefind 搜索 (D6) — **done**
 
-- [ ] 在 `astro build` 之后运行 Pagefind 索引，产出 `_pagefind/` 静态资源。
-- [ ] 搜索框接入 Starlight 的搜索钩子；中文内容使用中文分词/索引设置。
-- [ ] 搜索结果按版本分区，默认只搜当前最新版。
-- [ ] 首屏 JS 增量测量：搜索框不得把文档页 JS 推过 100KB（gzip）预算。
+- [x] 在 `astro build` 之后运行 Pagefind 索引，产出 `pagefind/` 静态资源
+      （Starlight 0.43 `astro:build:done` 钩子触发；卡片原文写作
+      `_pagefind/`，以 Pagefind/Starlight 实际输出目录 `pagefind/` 为准）。
+- [x] 搜索框接入 Starlight 的搜索钩子；中文内容使用中文分词/索引设置。
+- [x] 搜索结果按版本分区，默认只搜当前最新版。
+- [x] 首屏 JS 增量测量：搜索框不得把文档页 JS 推过 100KB（gzip）预算。
 
 **Depends on**: T05, T07.
 **Refs**: PLAN §1 D6, §10, §11 性能预算。
+
+> **Note（2026-11-29 实测）**
+> - **索引与分区**：`build-docs.js` 为每个生成文档页注入隐藏的
+>   `<span data-pagefind-filter="version" hidden>…</span>`；根最新页
+>   (`/docs/...`) 带最新版本过滤值，旧版本页带各自版本；`/docs/<latest>/...`
+>   固定副本标 `pagefind: false`，避免与根最新页重复索引。Pagefind 构建后
+>   `pagefind-entry.json` 报告 `en=146, zh-cn=146` 页（较去重前 164/164 降低
+>   18/18，恰为一版 × 2 语种的固定副本）。
+> - **默认最新**：`src/components/Search.astro` 覆盖 Starlight Search，设置
+>   `openFilters: ['version']` 并在 PagefindUI 初始化后调用
+>   `triggerFilters({ version: LATEST_DOCS_VERSION })`；版本来自生成的
+>   `src/config/site.js`。过滤器 UI 保持可见，用户可手动切换到旧版本。
+> - **中文**：Starlight locale `zh-CN`（`<html lang="zh-CN">`）+ Pagefind 1.6.0 自动 CJK 索引；
+>   中文页进入 `zh-cn` 分区（`pagefind.zh-cn_*.pf_meta` + `index/zh-cn_*` + `filter/zh-cn_*`）；
+>   `pagefind-entry.json` 含 `zh-cn`；dist 含 `wasm.en.pagefind` 与 `wasm.unknown.pagefind`（无 `wasm.zh-cn.pagefind`）。
+> - **首屏 JS**：`node tests/static-output.mjs` 实测文档页首屏 JS（`<script src>`
+>   + modulepreload）共 **4.3 KB gzip**（5 个文件），远低于 100 KB 预算；
+>   Pagefind UI 通过 `requestIdleCallback` 动态加载，不计入首屏。
+> - **断言**：`static-output.mjs` 新增 T08 检查（pagefind-entry 存在且含
+>   en/zh-cn、Search JS 含 triggerFilters、根最新/固定最新/旧版本的
+>   data-pagefind-body + 版本过滤器 + data-latest-version、JS 预算）；
+>   `build-docs.mjs` 新增过滤器/pagefind:false/site.js 断言。
 
 ---
 

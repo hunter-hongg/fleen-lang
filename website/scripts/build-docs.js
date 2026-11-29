@@ -177,6 +177,34 @@ function bannerText(locale, version, latestVersion) {
   return `You are viewing documentation for version ${version}. The latest version is ${latestVersion}.`;
 }
 
+// T08: Pagefind version filter. Each indexed page gets a hidden filter value so
+// search can partition by version and default to the latest (PLAN D6/T08).
+function versionFilterSpan(version) {
+  return `<span data-pagefind-filter="version" hidden>${version}</span>\n\n`;
+}
+
+// Write a page and record it in `files`. `frontMatter` excludes the `---` fences.
+function emitPage(outPath, frontMatter, body, files, name) {
+  writeFileSync(outPath, `---\n${frontMatter}\n---\n\n${body}\n`);
+  files.push({ name, body });
+}
+
+// canonical <link> + optional `pagefind: false` front-matter suffix.
+function canonicalHead(url, pagefindDisable = '') {
+  return `\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${url}" } }]${pagefindDisable}`;
+}
+
+// Front-matter for versioned pages: old-version banner + canonical, canonical
+// for latest-pinned copies (excluded from Pagefind), or just `pagefind:false`.
+// `pagefindDisable` is `'\npagefind: false'` for pinned-latest, '' otherwise.
+function versionedExtra(isOld, isLatest, canonical, pagefindDisable, banner) {
+  if (isOld) {
+    return `\nbanner: { content: ${jsString(banner)} }${canonicalHead(canonical, pagefindDisable)}`;
+  }
+  if (isLatest) return canonicalHead(canonical, pagefindDisable);
+  return pagefindDisable;
+}
+
 // 最新版等价页面的 canonical URL（/docs/... 根路由，不带版本前缀，D3）。
 function canonicalUrl(locale, chapterSlug) {
   const base = (locale === 'zh' ? '/zh' : '') + '/docs';
@@ -211,16 +239,25 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
 
   // README 作为文档首页（/docs/<版本>/ 或 /docs/）。
   const readmeLinked = rewriteLinks(readme, { version, locale });
-  const indexExtra = isOld
-    ? `\nbanner: { content: ${jsString(bannerText(locale, version, latestVersion))} }\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, '')}" } }]`
-    : isLatest
-      ? `\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, '')}" } }]`
-      : '';
-  writeFileSync(
-    join(outDir, 'index.md'),
-    `---\ntitle: ${jsString(title)}${indexExtra}\n---\n\n${readmeLinked}\n`,
+  // T08: pinned-latest duplicate is excluded from Pagefind (root-latest is indexed);
+  // old-version pages carry a version filter for partitioned search.
+  const pagefindDisable = isLatest ? '\npagefind: false' : '';
+  const filterPrefix = isLatest ? '' : versionFilterSpan(version);
+  const indexExtra = versionedExtra(
+    isOld,
+    isLatest,
+    canonicalUrl(locale, ''),
+    pagefindDisable,
+    bannerText(locale, version, latestVersion),
   );
-  files.push({ name: `${localeDir}docs/${version}/index.md`, body: readmeLinked });
+  const indexBody = `${filterPrefix}${readmeLinked}`;
+  emitPage(
+    join(outDir, 'index.md'),
+    `title: ${jsString(title)}${indexExtra}`,
+    indexBody,
+    files,
+    `${localeDir}docs/${version}/index.md`,
+  );
   items.push({ label: 'Overview', link: isLatest ? DOCS_BASE : sidebarLink(version), zhLabel: '概览' });
 
   const chaps = chapterFiles(join(versionDir, locale));
@@ -236,18 +273,20 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
     const chapTitle = firstH1(md, f);
     const linked = rewriteLinks(md, { version, locale });
     const chapSlug = f.replace(/\.md$/, '');
-    const chapExtra = isOld
-      ? `\nbanner: { content: ${jsString(bannerText(locale, version, latestVersion))} }\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, chapSlug)}" } }]`
-      : isLatest
-        ? `\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, chapSlug)}" } }]`
-        : '';
+    const chapExtra = versionedExtra(
+      isOld,
+      isLatest,
+      canonicalUrl(locale, chapSlug),
+      pagefindDisable,
+      bannerText(locale, version, latestVersion),
+    );
     let body = linked;
     if (isOld) {
       const latestLink = docsPath(locale, chapSlug);
       body = `${linked}\n\n> [前往最新版 ${latestVersion} 同页](${latestLink}) | [Go to latest version ${latestVersion}](${latestLink})`;
     }
-    writeFileSync(join(outDir, f), `---\ntitle: ${jsString(chapTitle)}${chapExtra}\n---\n\n${body}\n`);
-    files.push({ name: `${localeDir}docs/${version}/${f}`, body });
+    body = `${filterPrefix}${body}`;
+    emitPage(join(outDir, f), `title: ${jsString(chapTitle)}${chapExtra}`, body, files, `${localeDir}docs/${version}/${f}`);
     items.push({
       label: chapTitle,
       link: isLatest ? sidebarLink(chapSlug) : sidebarLink(version, chapSlug),
@@ -262,18 +301,20 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
       `T06: ${locale} README for ${version} has no '## ${QUICKSTART_HEADING[locale]}' section for /${version}/quickstart`,
     );
   }
-  const qsExtra = isOld
-    ? `\nbanner: { content: ${jsString(bannerText(locale, version, latestVersion))} }\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, 'quickstart')}" } }]`
-    : isLatest
-      ? `\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, 'quickstart')}" } }]`
-      : '';
+  const qsExtra = versionedExtra(
+    isOld,
+    isLatest,
+    canonicalUrl(locale, 'quickstart'),
+    pagefindDisable,
+    bannerText(locale, version, latestVersion),
+  );
   let qsBody = qs;
   if (isOld) {
     const latestLink = docsPath(locale, 'quickstart');
     qsBody = `${qs}\n\n> [前往最新版 ${latestVersion} 同页](${latestLink}) | [Go to latest version ${latestVersion}](${latestLink})`;
   }
-  writeFileSync(join(outDir, 'quickstart.md'), `---\ntitle: Quick Start${qsExtra}\n---\n\n${qsBody}\n`);
-  files.push({ name: `${localeDir}docs/${version}/quickstart.md`, body: qsBody });
+  qsBody = `${filterPrefix}${qsBody}`;
+  emitPage(join(outDir, 'quickstart.md'), `title: Quick Start${qsExtra}`, qsBody, files, `${localeDir}docs/${version}/quickstart.md`);
   items.push({
     label: 'Quick Start',
     link: isLatest ? sidebarLink('quickstart') : sidebarLink(version, 'quickstart'),
@@ -285,17 +326,22 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
 
 // 最新版同时发布到根路由（/docs/<章>、/zh/docs/<章>）。
 // D3：/docs/<章> 自身 canonical 指向自己；根路由首页同理。
-function publishLatestRoot(locale, versionDir, rootOutDir) {
+function publishLatestRoot(locale, versionDir, rootOutDir, latestVersion) {
   const readme = readUtf8(join(versionDir, locale, 'README.md'));
   const localeDir = locale === 'zh' ? 'zh/' : '';
   const files = [];
+  // T08: root-latest pages are the indexed canonical copy for the latest version.
+  const filterPrefix = versionFilterSpan(latestVersion);
 
   const readmeLinked = rewriteLinks(readme, { locale });
-  writeFileSync(
+  const indexBody = `${filterPrefix}${readmeLinked}`;
+  emitPage(
     join(rootOutDir, 'index.md'),
-    `---\ntitle: ${jsString(firstH1(readme, `${locale}/README.md`))}\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, '')}" } }]\n---\n\n${readmeLinked}\n`,
+    `title: ${jsString(firstH1(readme, `${locale}/README.md`))}${canonicalHead(canonicalUrl(locale, ''))}`,
+    indexBody,
+    files,
+    `${localeDir}docs/index.md`,
   );
-  files.push({ name: `${localeDir}docs/index.md`, body: readmeLinked });
 
   const chaps = chapterFiles(join(versionDir, locale));
   if (chaps.length !== CHAPTER_COUNT) {
@@ -308,11 +354,14 @@ function publishLatestRoot(locale, versionDir, rootOutDir) {
     const md = readUtf8(join(versionDir, locale, f));
     const chapLinked = rewriteLinks(md, { locale });
     const chapSlug = f.replace(/\.md$/, '');
-    writeFileSync(
+    const chapBody = `${filterPrefix}${chapLinked}`;
+    emitPage(
       join(rootOutDir, f),
-      `---\ntitle: ${jsString(firstH1(md, f))}\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, chapSlug)}" } }]\n---\n\n${chapLinked}\n`,
+      `title: ${jsString(firstH1(md, f))}${canonicalHead(canonicalUrl(locale, chapSlug))}`,
+      chapBody,
+      files,
+      `${localeDir}docs/${f}`,
     );
-    files.push({ name: `${localeDir}docs/${f}`, body: chapLinked });
   }
 
   const qs = extractQuickstart(readme, QUICKSTART_HEADING[locale]);
@@ -323,11 +372,14 @@ function publishLatestRoot(locale, versionDir, rootOutDir) {
     locale === 'zh'
       ? `本文是[完整参考](${docsPath('zh')})的节选。完整的语言指南请见该页。`
       : `An excerpt of the [full reference](${docsPath('en')}). See that page for the complete guide.`;
-  writeFileSync(
+  const qsBody = `${filterPrefix}${qsBlurb}\n\n${qs}`;
+  emitPage(
     join(rootOutDir, 'quickstart.md'),
-    `---\ntitle: Quick Start\nhead: [{ tag: "link", attrs: { rel: "canonical", href: "${canonicalUrl(locale, 'quickstart')}" } }]\n---\n\n${qsBlurb}\n\n${qs}\n`,
+    `title: Quick Start${canonicalHead(canonicalUrl(locale, 'quickstart'))}`,
+    qsBody,
+    files,
+    `${localeDir}docs/quickstart.md`,
   );
-  files.push({ name: `${localeDir}docs/quickstart.md`, body: qs });
 
   return files;
 }
@@ -390,8 +442,8 @@ export function run(paths = {}) {
       const zhRootOut = join(contentDir, 'zh', 'docs');
       mkdirSync(enRootOut, { recursive: true });
       mkdirSync(zhRootOut, { recursive: true });
-      allFiles.push(...publishLatestRoot('en', versionDir, enRootOut));
-      allFiles.push(...publishLatestRoot('zh', versionDir, zhRootOut));
+      allFiles.push(...publishLatestRoot('en', versionDir, enRootOut, latestVersion));
+      allFiles.push(...publishLatestRoot('zh', versionDir, zhRootOut, latestVersion));
     }
   }
 
@@ -425,6 +477,13 @@ export function run(paths = {}) {
 
   mkdirSync(dirname(sidebarPath), { recursive: true });
   writeFileSync(sidebarPath, lines.join('\n') + '\n');
+
+  // T08: expose latest version for Search component override (default-to-latest filter).
+  const siteConfigPath = join(dirname(sidebarPath), 'site.js');
+  writeFileSync(
+    siteConfigPath,
+    `// Auto-generated by scripts/build-docs.js (T08). Do not edit by hand.\nexport const LATEST_DOCS_VERSION = ${jsString(latestVersion)};\n`,
+  );
 
   // D9(c) post-loop guard (actionable): latest sidebar must expose 16 chapters in both locales.
   const chapRe = /\d\d-/;
