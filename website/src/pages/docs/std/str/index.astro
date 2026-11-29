@@ -1,0 +1,26 @@
+---
+// T14 — std.str 模块页（/docs/std/str/）。
+// 签名从 std/*.fln 源码解析生成；"新增于 0.0.x" 取自 CHANGELOG.md。
+// intrinsic 标记取自 "VM intrinsic" 注释字样。
+// hreflang: 与 /zh/docs/std/str/ 配对（Starlight multilingual 未启用，手工注入）。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import StdRef from '../../../../components/StdRef.astro';
+import { STD } from '../../../../config/std.js';
+
+const base = 'https://fleen-lang.github.io';
+const modData = STD.modules.find((m) => m.name === 'str');
+const headLinks = [
+  { tag: 'link', attrs: { rel: 'alternate', hreflang: 'en', href: base + '/docs/std/str/' } },
+  { tag: 'link', attrs: { rel: 'alternate', hreflang: 'zh-CN', href: base + '/zh/docs/std/str/' } },
+];
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'std.str — Fleen Standard Library',
+    description: modData ? 'Fleen std.str reference: ' + modData.items.length + ' export(s).' : 'Fleen std.str reference.',
+    head: headLinks,
+  }}
+>
+  <StdRef locale="en" module="str" />
+</StarlightPage>

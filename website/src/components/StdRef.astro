@@ -1,0 +1,329 @@
+---
+/**
+ * T14 — 标准库参考 /docs/std（PLAN §7.3, D2）。
+ * 每模块一个页面：std.io / std.str / std.num / std.arr / std.collection /
+ * std.os / std.time / std.async / std.concurrent / std.map。
+ * 签名从 std/*.fln 源码解析生成，intrinsic 标记取自 "VM intrinsic" 注释字样，
+ * "新增于 0.0.x" 取自 CHANGELOG.md。版本事实由 scripts/std.js 校验
+ * （Cargo.toml ≡ std/VERSION，即 T01 断言）。
+ */
+import { STD } from '../config/std.js';
+
+const locale = Astro.props.locale ?? 'en';
+const zh = locale === 'zh';
+const base = zh ? '/zh/docs/std' : '/docs/std';
+const activeModule = STD.modules.find((m) => m.name === Astro.props.module);
+
+const T = zh
+  ? {
+      title: '标准库参考',
+      version: '当前版本',
+      source: '源码',
+      back: '← 返回语言参考',
+      intrinsic: 'VM intrinsic',
+      fleenSource: 'Fleen 源码',
+      addedIn: '新增于',
+      baseline: 'baseline（首批 std 既有项）',
+      noNotes: '暂无说明。',
+      modules: '模块',
+      exports: '导出',
+    }
+  : {
+      title: 'Standard Library Reference',
+      version: 'Current version',
+      source: 'Source',
+      back: '← Back to language reference',
+      intrinsic: 'VM intrinsic',
+      fleenSource: 'Fleen source',
+      addedIn: 'Added in',
+      baseline: 'baseline (first std release)',
+      noNotes: 'No notes available.',
+      modules: 'Modules',
+      exports: 'Exports',
+    };
+
+/** 把签名 `([T], [T]) -> [T]` 拆成参数部分和返回部分。 */
+function splitSignature(sig) {
+  const arrowIdx = sig.indexOf('->');
+  if (arrowIdx < 0) return { params: sig, ret: '' };
+  const params = sig.slice(0, arrowIdx).trim();
+  const ret = sig.slice(arrowIdx + 2).trim();
+  const paramsInner =
+    params.startsWith('(') && params.endsWith(')') ? params.slice(1, -1).trim() : params;
+  return { params: paramsInner, ret };
+}
+---
+
+{!activeModule ? (
+  <div data-t14-std data-t14-page="list" class="t14-std-page">
+    <h1 data-t14-title>{T.title}</h1>
+    <p data-t14-version-badge>
+      {T.version} <code>{STD.version}</code>
+    </p>
+    <p data-t14-source>
+      {T.source}:{' '}
+      {STD.modules.map((m) => (
+        <a href={`${base}/${m.name}/`} key={m.name}>
+          std.{m.name}
+        </a>
+      ))}
+    </p>
+    <div data-t14-module-list>
+      <table class="t14-module-table">
+        <thead>
+          <tr>
+            <th>{T.modules}</th>
+            <th>{T.exports}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {STD.modules.map((m) => (
+            <tr key={m.name} data-t14-module={m.name}>
+              <td>
+                <a href={`${base}/${m.name}/`}>std.{m.name}</a>
+              </td>
+              <td>{m.items.length}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+) : (
+  <div data-t14-std data-t14-page="detail" data-t14-detail={`std.${activeModule.name}`} class="t14-std-page">
+    <nav data-t14-back>
+      <a href={`${base}/`}>{T.back}</a>
+    </nav>
+    <h1 data-t14-title>std.{activeModule.name}</h1>
+    <p data-t14-version-badge>
+      {T.version} <code>{STD.version}</code>
+    </p>
+    <p data-t14-source>
+      {T.source}:{' '}
+      {activeModule.sourceUrl.map((url, idx) => (
+        <a href={url} key={idx} target="_blank" rel="noreferrer">
+          std/{activeModule.files[idx]}
+        </a>
+      ))}
+    </p>
+
+    <div data-t14-exports>
+      {activeModule.items.map((item, idx) => {
+        const { params, ret } = splitSignature(item.signature);
+        return (
+          <div key={idx} data-t14-export={item.qualified} class="t14-export">
+            <div class="t14-export-header">
+              <code class="t14-export-name">{item.qualified}</code>
+              <span
+                data-t14-kind={item.intrinsic ? 'intrinsic' : 'fleen'}
+                class={`t14-badge ${item.intrinsic ? 't14-badge-intrinsic' : 't14-badge-fleen'}`}
+              >
+                {item.intrinsic ? T.intrinsic : T.fleenSource}
+              </span>
+            </div>
+            <div class="t14-export-sig" data-t14-signature>
+              <code>
+                {params ? `(${params})` : '()'} → {ret}
+              </code>
+            </div>
+            {item.added_in ? (
+              <p class="t14-export-added" data-t14-added={item.added_in}>
+                {T.addedIn} <strong>{item.added_in}</strong>
+              </p>
+            ) : (
+              <p class="t14-export-added" data-t14-baseline>
+                {T.baseline}
+              </p>
+            )}
+            {item.docs ? (
+              <p class="t14-export-docs" data-t14-docs>
+                {item.docs}
+              </p>
+            ) : (
+              <p class="t14-export-docs" data-t14-docs-none>
+                {T.noNotes}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  </div>
+)}
+
+<style>
+  .t14-std-page {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  .t14-std-page h1 {
+    font-size: 1.6rem;
+    margin: 0 0 0.5rem;
+    overflow-wrap: break-word;
+  }
+
+  .t14-std-page [data-t14-version-badge] {
+    font-size: 0.85rem;
+    color: var(--sl-color-gray-3, #9ca3af);
+    margin: 0 0 1rem;
+  }
+
+  .t14-std-page [data-t14-version-badge] code {
+    font-family: var(--sl-font-mono, ui-monospace, monospace);
+    background: var(--sl-color-gray-7, #374151);
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.25rem;
+    font-size: 0.82rem;
+  }
+
+  .t14-std-page [data-t14-source] {
+    font-size: 0.88rem;
+    color: var(--sl-color-gray-3, #9ca3af);
+    margin: 0 0 1.25rem;
+  }
+
+  .t14-std-page [data-t14-source] a {
+    color: var(--sl-color-accent, #3b82f6);
+    text-decoration: underline;
+  }
+
+  .t14-std-page [data-t14-back] {
+    margin-bottom: 0.75rem;
+  }
+
+  .t14-std-page [data-t14-back] a {
+    font-size: 0.85rem;
+    color: var(--sl-color-accent, #3b82f6);
+    text-decoration: none;
+  }
+
+  .t14-std-page [data-t14-back] a:hover {
+    text-decoration: underline;
+  }
+
+  .t14-module-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+
+  .t14-module-table th,
+  .t14-module-table td {
+    text-align: left;
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid var(--sl-color-gray-6, #4b5563);
+  }
+
+  .t14-module-table th {
+    font-weight: 600;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--sl-color-gray-3, #9ca3af);
+  }
+
+  .t14-module-table a {
+    color: var(--sl-color-accent, #3b82f6);
+    text-decoration: none;
+  }
+
+  .t14-module-table a:hover {
+    text-decoration: underline;
+  }
+
+  .t14-export {
+    border: 1px solid var(--sl-color-gray-6, #4b5563);
+    border-radius: 0.5rem;
+    padding: 0.75rem 0.9rem;
+    margin-bottom: 0.75rem;
+    background: var(--sl-color-gray-8, #1f2937);
+    min-width: 0;
+  }
+
+  .t14-export:hover {
+    border-color: var(--sl-color-accent, #3b82f6);
+  }
+
+  .t14-export-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.5rem;
+  }
+
+  .t14-export-name {
+    font-family: var(--sl-font-mono, ui-monospace, monospace);
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--sl-color-white, #fff);
+    overflow-wrap: break-word;
+  }
+
+  .t14-badge {
+    font-size: 0.68rem;
+    font-weight: 500;
+    padding: 0.15rem 0.4rem;
+    border-radius: 0.25rem;
+    white-space: nowrap;
+  }
+
+  .t14-badge-intrinsic {
+    background: rgba(59, 130, 246, 0.15);
+    color: var(--sl-color-accent, #3b82f6);
+    border: 1px solid var(--sl-color-accent, #3b82f6);
+  }
+
+  .t14-badge-fleen {
+    background: rgba(34, 197, 94, 0.15);
+    color: #22c55e;
+    border: 1px solid #22c55e;
+  }
+
+  .t14-export-sig {
+    font-family: var(--sl-font-mono, ui-monospace, monospace);
+    font-size: 0.85rem;
+    color: var(--sl-color-gray-2, #e5e7eb);
+    margin-bottom: 0.4rem;
+    overflow-wrap: break-word;
+  }
+
+  .t14-export-added {
+    font-size: 0.78rem;
+    color: var(--sl-color-gray-3, #9ca3af);
+    margin: 0 0 0.25rem;
+  }
+
+  .t14-export-added[data-t14-baseline] {
+    opacity: 0.75;
+  }
+
+  .t14-export-docs {
+    font-size: 0.85rem;
+    color: var(--sl-color-gray-2, #e5e7eb);
+    margin: 0;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+
+  .t14-export-docs[data-t14-docs-none] {
+    color: var(--sl-color-gray-3, #9ca3af);
+    font-style: italic;
+  }
+
+  @media (max-width: 480px) {
+    .t14-export {
+      padding: 0.6rem 0.7rem;
+    }
+
+    .t14-export-name {
+      font-size: 0.85rem;
+    }
+
+    .t14-export-sig {
+      font-size: 0.78rem;
+    }
+  }
+</style>

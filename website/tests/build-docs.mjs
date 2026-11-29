@@ -102,7 +102,7 @@ test('run() emits versioned + latest-root docs, quickstart, and sidebar under /d
   const result = run({ langDocsDir: langDocs, contentDir, sidebarPath });
   assert.equal(result.version, '0.0.0');
   assert.equal(result.chapters, 16);
-  assert.equal(result.sidebarEntries, 18); // 16 chapters + Overview + Quick Start
+  assert.equal(result.sidebarEntries, 19); // 16 chapters + Overview + Quick Start + Standard Library Reference (T14)
 
   for (let i = 1; i <= 16; i += 1) {
     const n = String(i).padStart(2, '0');

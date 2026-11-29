@@ -312,6 +312,15 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
     zhLabel: '快速开始',
   });
 
+  // T14: 标准库参考（/docs/std，仅最新版渲染；旧版不单独生成 std 页）。
+  if (isLatest) {
+    items.push({
+      label: 'Standard Library Reference',
+      link: sidebarLink('std'),
+      zhLabel: '标准库参考',
+    });
+  }
+
   return { files, items };
 }
 

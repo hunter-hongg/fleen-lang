@@ -40,6 +40,13 @@ try {
   fail(`T13: cannot import src/config/examples.js (run \`npm run build\` first): ${e.message}`);
 }
 
+let STD = null;
+try {
+  ({ STD } = await import('../src/config/std.js'));
+} catch (e) {
+  fail(`T14: cannot import src/config/std.js (run \`npm run build\` first): ${e.message}`);
+}
+
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
@@ -806,6 +813,73 @@ async function assertNoHorizontalScrollAt375() {
 }
 
 await assertNoHorizontalScrollAt375();
+
+// ---- T14 — 标准库参考 /docs/std（PLAN §7.3, D2）----
+{
+  const t14FailuresBefore = failures;
+  if (!STD) {
+    fail('T14: src/config/std.js not generated');
+  } else {
+    if (typeof STD.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(STD.version)) {
+      fail(`T14: STD.version missing or malformed: ${STD.version}`);
+    }
+    if (!Array.isArray(STD.modules) || STD.modules.length !== 10) {
+      fail(`T14: expected 10 std modules, got ${STD.modules?.length ?? 'null'}`);
+    } else {
+      const expectedModules = ['io', 'str', 'num', 'arr', 'collection', 'os', 'time', 'async', 'concurrent', 'map'];
+      for (const name of expectedModules) {
+        const mod = STD.modules.find((m) => m.name === name);
+        if (!mod) fail(`T14: missing std module '${name}'`);
+        else if (mod.items.length === 0) fail(`T14: std.${name} has zero exports`);
+      }
+      // 验证所有导出的 added_in 要么是 null（baseline）要么是合法版本号
+      for (const mod of STD.modules) {
+        for (const item of mod.items) {
+          if (item.added_in !== null && !/^\d+\.\d+\.\d+$/.test(item.added_in)) {
+            fail(`T14: std.${mod.name}.${item.name} has invalid added_in: ${item.added_in}`);
+          }
+        }
+      }
+    }
+
+    // 验证 HTML 页面存在且含 data-t14-std 标记
+    const t14Pages = [
+      'docs/std/index.html',
+      'zh/docs/std/index.html',
+      'docs/std/io/index.html',
+      'docs/std/str/index.html',
+      'docs/std/num/index.html',
+      'docs/std/arr/index.html',
+      'docs/std/collection/index.html',
+      'docs/std/os/index.html',
+      'docs/std/time/index.html',
+      'docs/std/async/index.html',
+      'docs/std/concurrent/index.html',
+      'docs/std/map/index.html',
+      'zh/docs/std/io/index.html',
+      'zh/docs/std/str/index.html',
+      'zh/docs/std/map/index.html',
+    ];
+    for (const rel of t14Pages) {
+      const pg = join(dist, rel);
+      if (!existsSync(pg)) { fail(`T14: missing ${rel}`); continue; }
+      const html = readFileSync(pg, 'utf8');
+      if (!html.includes('data-t14-std')) fail(`T14: ${rel} missing data-t14-std marker`);
+      if (html.includes('data-t09-stub')) fail(`T14: ${rel} still marked as T09 stub`);
+    }
+
+    // 侧栏应含 /docs/std 条目
+    const sidebarSrc = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'config', 'sidebar.js');
+    if (existsSync(sidebarSrc)) {
+      const sidebarContent = readFileSync(sidebarSrc, 'utf8');
+      if (!sidebarContent.includes('/docs/std')) fail('T14: sidebar.js missing /docs/std entry');
+      if (!sidebarContent.includes('标准库参考')) fail('T14: sidebar.js missing 标准库参考 zh label');
+    }
+  }
+
+  if (failures > t14FailuresBefore) fail('T14: some std reference checks failed');
+  else console.log('T14: std reference data + 15 HTML pages + sidebar entry verified');
+}
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);

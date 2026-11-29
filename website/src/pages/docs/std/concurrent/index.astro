@@ -1,0 +1,26 @@
+---
+// T14 — std.concurrent 模块页（/docs/std/concurrent/）。
+// 签名从 std/*.fln 源码解析生成；"新增于 0.0.x" 取自 CHANGELOG.md。
+// intrinsic 标记取自 "VM intrinsic" 注释字样。
+// hreflang: 与 /zh/docs/std/concurrent/ 配对（Starlight multilingual 未启用，手工注入）。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import StdRef from '../../../../components/StdRef.astro';
+import { STD } from '../../../../config/std.js';
+
+const base = 'https://fleen-lang.github.io';
+const modData = STD.modules.find((m) => m.name === 'concurrent');
+const headLinks = [
+  { tag: 'link', attrs: { rel: 'alternate', hreflang: 'en', href: base + '/docs/std/concurrent/' } },
+  { tag: 'link', attrs: { rel: 'alternate', hreflang: 'zh-CN', href: base + '/zh/docs/std/concurrent/' } },
+];
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'std.concurrent — Fleen Standard Library',
+    description: modData ? 'Fleen std.concurrent reference: ' + modData.items.length + ' export(s).' : 'Fleen std.concurrent reference.',
+    head: headLinks,
+  }}
+>
+  <StdRef locale="en" module="concurrent" />
+</StarlightPage>

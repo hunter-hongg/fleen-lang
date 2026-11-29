@@ -1,0 +1,26 @@
+---
+// T14 — 标准库参考 /docs/std（PLAN §7.3, D2）。
+// 模块列表页：展示全部 10 个 std 模块及其导出数。
+// 签名与 "新增于" 注解由 scripts/std.js 从 std/*.fln + CHANGELOG.md 生成。
+// 版本事实（Cargo.toml ≡ std/VERSION）在构建期由 scripts/std.js 校验。
+// hreflang: 与 /zh/docs/std/ 配对（Starlight multilingual 未启用，手工注入）。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import StdRef from '../../../components/StdRef.astro';
+import { STD } from '../../../config/std.js';
+
+const base = 'https://fleen-lang.github.io';
+const headLinks = [
+  { tag: 'link', attrs: { rel: 'alternate', hreflang: 'en', href: `${base}/docs/std/` } },
+  { tag: 'link', attrs: { rel: 'alternate', hreflang: 'zh-CN', href: `${base}/zh/docs/std/` } },
+];
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Standard Library Reference',
+    description: `Fleen standard library reference (${STD.version}): ${STD.modules.map((m) => 'std.' + m.name).join(', ')}.`,
+    head: headLinks,
+  }}
+>
+  <StdRef locale="en" />
+</StarlightPage>

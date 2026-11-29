@@ -1,0 +1,25 @@
+---
+// T14 — std.async 模块页（/zh/docs/std/async/）。
+// 签名从 std/*.fln 源码解析生成；"新增于 0.0.x" 取自 CHANGELOG.md。
+// hreflang: 与 /docs/std/async/ 配对（Starlight multilingual 未启用，手工注入）。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import StdRef from '../../../../../components/StdRef.astro';
+import { STD } from '../../../../../config/std.js';
+
+const base = 'https://fleen-lang.github.io';
+const modData = STD.modules.find((m) => m.name === 'async');
+const headLinks = [
+  { tag: 'link', attrs: { rel: 'alternate', hreflang: 'zh-CN', href: base + '/zh/docs/std/async/' } },
+  { tag: 'link', attrs: { rel: 'alternate', hreflang: 'en', href: base + '/docs/std/async/' } },
+];
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'std.async — Fleen 标准库参考',
+    description: modData ? 'Fleen std.async 参考：' + modData.items.length + ' 个导出。' : 'Fleen std.async 参考。',
+    head: headLinks,
+  }}
+>
+  <StdRef locale="zh" module="async" />
+</StarlightPage>

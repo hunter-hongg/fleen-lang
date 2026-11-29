@@ -36,3 +36,6 @@ src/config/releases.js
 
 # T13: generated examples data (from scripts/examples.js, D2).
 src/config/examples.js
+
+# T14: generated std reference data (from scripts/std.js, D2).
+src/config/std.js
