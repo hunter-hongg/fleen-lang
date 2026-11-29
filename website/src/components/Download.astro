@@ -9,7 +9,24 @@ interface Props {
 }
 const { locale = 'en' } = Astro.props as Props;
 const zh = locale === 'zh';
-const lp = zh ? '/zh' : '';
+
+// D2: std resolution names come from the build-time data (single source);
+// only localized descriptions live here.
+const STD_DESC = zh
+  ? [
+      '环境变量显式指定的 std 目录（最高优先级）。',
+      '本地安装的版本化 std 副本。',
+      '构建进二进制的 std 回退副本（最低优先级）。',
+    ]
+  : [
+      'Environment variable pointing at an explicit std directory (highest priority).',
+      'Versioned local std copy installed under FLINT_HOME.',
+      'The std copy baked into the binary (lowest-priority fallback).',
+    ];
+const stdSteps = DOWNLOAD.stdResolution.map((name, i) => ({
+  name,
+  desc: STD_DESC[i] ?? '',
+}));
 
 const T = zh
   ? {
@@ -22,22 +39,14 @@ const T = zh
       copy: '复制',
       copied: '已复制',
       downloadCmd: '下载',
-      verifyCmd: '校验（sha256sum）',
-      releasePage: 'GitHub Release 页面',
-      releaseDir: '仓库中的 release/ 目录',
+      verifyCmd: '校验（SHA256）',
       stdTitle: '标准库（std）解析顺序',
       stdIntro:
         '运行时/工具链按以下顺序解析 std；与当前工具链版本不匹配是硬错误，不会静默回退。',
       stdMismatch: '版本不匹配是硬错误。',
-      stdSteps: [
-        { name: 'FLINT_STD_PATH', desc: '环境变量显式指定的 std 目录（最高优先级）。' },
-        { name: '$FLINT_HOME/std/<version>/', desc: '本地安装的版本化 std 副本。' },
-        { name: '编译期内嵌', desc: '构建进二进制的 std 回退副本（最低优先级）。' },
-      ],
       notesTitle: '说明',
       notes: [
-        '每个压缩包包含 fleen-vm、fleen-compiler、fleen-verify、flint 以及与版本绑定的 std/ 树。',
-        '校验命令使用 sha256sum；macOS 可用 `shasum -a 256 -c -` 等价替换。',
+        'Linux/macOS 校验命令使用 sha256sum（macOS 也可用 `shasum -a 256 -c -`）；Windows 产物使用 PowerShell `Get-FileHash` 校验。',
       ],
     }
   : {
@@ -50,35 +59,20 @@ const T = zh
       copy: 'Copy',
       copied: 'Copied',
       downloadCmd: 'Download',
-      verifyCmd: 'Verify (sha256sum)',
-      releasePage: 'GitHub Release page',
-      releaseDir: 'release/ directory in repo',
+      verifyCmd: 'Verify (SHA256)',
       stdTitle: 'Standard library (std) resolution order',
       stdIntro:
         'The runtime/toolchain resolves std in this order. A version mismatch is a hard error — never a silent fallback.',
       stdMismatch: 'A version mismatch is a hard error.',
-      stdSteps: [
-        { name: 'FLINT_STD_PATH', desc: 'Environment variable pointing at an explicit std directory (highest priority).' },
-        { name: '$FLINT_HOME/std/<version>/', desc: 'Versioned local std copy installed under FLINT_HOME.' },
-        { name: 'Embedded at compile time', desc: 'The std copy baked into the binary (lowest-priority fallback).' },
-      ],
       notesTitle: 'Notes',
       notes: [
-        'Each archive ships fleen-vm, fleen-compiler, fleen-verify, flint, and the version-pinned std/ tree.',
-        'The verify command uses sha256sum; on macOS you can use `shasum -a 256 -c -` instead.',
+        'Linux/macOS verify commands use sha256sum (macOS can also use `shasum -a 256 -c -`); Windows artifacts use PowerShell `Get-FileHash`.',
       ],
     };
-
-const releaseDirHref = `${DOWNLOAD.repoUrl}/tree/master/${DOWNLOAD.releaseDir}`;
 ---
 
 <div class="t11-download" data-t11-download data-locale={locale}>
   <p class="t11-lead">{T.lead}</p>
-
-  <div class="t11-actions">
-    <a class="t11-btn" href={DOWNLOAD.releasePage}>{T.releasePage}</a>
-    <a class="t11-btn t11-btn-secondary" href={releaseDirHref}>{T.releaseDir}</a>
-  </div>
 
   <div class="t11-table-wrap" role="region" aria-label={zh ? '下载表' : 'Download table'} tabindex="0">
     <table class="t11-table">
@@ -126,7 +120,7 @@ const releaseDirHref = `${DOWNLOAD.repoUrl}/tree/master/${DOWNLOAD.releaseDir}`;
     <h2 id="t11-std-title">{T.stdTitle}</h2>
     <p>{T.stdIntro}</p>
     <ol class="t11-std-list">
-      {T.stdSteps.map((s, i) => (
+      {stdSteps.map((s, i) => (
         <li>
           <div class="t11-std-step">
             <span class="t11-std-num">{i + 1}</span>
@@ -179,25 +173,6 @@ const releaseDirHref = `${DOWNLOAD.repoUrl}/tree/master/${DOWNLOAD.releaseDir}`;
     min-width: 0;
   }
   .t11-lead { margin: 0; font-size: 1.05rem; }
-  .t11-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-  .t11-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0.55rem 0.9rem;
-    border-radius: 0.5rem;
-    text-decoration: none;
-    font-weight: 600;
-    color: var(--sl-color-black);
-    background: var(--t11-accent);
-    border: 1px solid var(--t11-accent);
-  }
-  .t11-btn:hover { filter: brightness(1.05); }
-  .t11-btn-secondary {
-    color: var(--t11-text);
-    background: transparent;
-    border-color: var(--t11-border);
-  }
   .t11-table-wrap {
     overflow-x: auto;
     border: 1px solid var(--t11-border);
@@ -258,7 +233,7 @@ const releaseDirHref = `${DOWNLOAD.repoUrl}/tree/master/${DOWNLOAD.releaseDir}`;
     cursor: pointer;
   }
   .t11-copy:hover { border-color: var(--t11-accent); color: var(--t11-accent); }
-  .t11-copy:focus-visible, .t11-btn:focus-visible { outline: 2px solid var(--t11-accent); outline-offset: 2px; }
+  .t11-copy:focus-visible { outline: 2px solid var(--t11-accent); outline-offset: 2px; }
   .t11-pre {
     margin: 0;
     padding: 0.55rem;

@@ -430,9 +430,10 @@
 >    `aarch64-macos`、`x86_64-windows` 及其扩展名；脚本按预期文件名逐一检查，缺失报错
 >    并给出 gh 下载提示。额外文件不影响；目标缺失即失败。
 > 4. **复制命令要可直接执行。** 每行给两条可复制命令：下载
->    `curl -LO <github-release-asset-url>`；校验
->    `echo "<sha256>  <file>" | sha256sum -c -`。页面注明 macOS 可用
->    `shasum -a 256 -c -` 等价替换。按钮用 `navigator.clipboard` 渐进增强，无 JS 仍可手动复制。
+>    `curl -LO <github-release-asset-url>`；校验按目标平台生成——Linux/macOS 用
+>    `echo "<sha256>  <file>" | sha256sum -c -`（macOS 也可用 `shasum -a 256 -c -`），
+>    Windows 用 PowerShell `Get-FileHash` 自动比对。按钮用 `navigator.clipboard`
+>    渐进增强，无 JS 仍可手动复制。
 > 5. **std 解析顺序与硬错误必须显式。** 页面展示
 >    `FLINT_STD_PATH` → `$FLINT_HOME/std/<version>/` → 编译期内嵌，并突出
 >    “版本不匹配是硬错误 / A version mismatch is a hard error”（`data-t11-hard-error`）。

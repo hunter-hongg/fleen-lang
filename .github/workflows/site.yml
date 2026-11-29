@@ -30,26 +30,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VERSION="$(grep '^version = ' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')"
+          VERSION="$(node --input-type=module -e "import { readVersionFacts } from './website/scripts/download.js'; console.log(readVersionFacts('.'))")"
           DIR="release/${VERSION}"
           if [ ! -d "$DIR" ]; then
-            echo "release dir missing: $DIR" >&2
+            echo "T11: release dir missing: $DIR" >&2
             exit 1
           fi
           missing=0
-          for f in \
-            "fleen-${VERSION}-x86_64-linux-gnu.tar.gz" \
-            "fleen-${VERSION}-x86_64-linux-musl.tar.gz" \
-            "fleen-${VERSION}-aarch64-linux.tar.gz" \
-            "fleen-${VERSION}-x86_64-macos.tar.gz" \
-            "fleen-${VERSION}-aarch64-macos.tar.gz" \
-            "fleen-${VERSION}-x86_64-windows.zip"; do
+          while IFS= read -r f; do
             if [ ! -f "${DIR}/${f}" ]; then
               missing=1
-              break
+              echo "T11: missing artifact ${DIR}/${f}"
             fi
-          done
+          done < <(node --input-type=module -e "import { TARGETS, expectedArtifactName } from './website/scripts/download.js'; const v=process.argv[1]; for (const t of TARGETS) console.log(expectedArtifactName(v,t.id,t.ext));" "$VERSION")
           if [ "$missing" = "1" ]; then
+            if ! gh release view "v${VERSION}" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+              echo "T11: GitHub release v${VERSION} not found; cannot fetch gitignored release artifacts (D9: six targets required)." >&2
+              exit 1
+            fi
             echo "Downloading release artifacts for v${VERSION} (gitignored binaries not in checkout)"
             gh release download "v${VERSION}" -R "${GITHUB_REPOSITORY}" -D "${DIR}" -p '*.tar.gz' -p '*.zip' --clobber
           else

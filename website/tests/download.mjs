@@ -8,9 +8,11 @@ import { createHash } from 'node:crypto';
 import {
   TARGETS,
   buildDownload,
+  downloadCommandFor,
   expectedArtifactName,
   humanSize,
   sha256File,
+  verifyCommandFor,
 } from '../scripts/download.js';
 
 function sha256(bufOrString) {
@@ -73,7 +75,6 @@ test('buildDownload scans release dir, computes sha256/size, writes config', () 
     assert.equal(data.repoUrl, 'https://github.com/example/fleen');
     assert.deepEqual(data.targets, TARGETS.map((t) => t.id));
     assert.equal(data.artifacts.length, 6);
-    assert.equal(data.versionMismatchHardError, true);
     assert.deepEqual(data.stdResolution, [
       'FLINT_STD_PATH',
       '$FLINT_HOME/std/<version>/',
@@ -86,10 +87,17 @@ test('buildDownload scans release dir, computes sha256/size, writes config', () 
       assert.equal(a.sizeBytes, Buffer.byteLength(expected));
       assert.equal(a.sha256, sha256(expected));
       assert.equal(a.downloadUrl, `https://github.com/example/fleen/releases/download/v0.0.11/${a.file}`);
-      assert.equal(a.downloadCommand, `curl -LO ${a.downloadUrl}`);
-      assert.equal(a.verifyCommand, `echo "${a.sha256}  ${a.file}" | sha256sum -c -`);
+      assert.equal(a.downloadCommand, downloadCommandFor(a.downloadUrl));
+      assert.equal(a.verifyCommand, verifyCommandFor(a.file, a.sha256, a.target));
       assert.ok(a.sizeHuman.length > 0);
     }
+
+    // Spec c1: Windows verify command must be PowerShell/Get-FileHash, not sha256sum.
+    const win = data.artifacts.find((a) => a.target === 'x86_64-windows');
+    assert.match(win.verifyCommand, /Get-FileHash/);
+    assert.doesNotMatch(win.verifyCommand, /sha256sum/);
+    const linux = data.artifacts.find((a) => a.target === 'x86_64-linux-gnu');
+    assert.match(linux.verifyCommand, /sha256sum -c -/);
 
     assert.ok(existsSync(out));
     const src = readFileSync(out, 'utf8');

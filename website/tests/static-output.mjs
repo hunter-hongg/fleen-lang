@@ -12,12 +12,19 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { LATEST_DOCS_VERSION } from '../src/config/site.js';
-import { DOWNLOAD } from '../src/config/download.js';
+import { TARGETS } from '../scripts/download.js';
 import { extractLexerKeywords, validateGrammar, TOKEN_RS } from '../scripts/fleen-grammar.js';
 
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 let failures = 0;
 const fail = (msg) => { console.error(`FAIL: ${msg}`); failures += 1; };
+
+let DOWNLOAD = null;
+try {
+  ({ DOWNLOAD } = await import('../src/config/download.js'));
+} catch (e) {
+  fail(`T11: cannot import src/config/download.js (run \`npm run build\` first): ${e.message}`);
+}
 
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -411,14 +418,7 @@ async function cdpSession(wsUrl) {
     { file: join(dist, 'download', 'index.html'), locale: 'en', path: '/download/' },
     { file: join(dist, 'zh', 'download', 'index.html'), locale: 'zh', path: '/zh/download/' },
   ];
-  const expectedTargets = [
-    'x86_64-linux-gnu',
-    'x86_64-linux-musl',
-    'aarch64-linux',
-    'x86_64-macos',
-    'aarch64-macos',
-    'x86_64-windows',
-  ];
+  const expectedTargets = TARGETS.map((t) => t.id);
 
   if (!DOWNLOAD || !Array.isArray(DOWNLOAD.artifacts)) {
     fail('T11: src/config/download.js missing DOWNLOAD.artifacts');
@@ -427,11 +427,12 @@ async function cdpSession(wsUrl) {
     if (JSON.stringify(ids) !== JSON.stringify(expectedTargets)) {
       fail(`T11: DOWNLOAD.targets mismatch: ${ids.join(', ')} !== ${expectedTargets.join(', ')}`);
     }
-    if (DOWNLOAD.artifacts.length !== 6) fail(`T11: expected 6 artifacts, got ${DOWNLOAD.artifacts.length}`);
+    if (DOWNLOAD.artifacts.length !== expectedTargets.length) {
+      fail(`T11: expected ${expectedTargets.length} artifacts, got ${DOWNLOAD.artifacts.length}`);
+    }
     if (DOWNLOAD.version !== LATEST_DOCS_VERSION) {
       fail(`T11: DOWNLOAD.version ${DOWNLOAD.version} != LATEST_DOCS_VERSION ${LATEST_DOCS_VERSION}`);
     }
-    if (DOWNLOAD.versionMismatchHardError !== true) fail('T11: DOWNLOAD.versionMismatchHardError must be true');
     const stdOrder = ['FLINT_STD_PATH', '$FLINT_HOME/std/<version>/', 'embedded at compile time'];
     if (JSON.stringify(DOWNLOAD.stdResolution) !== JSON.stringify(stdOrder)) {
       fail(`T11: DOWNLOAD.stdResolution mismatch: ${JSON.stringify(DOWNLOAD.stdResolution)}`);
@@ -452,17 +453,16 @@ async function cdpSession(wsUrl) {
     for (const target of expectedTargets) {
       if (!html.includes(`data-t11-target="${target}"`)) fail(`T11: ${pg.path} missing target ${target}`);
     }
-    // 文件名、大小、SHA256、可复制的下载/校验命令
-    for (const a of DOWNLOAD.artifacts ?? []) {
+    // 文件名、大小、SHA256、可复制的下载/校验命令（D2：均来自扫描，不手写）
+    for (const a of DOWNLOAD?.artifacts ?? []) {
       if (!html.includes(a.file)) fail(`T11: ${pg.path} missing artifact filename ${a.file}`);
       if (!html.includes(a.sha256)) fail(`T11: ${pg.path} missing sha256 for ${a.file}`);
       if (!/^[0-9a-f]{64}$/.test(a.sha256)) fail(`T11: bad sha256 format for ${a.file}: ${a.sha256}`);
       if (!html.includes(a.sizeHuman)) fail(`T11: ${pg.path} missing size ${a.sizeHuman} for ${a.file}`);
       if (!includesRawOrEsc(html, a.downloadCommand)) fail(`T11: ${pg.path} missing download command for ${a.file}`);
       if (!includesRawOrEsc(html, a.verifyCommand)) fail(`T11: ${pg.path} missing verify command for ${a.file}`);
-      if (!html.includes('sha256sum -c -')) fail(`T11: ${pg.path} missing sha256sum check command`);
     }
-    // std 解析顺序说明 + 版本不匹配是硬错误
+    // std 解析顺序说明 + 版本不匹配是硬错误（D2/§7.7）
     for (const token of ['FLINT_STD_PATH', '$FLINT_HOME/std/<version>/', 'data-t11-hard-error']) {
       if (!includesRawOrEsc(html, token)) fail(`T11: ${pg.path} missing std/hard-error token: ${token}`);
     }

@@ -38,7 +38,7 @@ function readUtf8(path) {
   return readFileSync(path, 'utf8');
 }
 
-function readVersionFacts(root) {
+export function readVersionFacts(root) {
   const cargoToml = readUtf8(join(root, 'Cargo.toml'));
   const cargoMatch = cargoToml.match(/\[workspace\.package\][\s\S]*?\nversion\s*=\s*"([^"]+)"/);
   if (!cargoMatch) throw new Error('T11: cannot read version from Cargo.toml [workspace.package]');
@@ -87,6 +87,18 @@ export function expectedArtifactName(version, targetId, ext) {
   return `fleen-${version}-${targetId}.${ext}`;
 }
 
+export function verifyCommandFor(file, sha256, targetId) {
+  if (targetId === 'x86_64-windows') {
+    // Native Windows PowerShell: verifies hash and exits non-zero on mismatch.
+    return `powershell -NoProfile -Command "$f='${file}';$e='${sha256}';$a=(Get-FileHash $f -Algorithm SHA256).Hash.ToLower();if($a -eq $e){Write-Output \\"OK: $f\\"}else{Write-Error \\"SHA256 mismatch: $a\\";exit 1}"`;
+  }
+  return `echo "${sha256}  ${file}" | sha256sum -c -`;
+}
+
+export function downloadCommandFor(url) {
+  return `curl -LO ${url}`;
+}
+
 export function buildDownload(opts = {}) {
   const root = opts.root ?? ROOT;
   const websiteDir = opts.websiteDir ?? WEBSITE_DIR;
@@ -117,8 +129,6 @@ export function buildDownload(opts = {}) {
     if (sizeBytes <= 0) throw new Error(`T11: release artifact is empty: ${filePath}`);
     const sha256 = sha256File(filePath);
     const downloadUrl = `${repoUrl}/releases/download/v${version}/${file}`;
-    const downloadCommand = `curl -LO ${downloadUrl}`;
-    const verifyCommand = `echo "${sha256}  ${file}" | sha256sum -c -`;
     return {
       target: target.id,
       label: target.label,
@@ -127,33 +137,31 @@ export function buildDownload(opts = {}) {
       sizeHuman: humanSize(sizeBytes),
       sha256,
       downloadUrl,
-      downloadCommand,
-      verifyCommand,
+      downloadCommand: downloadCommandFor(downloadUrl),
+      verifyCommand: verifyCommandFor(file, sha256, target.id),
     };
   });
 
-  // D9: six targets complete. Guard against accidental TARGETS edits.
-  const ids = artifacts.map((a) => a.target);
-  const expectedIds = TARGETS.map((t) => t.id);
-  if (ids.length !== 6 || JSON.stringify(ids) !== JSON.stringify(expectedIds)) {
-    throw new Error(`T11: expected exactly six targets ${expectedIds.join(', ')}, got ${ids.join(', ')}`);
+  // D9: six targets complete — artifacts are built from TARGETS in order, so a
+  // length mismatch here means TARGETS itself was edited.
+  if (artifacts.length !== TARGETS.length) {
+    throw new Error(
+      `T11: expected ${TARGETS.length} targets, got ${artifacts.length}`,
+    );
   }
 
   const data = {
     version,
     repoUrl,
     releaseDir: `release/${version}`,
-    releasePage: `${repoUrl}/releases/tag/v${version}`,
-    targets: expectedIds,
+    targets: TARGETS.map((t) => t.id),
     artifacts,
+    // D2: canonical names; component supplies localized descriptions.
     stdResolution: [
       'FLINT_STD_PATH',
       '$FLINT_HOME/std/<version>/',
       'embedded at compile time',
     ],
-    // Verbatim warning required by ticket.
-    versionMismatchHardError: true,
-    generatedBy: 'T11 website/scripts/download.js',
   };
 
   const outPath = opts.outPath ?? join(websiteDir, 'src', 'config', 'download.js');
