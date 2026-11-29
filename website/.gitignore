@@ -39,3 +39,8 @@ src/config/examples.js
 
 # T14: generated std reference data (from scripts/std.js, D2).
 src/config/std.js
+
+# T15: generated roadmap/internals/repo data (from scripts/roadmap.js + scripts/internals.js, D2).
+src/config/roadmap.js
+src/config/internals.js
+src/config/repo.js

@@ -1,13 +1,19 @@
 ---
-import StubPage from '../components/StubPage.astro';
-import { HOME } from '../config/homepage.js';
+// T15 — 路线图 /roadmap（英文根 locale；数据层 scripts/roadmap.js → src/config/roadmap.js）。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import RoadmapContent from '../components/RoadmapContent.astro';
+import { ROADMAP } from '../config/roadmap.js';
+
+const description = `Fleen ${ROADMAP.era} roadmap: released timeline (facts read from the repo), planned next steps, and the after-0.1.0 three items.`;
 ---
-<StubPage
-  title="Roadmap"
-  description="Fleen roadmap — not yet on-site."
-  note="The roadmap page (T15) is not built yet. Current status is honest in the docs; per-release plans live under docs/<version>/PLAN.md in the repository."
-  links={[
-    { label: 'docs/ directory', href: `${HOME.repoUrl}/tree/master/docs` },
-    { label: 'SPEC.md §13', href: `${HOME.repoUrl}/blob/master/SPEC.md` },
-  ]}
-/>
+
+<StarlightPage
+  frontmatter={{
+    title: 'Roadmap',
+    description,
+    editPage: false,
+    lastUpdated: false,
+  }}
+>
+  <RoadmapContent locale="en" />
+</StarlightPage>

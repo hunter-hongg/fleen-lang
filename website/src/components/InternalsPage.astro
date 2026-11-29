@@ -1,0 +1,144 @@
+---
+// T15 — 实现内幕 /internals 单页组件（PLAN §7.9, D2, D9）。
+// 数据层 scripts/internals.js → src/config/internals.js（构建期生成）：
+// 结构化表格（SPEC §6 阶段表、BYTECODE §10 版本表）由数据层抽取并校验，
+// 正文为仓库章节原文的 Markdown 渲染（DESIGN §1、BYTECODE §3/§8/§10）；
+// 本页唯一的本地内容是各 section 的导读文案。
+import { INTERNALS } from '../config/internals.js';
+
+const page = INTERNALS.pages.find((p) => p.slug === Astro.props.page);
+if (!page) throw new Error(`T15: unknown internals page ${Astro.props.page}`);
+
+const locale = Astro.props.locale ?? 'en';
+const zh = locale === 'zh';
+const T = zh
+  ? {
+      title: '实现内幕',
+      lede: (slug) =>
+        slug === 'pipeline'
+          ? '从 .fln 到字节码再到执行：八段编译流水线 + 静态校验 + VM，为什么每一段都是纯函数。'
+          : slug === 'bytecode'
+            ? 'fleen-verify 保证的字节码格式 v1→v9：表、校验规则、内容驱动的版本号、.flnc 文件结构。'
+            : '栈式 VM、帧布局、值表示，以及运行时错误如何携带源码行列号（span_map）。',
+      sourceNote: (sources, repoUrl) =>
+        `本页正文直接渲染自仓库的 ${sources
+          .map((s) => s.path)
+          .join('、')}；导读文案是本页唯一的本地内容。`,
+      sourceLink: '查看仓库源文件',
+      back: '← 返回实现内幕',
+      related: '相关页面',
+      spec: 'SPEC.md（本仓库的规格）',
+    }
+  : {
+      title: 'Implementation Internals',
+      lede: (slug) =>
+        slug === 'pipeline'
+          ? 'From .fln to bytecode to execution: the eight-phase compile pipeline, static verification, and the VM — and why every stage is a pure function.'
+          : slug === 'bytecode'
+            ? 'The v1→v9 bytecode format that fleen-verify enforces: tables, validation rules, the content-driven version number, and the .flnc file layout.'
+            : 'The stack VM, frame layout, value representation, and how runtime errors carry source line and column (span_map).',
+      sourceNote: (sources, repoUrl) =>
+        `This page renders ${sources
+          .map((s) => s.path)
+          .join(', ')} from the repository directly; the lead-in prose is the only local content on the page.`,
+      sourceLink: 'View the repository source',
+      back: '← Back to internals',
+      related: 'Related pages',
+      spec: 'SPEC.md (the repo’s spec)',
+    };
+
+const lp = zh ? '/zh' : '';
+const docBase = zh ? '/zh/docs' : '/docs';
+
+const sectionHtml = page.sections.map((s, i) => {
+  const headingId = `t15-${page.slug}-s${i}`;
+  if (s.body) {
+    return `<section class="t15-section" data-t15-section="${page.slug}-${i}" id="${headingId}">
+      <h2>${s.title}</h2>
+      ${s.body.join('\n')}
+    </section>`;
+  }
+  return `<section class="t15-section" data-t15-section="${page.slug}-${i}" id="${headingId}">
+      <h2>${s.title}</h2>
+      <div class="t15-prose">${s.html}</div>
+    </section>`;
+}).join('');
+
+// 相关页：同组另外两个内部页 + SPEC.md 文档页。
+const relatedPages = INTERNALS.pages.filter((p) => p.slug !== page.slug);
+const specHref = `${docBase}/SPEC.md`;
+---
+
+<div class="t15-internals" data-t15-internals data-t15-page={page.slug}>
+  <p class="t15-lede">{T.lede(page.slug)}</p>
+
+  <div set:html={sectionHtml} />
+
+  <section class="t15-section t15-source-note" data-t15-section="source">
+    <h2>{T.sourceNoteTitle}</h2>
+    <p>
+      {T.sourceNote(page.sources, INTERNALS.repoUrl)}
+      <a href={INTERNALS.repoUrl} target="_blank" rel="noopener" aria-label={T.sourceLink}>
+        {T.sourceLink} →
+      </a>
+    </p>
+    <p>
+      <a href={specHref}>SPEC.md</a> ·
+      {relatedPages.map((p) => (
+        <a href={`${lp}/internals/${p.slug}`}>{p.slug}</a>
+      ))}
+    </p>
+  </section>
+
+  <style>
+    :global(.t15-internals) {
+      /* Starlight 的 <main> 内渲染；宽度由 Starlight 控制 */
+    }
+    .t15-lede {
+      font-size: 1.1rem;
+      margin: 0 0 1.5rem;
+    }
+    .t15-section {
+      margin-top: 2.5rem;
+    }
+    .t15-section h2 {
+      font-size: 1.4rem;
+      border-bottom: 1px solid var(--sl-color-gray-3);
+      padding-bottom: 0.4rem;
+    }
+    .t15-tablewrap,
+    .t15-prose {
+      overflow-x: auto; /* 375px 不横滚：宽表内部滚动（T09 断言的是 body 级横滚） */
+      max-width: 100%;
+    }
+    .t15-prose table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 0.9rem;
+    }
+    .t15-prose table th,
+    .t15-prose table td {
+      text-align: left;
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid var(--sl-color-gray-3);
+      vertical-align: top;
+    }
+    .t15-prose table th {
+      background: var(--sl-color-gray-1);
+      font-weight: 600;
+    }
+    .t15-prose table,
+    .t15-table {
+      min-width: 40rem; /* 宽表在小屏内部横向滚动，不让 body 横滚 */
+    }
+    .t15-prose pre {
+      overflow-x: auto;
+    }
+    .t15-source-note {
+      border-top: 1px solid var(--sl-color-gray-3);
+      padding-top: 1rem;
+      font-size: 0.9rem;
+      color: var(--sl-color-gray-11);
+    }
+  </style>
+</div>

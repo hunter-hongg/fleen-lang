@@ -1,0 +1,38 @@
+---
+// T15 — 实现内幕 /zh/internals 三页（中文镜像；数据层同英文）。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import InternalsPage from '../../../components/InternalsPage.astro';
+import { INTERNALS } from '../../../config/internals.js';
+
+export function getStaticPaths() {
+  return INTERNALS.pages.map((p) => ({
+    params: { slug: p.slug },
+    props: { page: p.slug },
+  }));
+}
+
+const { page } = Astro.props;
+const titles = {
+  pipeline: '实现内幕：编译流水线',
+  bytecode: '实现内幕：字节码与校验',
+  vm: '实现内幕：虚拟机',
+};
+const descriptions = {
+  pipeline:
+    'Fleen 的八段编译流水线（Lex → ASI → Parse → Resolve → Typeck → Lower → Codegen → Execute）、静态校验与 VM —— 为什么每段都是纯函数。',
+  bytecode:
+    'fleen-verify 强制执行的 v1→v9 字节码格式：表、校验规则、内容驱动的版本号、.flnc 文件布局。',
+  vm: '栈式 VM、帧布局、值表示，以及运行时错误如何携带源码行列号（span_map）。',
+};
+---
+
+<StarlightPage
+  frontmatter={{
+    title: titles[page],
+    description: descriptions[page],
+    editPage: false,
+    lastUpdated: false,
+  }}
+>
+  <InternalsPage page={page} locale="zh" />
+</StarlightPage>

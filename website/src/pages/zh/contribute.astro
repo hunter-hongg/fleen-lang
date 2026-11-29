@@ -1,13 +1,114 @@
 ---
-import StubPage from '../../components/StubPage.astro';
-import { HOME } from '../../config/homepage.js';
+// T15 — 贡献 /zh/contribute（中文镜像；内容同英文，文案本地化）。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { REPO } from '../../config/repo.js';
+
+const T = {
+  title: '贡献',
+  lede: 'Fleen 是一个小型、表达式优先的语言，工具链完整。最有价值的贡献都从仓库开始。',
+  repos: '仓库与入口',
+  repoLabel: '源码（编译器、VM、std、测试、文档）',
+  tickets: '实现工单（各版本的 T01–T08）',
+  ticketsBody: 'docs/<version>/TICKETS.md —— 一张卡 = 一个工作单元，落地即关闭。',
+  lesson: '行为教训（agent 的「不要再来一次」清单）',
+  lessonBody: 'LESSON.md —— 流程/行为错误与防止它复发的规则；与 SPEC 冲突时 SPEC 优先。',
+  ci: 'CI 与发布流水线',
+  ciBody: '.github/workflows —— ci.yml（format/clippy/test/versions/site）、release.yml、site.yml（静态构建门禁）。',
+  contributing: '贡献指南',
+  contributingBody:
+    '刻意不另写 CONTRIBUTING.md：编码规范在 SPEC.md 里（AGENTS.md / CLAUDE.md 是它的符号链接）—— 英文提交信息、Rust 2024、非测试代码不 unwrap、每段编译期都是纯函数。开 PR 前读 SPEC.md §2–§12；§12 的清单就是评审检查单。',
+  spec: 'SPEC.md（编码规范与语言规格）',
+  specBody: 'SPEC.md —— 唯一事实源（AGENTS.md / CLAUDE.md 是它的符号链接）。',
+  related: '相关页面',
+  roadmap: '路线图',
+  releases: '发布记录',
+  sourceNoteTitle: '本页的入口说明',
+  sourceNote: (repoUrl) =>
+    `下方入口是 ${repoUrl} 的仓库相对路径。路径失效即站点构建失败（PLAN D9：构建即检查）——这是失效链接被捕获的方式。`,
+};
+
+const entries = [
+  { label: T.repoLabel, href: REPO.repoUrl, repo: true },
+  { label: T.tickets, href: `/zh/docs/${REPO.ticketsVersion}/TICKETS.md` },
+  { label: T.lesson, href: '/zh/docs/LESSON.md' },
+];
 ---
-<StubPage
-  title="贡献"
-  description="参与 Fleen——尚未在站内呈现。"
-  note="贡献指南页（T15）尚未构建。工程规范见 SPEC.md；规划或改文档前请先读 LESSON.md。"
-  links={[
-    { label: 'SPEC.md', href: `${HOME.repoUrl}/blob/master/SPEC.md` },
-    { label: 'LESSON.md', href: `${HOME.repoUrl}/blob/master/LESSON.md` },
-  ]}
-/>
+
+<StarlightPage
+  frontmatter={{
+    title: T.title,
+    description: '为 Fleen 贡献：真正重要的入口 —— 工单、行为教训与 CI 构建门禁。',
+    editPage: false,
+    lastUpdated: false,
+  }}
+>
+  <div class="t15-contribute" data-t15-contribute>
+    <p class="t15-lede">{T.lede}</p>
+
+    <section class="t15-section" data-t15-section="entries">
+      <h2>{T.repos}</h2>
+      <ul class="t15-entries">
+        {entries.map((e) => (
+          <li>
+            <a
+              href={e.href}
+              {...(e.repo ? { target: '_blank', rel: 'noopener' } : {})}
+            >
+              {e.label}
+              {e.repo ? ' ↗' : ''}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p>{T.ticketsBody}</p>
+      <p>{T.lessonBody}</p>
+      <p>{T.ciBody}</p>
+    </section>
+
+    <section class="t15-section" data-t15-section="contributing">
+      <h2>{T.contributing}</h2>
+      <p>{T.contributingBody}</p>
+      <p>
+        <strong>{T.spec}</strong>
+      </p>
+      <p>{T.specBody}</p>
+    </section>
+
+    <section class="t15-section t15-source-note" data-t15-section="source">
+      <h2>{T.sourceNoteTitle}</h2>
+      <p>{T.sourceNote(REPO.repoUrl)}</p>
+      <p>
+        <a href="/zh/roadmap">{T.roadmap} →</a> · <a href="/zh/releases">{T.releases} →</a>
+      </p>
+    </section>
+
+    <style>
+      .t15-lede {
+        font-size: 1.1rem;
+        margin: 0 0 1.5rem;
+      }
+      .t15-section {
+        margin-top: 2.5rem;
+      }
+      .t15-section h2 {
+        font-size: 1.5rem;
+        border-bottom: 1px solid var(--sl-color-gray-3);
+        padding-bottom: 0.4rem;
+      }
+      .t15-entries {
+        list-style: none;
+        padding: 0;
+      }
+      .t15-entries li {
+        margin: 0.4rem 0;
+        font-size: 1rem;
+      }
+      .t15-source-note {
+        border-top: 1px solid var(--sl-color-gray-3);
+        padding-top: 1rem;
+        font-size: 0.9rem;
+        color: var(--sl-color-gray-11);
+      }
+    </style>
+  </div>
+</StarlightPage>

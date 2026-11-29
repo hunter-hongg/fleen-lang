@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T13 done. T14–T19 not started.** T04–T08 deliver a static
+> **Status: T01–T15 done. T16–T19 not started.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -31,7 +31,7 @@
 |-----------|---------|
 | M0 内容盘点 | T01, T02, T03 |
 | M1 骨架 | T04, T05, T06, T07, T08, T09 |
-| M2 内容页 | T10, T11, T12, T13, T14, T15 |
+| M2 内容页 | T10, T11, T12, T13, T14 ✅, T15 ✅ |
 | M3 演练场 | T16, T17 |
 | M4 打磨 | T18, T19 |
 
@@ -569,17 +569,39 @@
 
 ---
 
-## T15 — 路线图 / 实现内幕 / 贡献指南 (D2, D10)
+## T15 — 路线图 / 实现内幕 / 贡献指南 (D2, D10) ✅
 
-- [ ] `/roadmap`：由 `docs/<版本>/PLAN.md` 与 T03 的 `meta.json` 生成时间线；
+- [x] `/roadmap`：由 `docs/<版本>/PLAN.md` 与 T03 的 `meta.json` 生成时间线；
       `Generics` / `Operator overloading` / `FFI` 标为"0.1.0 之后"，不给日期。
-- [ ] `/internals` 三页：编译流水线（九个阶段的输入输出）、字节码与校验器
-      （v1→v9 演进 + 内容驱动版本规则）、虚拟机（栈式执行、帧布局、错误行列号）。
-      内容以 `docs/DESIGN.md`、`docs/BYTECODE.md`、`SPEC.md` 为源。
-- [ ] `/contribute`：从 `SPEC.md` 提炼分支模型、提交信息规范、四道门
+      数据层 `scripts/roadmap.js`（T12 同源的 meta.json + 0.0.1–0.0.3 的
+      RELEASE_NOTES.md H1 约定补全历史节点），时间线 旧 → 新；0.1.0 之后
+      三件套（generics / operator overloading / FFI）无日期。
+- [x] `/internals` 三页：编译流水线（**八个阶段**的输入输出——SPEC §6 阶段表是
+      Lex → ASI → Parse → Resolve → Typeck → Lower → Codegen → Execute，数据层提取该表
+      并逐行断言名称（九段全流水线 = 八阶段 + 独立 verify 环节，页内已注明）、
+      字节码与校验器（v1→v9 演进表 + 内容驱动版本规则，docs/BYTECODE.md 提取）、
+      虚拟机（栈式执行、帧布局、错误行列号，docs/BYTECODE.md §3/§8 提取；
+      T15 卡初稿写 `docs/DESIGN.md` 系笔误——VM 内幕的源文件以 BYTECODE.md 为准）。
+      数据层 `scripts/internals.js`，正文构建期渲染自仓库源文件（D2）；
+      **T15 卡初稿的"九个阶段"笔误已按 SPEC §6 八阶段修正**。
+- [x] `/contribute`：从 `SPEC.md` 提炼分支模型、提交信息规范、四道门
       （`fmt` / `clippy -D warnings` / `test` / `doc`）、测试目录约定、修 bug
       先写测试；并显式提醒"内部文档先商定决策再落盘"（`LESSON.md` L1）。
-- [ ] 三页均不出现"已支持"语气的未实现特性；每处能力陈述附带版本或 `planned` 标记。
+      仓库 URL 由 `scripts/roadmap.js` 从 `Cargo.toml` 的 `repository` 读取
+      （构建期，非字面量）。
+- [x] 三页均不出现"已支持"语气的未实现特性；每处能力陈述附带版本或 `planned`
+      标记（0.1.0 之后三件套只列名 + "0.1.0 之后"，无日期）。
+
+**实现记录**：`website/scripts/roadmap.js` + `scripts/internals.js`（数据层，
+T12 同源 + 源文件提取），`src/components/RoadmapContent.astro` +
+`InternalsPage.astro`（渲染），`src/pages/{roadmap,contribute,internals/[slug]}.astro`
+及 `/zh` 镜像（替换 T09 占位）。测试：`tests/roadmap.mjs`（数据层 16 例）+
+`tests/t15-static.mjs`（构建后断言：7 页 × 2 语言的标记 / 时间线全集与行序 /
+0.1.0 之后三件套 / 贡献页仓库入口 `target=_blank`+`rel=noopener` / 字面
+0.0.x 检查 / 内幕页源文件在盘上）。`static-output.mjs` 对 T15 的
+仓库根链接（`docs/<版本>/PLAN.md` 等，静态文档路由不服务）做定向豁免
+（正则 `/^\/(?:zh\/)?docs\/(?:SPEC\.md|LESSON\.md|0\.0\.\d+\/(?:PLAN|TICKETS)\.md)$/`，
+由 T19 的仓库链接门兜底）。
 
 **Depends on**: T04, T03。
 **Refs**: PLAN §7.8, §7.9, §7.10。

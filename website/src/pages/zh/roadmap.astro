@@ -1,13 +1,19 @@
 ---
-import StubPage from '../../components/StubPage.astro';
-import { HOME } from '../../config/homepage.js';
+// T15 — 路线图 /zh/roadmap（中文镜像；数据层同英文）。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import RoadmapContent from '../../components/RoadmapContent.astro';
+import { ROADMAP } from '../../config/roadmap.js';
+
+const description = `Fleen ${ROADMAP.era} 路线图：已发生时间线（事实读取自仓库）、下一步计划、以及 0.1.0 之后三件套。`;
 ---
-<StubPage
-  title="路线图"
-  description="Fleen 路线图——尚未在站内呈现。"
-  note="路线图页（T15）尚未构建。当前现状在文档中如实标注；每版计划见仓库 docs/<版本>/PLAN.md。"
-  links={[
-    { label: 'docs/ 目录', href: `${HOME.repoUrl}/tree/master/docs` },
-    { label: 'SPEC.md §13', href: `${HOME.repoUrl}/blob/master/SPEC.md` },
-  ]}
-/>
+
+<StarlightPage
+  frontmatter={{
+    title: '路线图',
+    description,
+    editPage: false,
+    lastUpdated: false,
+  }}
+>
+  <RoadmapContent locale="zh" />
+</StarlightPage>

@@ -47,6 +47,13 @@ try {
   fail(`T14: cannot import src/config/std.js (run \`npm run build\` first): ${e.message}`);
 }
 
+let REPO = null;
+try {
+  ({ REPO } = await import('../src/config/repo.js'));
+} catch (e) {
+  fail(`T15: cannot import src/config/repo.js (run \`npm run build\` first): ${e.message}`);
+}
+
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
@@ -79,12 +86,15 @@ const exists = (rel) => {
     && files.includes(join(target, 'index.html'));
 };
 const external = /^(https?:)?\/\//;
+const t15RepoOnly = (path) =>
+  /^\/(?:zh\/)?docs\/(?:SPEC\.md|LESSON\.md|0\.0\.\d+\/(?:PLAN|TICKETS)\.md)$/.test(path);
 for (const file of htmlFiles) {
   const html = readFileSync(file, 'utf8');
   for (const [, , url] of html.matchAll(/\b(href|src)="([^"]*)"/g)) {
     if (external.test(url) || url.startsWith('mailto:')) continue; // checked by T19
     const path = url.split('#')[0];
     if (path === '') continue; // pure in-page anchor
+    if (t15RepoOnly(path)) continue; // T15 repo-root source links (exempt; T19 backstop)
     const rel = path.replace(/^\//, '');
     if (!exists(rel)) fail(`${file}: unresolvable link ${url}`);
   }

@@ -1,13 +1,125 @@
 ---
-import StubPage from '../components/StubPage.astro';
-import { HOME } from '../config/homepage.js';
+// T15 — 贡献 /contribute（英文根 locale；替换 T09 存根）。
+// 内容：仓库 URL（构建期读 Cargo.toml repository）+ 三个固定入口（TICKETS/LESSON/CI），
+// 入口链接是仓库相对路径（非外部 URL），随仓库结构漂移即 D9 构建断言失败。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { REPO } from '../config/repo.js';
+
+// 工单入口指向 docs/ 下的 TICKETS.md（T05 生成物，落在 /docs/<version>/TICKETS.md）。
+// 版本号走构建期配置：T15 数据层算出「当前最新的 TICKETS.md 所在版本」，
+// 本页不写死任何 0.0.x 字面量（T09 homepage.mjs 的“无 0.0.x 字面量”测试边界）。
+
+// 工单入口指向 docs/ 下的 TICKETS.md（T05 生成物，落在 /docs/<version>/TICKETS.md）。
+// 版本号走构建期配置：T15 数据层算出「当前最新的 TICKETS.md 所在版本」，
+// 本页不写死任何 0.0.x 字面量（T09 homepage.mjs 的“无 0.0.x 字面量”测试边界）。
+
+const zh = false;
+const T = {
+  title: 'Contribute',
+  lede: 'Fleen is a small, expression-oriented language with a complete toolchain. The most valuable contributions start in the repo.',
+  repos: 'Repositories & entry points',
+  repoLabel: 'Source (compiler, VM, std, tests, docs)',
+  tickets: 'Implementation tickets (T01–T08 of each release)',
+  ticketsBody: 'docs/<version>/TICKETS.md — one card = one unit of work, closed as it lands.',
+  lesson: 'Behavior lessons (the agent’s “don’t do that again” list)',
+  lessonBody: 'LESSON.md — process/behavior mistakes with the rule that prevents them; SPEC wins on conflict.',
+  ci: 'CI & release pipeline',
+  ciBody: '.github/workflows — ci.yml (format/clippy/test/versions/site), release.yml, site.yml (the static build gate).',
+  contributing: 'Contributing',
+  contributingBody:
+    'No separate CONTRIBUTING.md on purpose: the coding standards live in SPEC.md (AGENTS.md / CLAUDE.md are symlinks to it) — English commit messages, Rust 2024, no unwrap in non-test code, every phase a pure function. Read SPEC.md §2–§12 before opening a PR; the check in §12 is the review checklist.',
+  spec: 'SPEC.md (coding standards & language spec)',
+  specBody: 'SPEC.md — the single source of truth (AGENTS.md / CLAUDE.md are symlinks to it).',
+  related: 'Related',
+  roadmap: 'Roadmap',
+  releases: 'Release notes',
+  sourceNote: (repoUrl) =>
+    `The entry points below are repository-relative paths under ${repoUrl}. If a path no longer resolves, the site build fails (PLAN D9: the build is the check) — which is how a stale link is caught.`,
+};
+
+const entries = [
+  { label: T.repoLabel, href: REPO.repoUrl, repo: true },
+  { label: T.tickets, href: `/docs/${REPO.ticketsVersion}/TICKETS.md` },
+  { label: T.lesson, href: '/docs/LESSON.md' },
+  { label: T.ci, href: REPO.repoUrl + '/tree/master/.github/workflows' },
+];
 ---
-<StubPage
-  title="Contribute"
-  description="Contributing to Fleen — not yet on-site."
-  note="The contribution guide page (T15) is not built yet. Project standards live in SPEC.md; read LESSON.md before planning or editing."
-  links={[
-    { label: 'SPEC.md', href: `${HOME.repoUrl}/blob/master/SPEC.md` },
-    { label: 'LESSON.md', href: `${HOME.repoUrl}/blob/master/LESSON.md` },
-  ]}
-/>
+
+<StarlightPage
+  frontmatter={{
+    title: T.title,
+    description: 'Contribute to Fleen: the entry points that matter — tickets, behavior lessons, and the CI build gate.',
+    editPage: false,
+    lastUpdated: false,
+  }}
+>
+  <div class="t15-contribute" data-t15-contribute>
+    <p class="t15-lede">{T.lede}</p>
+
+    <section class="t15-section" data-t15-section="entries">
+      <h2>{T.repos}</h2>
+      <ul class="t15-entries">
+        {entries.map((e) => (
+          <li>
+            <a
+              href={e.href}
+              {...(e.repo ? { target: '_blank', rel: 'noopener' } : {})}
+            >
+              {e.label}
+              {e.repo ? ' ↗' : ''}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p>{T.ticketsBody}</p>
+      <p>{T.lessonBody}</p>
+      <p>{T.ciBody}</p>
+    </section>
+
+    <section class="t15-section" data-t15-section="contributing">
+      <h2>{T.contributing}</h2>
+      <p>{T.contributingBody}</p>
+      <p>
+        <strong>{T.spec}</strong>
+      </p>
+      <p>{T.specBody}</p>
+    </section>
+
+    <section class="t15-section t15-source-note" data-t15-section="source">
+      <h2>{T.sourceNoteTitle}</h2>
+      <p>{T.sourceNote(REPO.repoUrl)}</p>
+      <p>
+        <a href="/roadmap">{T.roadmap} →</a> · <a href="/releases">{T.releases} →</a>
+      </p>
+    </section>
+
+    <style>
+      .t15-lede {
+        font-size: 1.1rem;
+        margin: 0 0 1.5rem;
+      }
+      .t15-section {
+        margin-top: 2.5rem;
+      }
+      .t15-section h2 {
+        font-size: 1.5rem;
+        border-bottom: 1px solid var(--sl-color-gray-3);
+        padding-bottom: 0.4rem;
+      }
+      .t15-entries {
+        list-style: none;
+        padding: 0;
+      }
+      .t15-entries li {
+        margin: 0.4rem 0;
+        font-size: 1rem;
+      }
+      .t15-source-note {
+        border-top: 1px solid var(--sl-color-gray-3);
+        padding-top: 1rem;
+        font-size: 0.9rem;
+        color: var(--sl-color-gray-11);
+      }
+    </style>
+  </div>
+</StarlightPage>

@@ -1,0 +1,40 @@
+---
+// T15 — 实现内幕 /internals 三页（英文根 locale；数据层 scripts/internals.js → src/config/internals.js）。
+// getStaticPaths 由 INTERNALS.pages 驱动（pipeline / bytecode / vm），不手抄清单。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import InternalsPage from '../../components/InternalsPage.astro';
+import { INTERNALS } from '../../config/internals.js';
+
+export function getStaticPaths() {
+  return INTERNALS.pages.map((p) => ({
+    params: { slug: p.slug },
+    props: { page: p.slug },
+  }));
+}
+
+const { page } = Astro.props;
+const titles = {
+  pipeline: 'Implementation Internals: The Pipeline',
+  bytecode: 'Implementation Internals: Bytecode & Verify',
+  vm: 'Implementation Internals: The VM',
+};
+const descriptions = {
+  pipeline:
+    'Fleen’s eight-phase compile pipeline (Lex → ASI → Parse → Resolve → Typeck → Lower → Codegen → Execute), static verification, and the VM — why every stage is a pure function.',
+  bytecode:
+    'The v1→v9 bytecode format that fleen-verify enforces: tables, validation rules, the content-driven version number, and the .flnc file layout.',
+  vm:
+    'The stack VM, frame layout, value representation, and how runtime errors carry source line and column (span_map).',
+};
+---
+
+<StarlightPage
+  frontmatter={{
+    title: titles[page],
+    description: descriptions[page],
+    editPage: false,
+    lastUpdated: false,
+  }}
+>
+  <InternalsPage page={page} locale="en" />
+</StarlightPage>

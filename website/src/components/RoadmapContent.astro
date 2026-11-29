@@ -1,0 +1,265 @@
+---
+// T15 — 路线图 /roadmap 内容组件（PLAN §7.8, D2）。
+// 数据层 scripts/roadmap.js → src/config/roadmap.js（构建期生成）：
+// 时间线事实全部来自 release/<version>/（meta.json / RELEASE_NOTES.md），
+// 本页只渲染导读文案，不写死任何版本号或日期。
+import { ROADMAP } from '../config/roadmap.js';
+import { RELEASES } from '../config/releases.js';
+
+const locale = Astro.props.locale ?? 'en';
+const zh = locale === 'zh';
+const T = zh
+  ? {
+      title: '路线图',
+      lede: 'Fleen 的路线图以“诚实的现状 + 有计划的下一步”书写：已发生的版本带日期（事实来自仓库），未发生的版本只写内容，不写日期。',
+      today: '今天',
+      todayBody: `0.0.x 系列已经覆盖了所有权、聚合、并发、指针/unsafe、tagged union、参数化类型、currying、Result 入 std 与字符串插值、以及 map 类型。当前版本 ${ROADMAP.latest} 已把 map 与 8 个 std.map 内置函数带上桌（字节码 v9，内容驱动——没有 map 的模块仍是 v8）。`,
+      eraLabel: (era) => `${era} 已发生的时间线`,
+      eraSub: '每个节点的事实（代号 / 日期 / 摘要 / breaking 标记）全部读取自仓库；“计划文档”列检查 docs/<version>/PLAN.md 是否在盘上——缺失即诚实标注。',
+      thVersion: '版本',
+      thCodename: '代号',
+      thDate: '日期',
+      thSummary: '摘要',
+      thPlan: '计划文档',
+      planLink: 'PLAN.md',
+      planMissing: '盘上无 PLAN.md',
+      breakingBadge: '含 breaking',
+      breakingDetail: 'breaking 明细见该版本 meta.json 的 breaking_changes 与 release/<version>/RELEASE_NOTES.md。',
+      breakingNone: '无 breaking',
+      next: '下一步（有计划的）',
+      nextBody: '已排入 0.0.11 之后的 0.0.x 目标（见 docs/0.0.11/TICKETS.md 之后的各版 PLAN.md 卡片），以及 0.1.0 之后明确不排期的三件套。',
+      post010Title: '0.1.0 之后（只列内容，不列日期）',
+      post010Sub: 'PLAN §7.8：Generics / Operator overloading / FFI 明确排在 0.1.0 之后。',
+      statusLabel: '状态',
+      statusReleasing: '发布中',
+      statusReleased: '已发布',
+      sourceNoteTitle: '本页的数据来源',
+      sourceNote: (repoUrl) =>
+        `时间线节点读取自 ${repoUrl} 的 release/<version>/meta.json（0.0.4 起）与 RELEASE_NOTES.md（全量）；docs/<version>/PLAN.md 作为“计划文档在不在盘上”的事实项检查。本页不手写任何版本号或日期（SPEC §13：五个位置的一致性由 CI 的 versions 作业保证）。`,
+      sourceLink: '查看仓库',
+      related: '相关页面',
+      releases: '发布记录',
+    }
+  : {
+      title: 'Roadmap',
+      lede: 'Fleen’s roadmap is written as “honest present + planned next”: released versions carry dates (facts read from the repo), upcoming work carries content but no dates.',
+      today: 'Today',
+      todayBody: `The 0.0.x series has already shipped ownership, aggregation, concurrency, pointers/unsafe, tagged unions, parameterized types, currying, Result-in-std and string interpolation, and the map type. Current version ${ROADMAP.latest} puts map plus the 8 std.map intrinsics on the table (bytecode v9, content-driven — a map-free module stays v8).`,
+      eraLabel: (era) => `The ${era} timeline so far`,
+      eraSub: 'Every node’s facts (codename / date / summary / breaking marker) are read from the repository; the “Plan” column checks whether docs/<version>/PLAN.md exists on disk — a missing file is noted honestly.',
+      thVersion: 'Version',
+      thCodename: 'Codename',
+      thDate: 'Date',
+      thSummary: 'Summary',
+      thPlan: 'Plan',
+      planLink: 'PLAN.md',
+      planMissing: 'no PLAN.md on disk',
+      breakingBadge: 'breaking',
+      breakingDetail: 'Breaking detail lives in that release’s meta.json breaking_changes and release/<version>/RELEASE_NOTES.md.',
+      breakingNone: 'no breaking',
+      next: 'Next (planned)',
+      nextBody: 'Planned 0.0.x goals after 0.0.11 (the PLAN.md cards of each subsequent version), and the three items explicitly parked after 0.1.0.',
+      post010Title: 'After 0.1.0 (content only, no dates)',
+      post010Sub: 'PLAN §7.8: Generics / Operator overloading / FFI are explicitly listed after 0.1.0.',
+      statusLabel: 'Status',
+      statusReleasing: 'releasing',
+      statusReleased: 'released',
+      sourceNoteTitle: 'Where this page’s data comes from',
+      sourceNote: (repoUrl) =>
+        `Timeline nodes are read from ${repoUrl}: release/<version>/meta.json (0.0.4 onward) and RELEASE_NOTES.md (all releases); docs/<version>/PLAN.md is checked as a “plan on disk” fact. No version number or date is hand-written on this page (SPEC §13 keeps the five version locations in sync via CI).`,
+      sourceLink: 'View the repository',
+      related: 'Related pages',
+      releases: 'Release notes',
+    };
+
+const docBase = zh ? '/zh/docs' : '/docs';
+const lp = zh ? '/zh' : '';
+
+// 0.0.x 时代串（数据层已算好）与 latest 串。
+const eraLabel = T.eraLabel(ROADMAP.era);
+
+// 时间线表格：旧 → 新（数据层顺序）。
+const rowHtml = ROADMAP.nodes.map((n) => {
+  const statusLabel = n.status === 'releasing' ? T.statusReleasing : T.statusReleased;
+  const breaking = n.has_breaking_changes ? (
+    `<span class="t15-badge t15-badge-breaking" data-t15-breaking>${T.breakingBadge}</span>`
+  ) : (
+    `<span class="t15-badge t15-badge-none">${T.breakingNone}</span>`
+  );
+  const plan = n.plan_exists ? (
+    `<a href="${ROADMAP.repoUrl}/blob/master/docs/${n.version}/PLAN.md" target="_blank" rel="noopener">${T.planLink}</a>`
+  ) : (
+    `<span class="t15-plan-missing">${T.planMissing}</span>`
+  );
+  const link = (n) =>
+    RELEASES.releases.some((r) => r.version === n.version)
+      ? `<a href="${lp}/releases/${n.version}">${n.version}</a>`
+      : `<span class="t15-node-legacy">${n.version}</span>`;
+  return `<tr data-t15-node="${n.version}">
+    <td>${link(n)}</td>
+    <td class="t15-codename">${n.emoji ? `${n.emoji} ` : ''}${n.codename}</td>
+    <td>${n.date}</td>
+    <td class="t15-summary"><p>${n.summary || '—'}</p>${breaking} ${
+      n.has_breaking_changes ? `<details class="t15-breaking-detail"><summary>${T.breakingDetail}</summary><ul>${n.breaking_changes
+        .map((b) => `<li><strong>${b.item}</strong>（${b.decision_ref}）</li>`
+        ).join('')}</ul></details>` : ''
+    }</td>
+    <td>${plan}</td>
+    <td class="t15-status">${statusLabel}</td>
+  </tr>`;
+}).join('');
+
+---
+
+<div class="t15-content" data-t15-content>
+  <p class="t15-lede">{T.lede}</p>
+
+  <section class="t15-section" data-t15-section="today">
+    <h2>{T.today}</h2>
+    <p>{T.todayBody}</p>
+  </section>
+
+  <section class="t15-section" data-t15-section="timeline">
+    <h2>{eraLabel}</h2>
+    <p class="t15-sub">{T.eraSub}</p>
+    <div class="t15-tablewrap">
+      <table class="t15-table t15-timeline">
+        <thead>
+          <tr>
+            <th>{T.thVersion}</th>
+            <th>{T.thCodename}</th>
+            <th>{T.thDate}</th>
+            <th>{T.thSummary}</th>
+            <th>{T.thPlan}</th>
+            <th>{T.statusLabel}</th>
+          </tr>
+        </thead>
+        <tbody set:html={rowHtml} />
+      </table>
+    </div>
+  </section>
+
+  <section class="t15-section" data-t15-section="next">
+    <h2>{T.next}</h2>
+    <p>{T.nextBody}</p>
+  </section>
+
+  <section class="t15-section" data-t15-section="post010">
+    <h2>{T.post010Title}</h2>
+    <p class="t15-sub">{T.post010Sub}</p>
+    <ul class="t15-post010" data-t15-post010>
+      {ROADMAP.post010.map((p) => <li><strong>{p.name}</strong> — {p.item}</li>)}
+    </ul>
+  </section>
+
+  <section class="t15-section t15-source-note" data-t15-section="source">
+    <h2>{T.sourceNoteTitle}</h2>
+    <p>
+      {T.sourceNote(ROADMAP.repoUrl)}
+      <a href={ROADMAP.repoUrl} target="_blank" rel="noopener" aria-label={T.sourceLink}>
+        {T.sourceLink} →
+      </a>
+    </p>
+    <p>
+      <a href={`${lp}/releases`}>{T.related}: {T.releases} →</a>
+      <a href={`${docBase}/`}>docs →</a>
+    </p>
+  </section>
+
+  <style>
+    :global(.t15-content) {
+      /* Starlight 的 <main> 内渲染；宽度由 Starlight 控制，这里只调节奏 */
+    }
+    .t15-lede {
+      font-size: 1.1rem;
+      margin: 0 0 1.5rem;
+    }
+    .t15-section {
+      margin-top: 2.5rem;
+    }
+    .t15-section h2 {
+      font-size: 1.5rem;
+      border-bottom: 1px solid var(--sl-color-gray-3);
+      padding-bottom: 0.4rem;
+    }
+    .t15-sub {
+      color: var(--sl-color-gray-11);
+      font-size: 0.95rem;
+    }
+    .t15-tablewrap {
+      overflow-x: auto; /* 375px 不横滚：表格内部滚动（T09 断言的是 body 级横滚） */
+      max-width: 100%;
+    }
+    .t15-table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 0.9rem;
+    }
+    .t15-table th,
+    .t15-table td {
+      text-align: left;
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid var(--sl-color-gray-3);
+      vertical-align: top;
+    }
+    .t15-table th {
+      background: var(--sl-color-gray-1);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .t15-table .t15-summary {
+      min-width: 26rem;
+      max-width: 34rem;
+    }
+    .t15-table .t15-summary p {
+      margin: 0 0 0.35rem;
+    }
+    .t15-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      border-radius: 999px;
+      padding: 0.05rem 0.5rem;
+    }
+    .t15-badge-breaking {
+      background: var(--sl-color-red-5, #d33);
+      color: #fff;
+    }
+    .t15-badge-none {
+      background: var(--sl-color-gray-3);
+      color: var(--sl-color-gray-11);
+    }
+    .t15-breaking-detail summary {
+      font-size: 0.8rem;
+      cursor: pointer;
+      color: var(--sl-color-gray-11);
+    }
+    .t15-breaking-detail ul {
+      margin: 0.35rem 0 0;
+      padding-left: 1.1rem;
+      font-size: 0.85rem;
+    }
+    .t15-plan-missing {
+      color: var(--sl-color-gray-11);
+      font-style: italic;
+      font-size: 0.85rem;
+    }
+    .t15-status {
+      font-size: 0.8rem;
+      color: var(--sl-color-gray-11);
+      white-space: nowrap;
+    }
+    .t15-post010 {
+      padding-left: 1.2rem;
+    }
+    .t15-post010 li {
+      margin: 0.3rem 0;
+    }
+    .t15-source-note {
+      border-top: 1px solid var(--sl-color-gray-3);
+      padding-top: 1rem;
+      font-size: 0.9rem;
+      color: var(--sl-color-gray-11);
+    }
+  </style>
+</div>
