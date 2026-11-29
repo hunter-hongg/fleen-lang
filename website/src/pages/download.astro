@@ -1,13 +1,8 @@
 ---
-import StubPage from '../components/StubPage.astro';
-import { HOME } from '../config/homepage.js';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Download from '../components/Download.astro';
+import { DOWNLOAD } from '../config/download.js';
 ---
-<StubPage
-  title="Download"
-  description="Fleen downloads — not yet on-site."
-  note="The download page (T11) is not built yet. Six-target release archives and SHA256 checks are published per release in the repository."
-  links={[
-    { label: 'release/ directory', href: `${HOME.repoUrl}/tree/master/release` },
-    { label: 'GitHub Releases', href: `${HOME.repoUrl}/releases` },
-  ]}
-/>
+<StarlightPage frontmatter={{ title: 'Download', description: `Download Fleen ${DOWNLOAD.version} release artifacts for Linux, macOS, and Windows.` }}>
+  <Download locale="en" />
+</StarlightPage>

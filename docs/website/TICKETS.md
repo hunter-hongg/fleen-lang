@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T10 done. T11–T19 not started.** T04–T08 deliver a static
+> **Status: T01–T11 done. T12–T19 not started.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -396,18 +396,67 @@
 
 ---
 
-## T11 — 下载页 `/download` (D2)
+## T11 — 下载页 `/download` (D2) — **done**
 
-- [ ] 构建期扫描 `release/<最新版本>/` 目录，生成六目标表（`x86_64-linux-gnu`、
+- [x] 构建期扫描 `release/<最新版本>/` 目录，生成六目标表（`x86_64-linux-gnu`、
       `x86_64-linux-musl`、`aarch64-linux`、`x86_64-macos`、`aarch64-macos`、
       `x86_64-windows`），文件名与哈希不手写。
-- [ ] 每行：产物名、大小、SHA256、可复制的下载/校验命令。
-- [ ] 附 std 解析顺序说明（`FLINT_STD_PATH` → `$FLINT_HOME/std/<version>/`
+- [x] 每行：产物名、大小、SHA256、可复制的下载/校验命令。
+- [x] 附 std 解析顺序说明（`FLINT_STD_PATH` → `$FLINT_HOME/std/<version>/`
       → 编译期内嵌）与"版本不匹配是硬错误"。
-- [ ] 断言：六目标齐全；缺任一目标则构建失败（D9）。
+- [x] 断言：六目标齐全；缺任一目标则构建失败（D9）。
 
 **Depends on**: T04, T01。
 **Refs**: PLAN §7.7, §8。
+
+> **Note（落地记录，append-only）**
+>
+> **重难点 / 注意点**
+>
+> 1. **“文件名与哈希不手写” vs. 发布产物被 gitignore。** `release/**/*.tar.gz`、
+>    `release/**/*.zip` 在 `.gitignore` 中，CI checkout 没有二进制产物。T11 仍以
+>    `release/<最新版本>/` 的真实文件为事实来源：`website/scripts/download.js` 扫描目录、
+>    按六目标固定命名匹配、用 `node:crypto` 计算 SHA256、用 `statSync` 取字节大小，
+>    缺任一目标直接抛错（D9）。为让 CI 满足“扫描真实文件”，`site.yml` 在 Build 前新增
+>    “Fetch release artifacts (T11)” 步骤：若六个目标文件缺失，则用
+>    `gh release download v${VERSION} -R ${GITHUB_REPOSITORY} -D release/${VERSION} -p '*.tar.gz' -p '*.zip' --clobber`
+>    下载（`GH_TOKEN: ${{ github.token }}`）。本地有产物时跳过下载。
+> 2. **版本事实单一来源。** 版本号从 `Cargo.toml [workspace.package].version` 与
+>    `std/VERSION` 读取并断言一致（与 T01/T09 同口径）；repo URL 从 `Cargo.toml`
+>    `repository` 读取；下载 URL 由 `${repoUrl}/releases/download/v${version}/${file}`
+>    构建期生成。模板无字面量 `0.0.x`。
+> 3. **六目标是固定集合，不是“目录里有什么就展示什么”。** `TARGETS` 常量固定
+>    `x86_64-linux-gnu`、`x86_64-linux-musl`、`aarch64-linux`、`x86_64-macos`、
+>    `aarch64-macos`、`x86_64-windows` 及其扩展名；脚本按预期文件名逐一检查，缺失报错
+>    并给出 gh 下载提示。额外文件不影响；目标缺失即失败。
+> 4. **复制命令要可直接执行。** 每行给两条可复制命令：下载
+>    `curl -LO <github-release-asset-url>`；校验
+>    `echo "<sha256>  <file>" | sha256sum -c -`。页面注明 macOS 可用
+>    `shasum -a 256 -c -` 等价替换。按钮用 `navigator.clipboard` 渐进增强，无 JS 仍可手动复制。
+> 5. **std 解析顺序与硬错误必须显式。** 页面展示
+>    `FLINT_STD_PATH` → `$FLINT_HOME/std/<version>/` → 编译期内嵌，并突出
+>    “版本不匹配是硬错误 / A version mismatch is a hard error”（`data-t11-hard-error`）。
+> 6. **窄屏与 HTML 转义。** 表格放在 `overflow-x:auto` 容器内，页面级不产生横向滚动；
+>    代码块独立横向滚动。静态断言检查 dist HTML 时需兼容 HTML 转义（`"` → `&quot;`,
+>    `<version>` → `&lt;version&gt;`），否则会误报“命令缺失”。
+> 7. **占位页替换。** `src/pages/download.astro`、`src/pages/zh/download.astro` 从
+>    `StubPage`（`data-t09-stub`）替换为真实 `Download` 组件；D4 hreflang 由既有全局规则保证。
+>
+> **落地文件**
+> - `website/scripts/download.js`：构建期数据层（TARGETS、sha256File、humanSize、buildDownload）。
+> - `website/src/components/Download.astro`：双语下载页组件。
+> - `website/src/pages/download.astro`、`website/src/pages/zh/download.astro`：真实页面。
+> - `website/src/config/download.js`：生成物（gitignore）。
+> - `website/tests/download.mjs`：单测（命名、humanSize、sha256、buildDownload 成功/缺目标/版本不一致/缺 release dir）。
+> - `website/tests/static-output.mjs`：T11 断言（两语种页面、六目标 data-t11-target、
+>   文件名/sha256/size/下载命令/校验命令、std 顺序、hard-error、无 stub 标记）。
+> - `website/package.json`：build 增加 `node scripts/download.js`，test 增加 `tests/download.mjs`，新增 `download` script。
+> - `website/.gitignore`：忽略 `src/config/download.js`。
+> - `.github/workflows/site.yml`：Build 前下载 gitignored release artifacts。
+>
+> **质量门**：`npm test`（35 pass，含 download 7 项）+ `npm run build`（341 pages）+
+> `node tests/static-output.mjs`（T11 两语种、六目标、sha256/命令/std/hard-error 全绿；
+> T08/T09/T10/T09-375px 无回归）。
 
 ---
 

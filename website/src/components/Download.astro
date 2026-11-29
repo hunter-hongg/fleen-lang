@@ -1,0 +1,299 @@
+---
+// T11 — 下载页 /download（PLAN §7.7 / D2）。
+// 文件名、大小、SHA256 均由 scripts/download.js 在构建期从 release/<version>/ 扫描计算，
+// 模板不含任何字面量版本号。
+import { DOWNLOAD } from '../config/download.js';
+
+interface Props {
+  locale?: 'en' | 'zh';
+}
+const { locale = 'en' } = Astro.props as Props;
+const zh = locale === 'zh';
+const lp = zh ? '/zh' : '';
+
+const T = zh
+  ? {
+      lead: `Fleen ${DOWNLOAD.version} 的六个目标发布产物。文件名与 SHA256 在构建期从仓库 release 目录扫描计算，不手写。`,
+      artifact: '产物',
+      target: '目标',
+      size: '大小',
+      sha256: 'SHA256',
+      commands: '下载 / 校验命令',
+      copy: '复制',
+      copied: '已复制',
+      downloadCmd: '下载',
+      verifyCmd: '校验（sha256sum）',
+      releasePage: 'GitHub Release 页面',
+      releaseDir: '仓库中的 release/ 目录',
+      stdTitle: '标准库（std）解析顺序',
+      stdIntro:
+        '运行时/工具链按以下顺序解析 std；与当前工具链版本不匹配是硬错误，不会静默回退。',
+      stdMismatch: '版本不匹配是硬错误。',
+      stdSteps: [
+        { name: 'FLINT_STD_PATH', desc: '环境变量显式指定的 std 目录（最高优先级）。' },
+        { name: '$FLINT_HOME/std/<version>/', desc: '本地安装的版本化 std 副本。' },
+        { name: '编译期内嵌', desc: '构建进二进制的 std 回退副本（最低优先级）。' },
+      ],
+      notesTitle: '说明',
+      notes: [
+        '每个压缩包包含 fleen-vm、fleen-compiler、fleen-verify、flint 以及与版本绑定的 std/ 树。',
+        '校验命令使用 sha256sum；macOS 可用 `shasum -a 256 -c -` 等价替换。',
+      ],
+    }
+  : {
+      lead: `Six release targets for Fleen ${DOWNLOAD.version}. Filenames and SHA256 checksums are computed at build time by scanning the repository release directory — never hand-written.`,
+      artifact: 'Artifact',
+      target: 'Target',
+      size: 'Size',
+      sha256: 'SHA256',
+      commands: 'Download / verify commands',
+      copy: 'Copy',
+      copied: 'Copied',
+      downloadCmd: 'Download',
+      verifyCmd: 'Verify (sha256sum)',
+      releasePage: 'GitHub Release page',
+      releaseDir: 'release/ directory in repo',
+      stdTitle: 'Standard library (std) resolution order',
+      stdIntro:
+        'The runtime/toolchain resolves std in this order. A version mismatch is a hard error — never a silent fallback.',
+      stdMismatch: 'A version mismatch is a hard error.',
+      stdSteps: [
+        { name: 'FLINT_STD_PATH', desc: 'Environment variable pointing at an explicit std directory (highest priority).' },
+        { name: '$FLINT_HOME/std/<version>/', desc: 'Versioned local std copy installed under FLINT_HOME.' },
+        { name: 'Embedded at compile time', desc: 'The std copy baked into the binary (lowest-priority fallback).' },
+      ],
+      notesTitle: 'Notes',
+      notes: [
+        'Each archive ships fleen-vm, fleen-compiler, fleen-verify, flint, and the version-pinned std/ tree.',
+        'The verify command uses sha256sum; on macOS you can use `shasum -a 256 -c -` instead.',
+      ],
+    };
+
+const releaseDirHref = `${DOWNLOAD.repoUrl}/tree/master/${DOWNLOAD.releaseDir}`;
+---
+
+<div class="t11-download" data-t11-download data-locale={locale}>
+  <p class="t11-lead">{T.lead}</p>
+
+  <div class="t11-actions">
+    <a class="t11-btn" href={DOWNLOAD.releasePage}>{T.releasePage}</a>
+    <a class="t11-btn t11-btn-secondary" href={releaseDirHref}>{T.releaseDir}</a>
+  </div>
+
+  <div class="t11-table-wrap" role="region" aria-label={zh ? '下载表' : 'Download table'} tabindex="0">
+    <table class="t11-table">
+      <thead>
+        <tr>
+          <th>{T.target}</th>
+          <th>{T.artifact}</th>
+          <th>{T.size}</th>
+          <th>{T.sha256}</th>
+          <th>{T.commands}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {DOWNLOAD.artifacts.map((a) => (
+          <tr data-t11-target={a.target}>
+            <td data-label={T.target}><span class="t11-target">{a.label}</span><code class="t11-target-id">{a.target}</code></td>
+            <td data-label={T.artifact}><code class="t11-file">{a.file}</code></td>
+            <td data-label={T.size}><span class="t11-size">{a.sizeHuman}</span></td>
+            <td data-label={T.sha256}><code class="t11-sha">{a.sha256}</code></td>
+            <td data-label={T.commands}>
+              <div class="t11-cmds">
+                <div class="t11-cmd-block">
+                  <div class="t11-cmd-head">
+                    <span>{T.downloadCmd}</span>
+                    <button type="button" class="t11-copy" data-copy={a.downloadCommand} data-copy-label={T.copy} data-copied-label={T.copied}>{T.copy}</button>
+                  </div>
+                  <pre class="t11-pre"><code>{a.downloadCommand}</code></pre>
+                </div>
+                <div class="t11-cmd-block">
+                  <div class="t11-cmd-head">
+                    <span>{T.verifyCmd}</span>
+                    <button type="button" class="t11-copy" data-copy={a.verifyCommand} data-copy-label={T.copy} data-copied-label={T.copied}>{T.copy}</button>
+                  </div>
+                  <pre class="t11-pre"><code>{a.verifyCommand}</code></pre>
+                </div>
+              </div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <section class="t11-std" aria-labelledby="t11-std-title">
+    <h2 id="t11-std-title">{T.stdTitle}</h2>
+    <p>{T.stdIntro}</p>
+    <ol class="t11-std-list">
+      {T.stdSteps.map((s, i) => (
+        <li>
+          <div class="t11-std-step">
+            <span class="t11-std-num">{i + 1}</span>
+            <div>
+              <code class="t11-std-name">{s.name}</code>
+              <p class="t11-std-desc">{s.desc}</p>
+            </div>
+          </div>
+        </li>
+      ))}
+    </ol>
+    <p class="t11-warning" data-t11-hard-error><strong>{T.stdMismatch}</strong></p>
+  </section>
+
+  <section class="t11-notes" aria-labelledby="t11-notes-title">
+    <h2 id="t11-notes-title">{T.notesTitle}</h2>
+    <ul>
+      {T.notes.map((n) => <li>{n}</li>)}
+    </ul>
+  </section>
+</div>
+
+<script>
+  document.querySelectorAll('.t11-copy').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const text = btn.getAttribute('data-copy') || '';
+      const label = btn.getAttribute('data-copy-label') || 'Copy';
+      const copied = btn.getAttribute('data-copied-label') || 'Copied';
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = copied;
+        setTimeout(() => { btn.textContent = label; }, 1200);
+      } catch {
+        btn.textContent = label;
+      }
+    });
+  });
+</script>
+
+<style>
+  .t11-download {
+    --t11-border: var(--sl-color-gray-5);
+    --t11-bg: var(--sl-color-gray-6);
+    --t11-bg-soft: color-mix(in srgb, var(--sl-color-gray-6) 70%, transparent);
+    --t11-accent: var(--sl-color-accent);
+    --t11-text: var(--sl-color-text);
+    --t11-muted: var(--sl-color-gray-2);
+    display: grid;
+    gap: 1.5rem;
+    min-width: 0;
+  }
+  .t11-lead { margin: 0; font-size: 1.05rem; }
+  .t11-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  .t11-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.5rem;
+    text-decoration: none;
+    font-weight: 600;
+    color: var(--sl-color-black);
+    background: var(--t11-accent);
+    border: 1px solid var(--t11-accent);
+  }
+  .t11-btn:hover { filter: brightness(1.05); }
+  .t11-btn-secondary {
+    color: var(--t11-text);
+    background: transparent;
+    border-color: var(--t11-border);
+  }
+  .t11-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--t11-border);
+    border-radius: 0.75rem;
+    background: var(--t11-bg-soft);
+  }
+  .t11-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 980px;
+  }
+  .t11-table th, .t11-table td {
+    padding: 0.85rem;
+    vertical-align: top;
+    border-bottom: 1px solid var(--t11-border);
+    text-align: left;
+  }
+  .t11-table th {
+    font-size: 0.85rem;
+    color: var(--t11-muted);
+    background: color-mix(in srgb, var(--sl-color-gray-5) 35%, transparent);
+    white-space: nowrap;
+  }
+  .t11-table tr:last-child td { border-bottom: 0; }
+  .t11-target { display: block; font-weight: 600; }
+  .t11-target-id, .t11-file, .t11-sha {
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .t11-sha { display: block; max-width: 22rem; }
+  .t11-size { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .t11-cmds { display: grid; gap: 0.65rem; min-width: 20rem; }
+  .t11-cmd-block {
+    border: 1px solid var(--t11-border);
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--sl-color-black) 20%, transparent);
+    overflow: hidden;
+  }
+  .t11-cmd-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.35rem 0.55rem;
+    font-size: 0.75rem;
+    color: var(--t11-muted);
+    border-bottom: 1px solid var(--t11-border);
+  }
+  .t11-copy {
+    font: inherit;
+    font-size: 0.72rem;
+    padding: 0.15rem 0.45rem;
+    border-radius: 0.35rem;
+    border: 1px solid var(--t11-border);
+    background: transparent;
+    color: var(--t11-text);
+    cursor: pointer;
+  }
+  .t11-copy:hover { border-color: var(--t11-accent); color: var(--t11-accent); }
+  .t11-copy:focus-visible, .t11-btn:focus-visible { outline: 2px solid var(--t11-accent); outline-offset: 2px; }
+  .t11-pre {
+    margin: 0;
+    padding: 0.55rem;
+    overflow-x: auto;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    background: transparent;
+  }
+  .t11-pre code { white-space: pre; }
+  .t11-std, .t11-notes {
+    border: 1px solid var(--t11-border);
+    border-radius: 0.75rem;
+    padding: 1rem;
+    background: var(--t11-bg-soft);
+  }
+  .t11-std h2, .t11-notes h2 { margin-top: 0; font-size: 1.2rem; }
+  .t11-std-list { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.75rem; }
+  .t11-std-step { display: grid; grid-template-columns: auto 1fr; gap: 0.75rem; align-items: start; }
+  .t11-std-num {
+    width: 1.6rem; height: 1.6rem; border-radius: 999px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 0.8rem; font-weight: 700;
+    color: var(--sl-color-black); background: var(--t11-accent);
+  }
+  .t11-std-name { font-size: 0.92rem; }
+  .t11-std-desc { margin: 0.2rem 0 0; color: var(--t11-muted); }
+  .t11-warning {
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    border-left: 4px solid var(--sl-color-orange, #e6a23c);
+    background: color-mix(in srgb, var(--sl-color-orange, #e6a23c) 12%, transparent);
+    border-radius: 0.25rem;
+  }
+  .t11-notes ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.4rem; }
+  @media (max-width: 900px) {
+    .t11-table { min-width: 760px; }
+  }
+</style>

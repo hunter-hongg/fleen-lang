@@ -25,6 +25,36 @@ jobs:
       - name: Assert docs generator (T05)
         working-directory: website
         run: npm test
+      - name: Fetch release artifacts (T11)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(grep '^version = ' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')"
+          DIR="release/${VERSION}"
+          if [ ! -d "$DIR" ]; then
+            echo "release dir missing: $DIR" >&2
+            exit 1
+          fi
+          missing=0
+          for f in \
+            "fleen-${VERSION}-x86_64-linux-gnu.tar.gz" \
+            "fleen-${VERSION}-x86_64-linux-musl.tar.gz" \
+            "fleen-${VERSION}-aarch64-linux.tar.gz" \
+            "fleen-${VERSION}-x86_64-macos.tar.gz" \
+            "fleen-${VERSION}-aarch64-macos.tar.gz" \
+            "fleen-${VERSION}-x86_64-windows.zip"; do
+            if [ ! -f "${DIR}/${f}" ]; then
+              missing=1
+              break
+            fi
+          done
+          if [ "$missing" = "1" ]; then
+            echo "Downloading release artifacts for v${VERSION} (gitignored binaries not in checkout)"
+            gh release download "v${VERSION}" -R "${GITHUB_REPOSITORY}" -D "${DIR}" -p '*.tar.gz' -p '*.zip' --clobber
+          else
+            echo "Release artifacts already present for ${VERSION}"
+          fi
       - name: Build
         working-directory: website
         run: npm run build

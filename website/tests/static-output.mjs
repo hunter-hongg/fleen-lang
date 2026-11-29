@@ -12,6 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { LATEST_DOCS_VERSION } from '../src/config/site.js';
+import { DOWNLOAD } from '../src/config/download.js';
 import { extractLexerKeywords, validateGrammar, TOKEN_RS } from '../scripts/fleen-grammar.js';
 
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -401,6 +402,79 @@ async function cdpSession(wsUrl) {
   if (fleenBlocks === 0) fail('T10: no data-language="fleen" code blocks found in dist');
   if (highlightedFleenBlocks === 0) fail(`T10: found ${fleenBlocks} fleen blocks but none highlighted (all plaintext fallback)`);
   console.log(`T10: grammar validated against lexer; ${highlightedFleenBlocks}/${fleenBlocks} fleen blocks highlighted`);
+}
+
+// ---- T11 — 下载页 /download (D2, D9) ----
+{
+  const t11FailuresBefore = failures;
+  const downloadPages = [
+    { file: join(dist, 'download', 'index.html'), locale: 'en', path: '/download/' },
+    { file: join(dist, 'zh', 'download', 'index.html'), locale: 'zh', path: '/zh/download/' },
+  ];
+  const expectedTargets = [
+    'x86_64-linux-gnu',
+    'x86_64-linux-musl',
+    'aarch64-linux',
+    'x86_64-macos',
+    'aarch64-macos',
+    'x86_64-windows',
+  ];
+
+  if (!DOWNLOAD || !Array.isArray(DOWNLOAD.artifacts)) {
+    fail('T11: src/config/download.js missing DOWNLOAD.artifacts');
+  } else {
+    const ids = DOWNLOAD.artifacts.map((a) => a.target);
+    if (JSON.stringify(ids) !== JSON.stringify(expectedTargets)) {
+      fail(`T11: DOWNLOAD.targets mismatch: ${ids.join(', ')} !== ${expectedTargets.join(', ')}`);
+    }
+    if (DOWNLOAD.artifacts.length !== 6) fail(`T11: expected 6 artifacts, got ${DOWNLOAD.artifacts.length}`);
+    if (DOWNLOAD.version !== LATEST_DOCS_VERSION) {
+      fail(`T11: DOWNLOAD.version ${DOWNLOAD.version} != LATEST_DOCS_VERSION ${LATEST_DOCS_VERSION}`);
+    }
+    if (DOWNLOAD.versionMismatchHardError !== true) fail('T11: DOWNLOAD.versionMismatchHardError must be true');
+    const stdOrder = ['FLINT_STD_PATH', '$FLINT_HOME/std/<version>/', 'embedded at compile time'];
+    if (JSON.stringify(DOWNLOAD.stdResolution) !== JSON.stringify(stdOrder)) {
+      fail(`T11: DOWNLOAD.stdResolution mismatch: ${JSON.stringify(DOWNLOAD.stdResolution)}`);
+    }
+  }
+
+  const htmlEsc = (s) =>
+    String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const includesRawOrEsc = (html, s) => html.includes(s) || html.includes(htmlEsc(s));
+
+  for (const pg of downloadPages) {
+    if (!existsSync(pg.file)) {
+      fail(`T11: missing ${pg.path}`);
+      continue;
+    }
+    const html = readFileSync(pg.file, 'utf8');
+    if (!html.includes('data-t11-download')) fail(`T11: ${pg.path} missing data-t11-download marker`);
+    for (const target of expectedTargets) {
+      if (!html.includes(`data-t11-target="${target}"`)) fail(`T11: ${pg.path} missing target ${target}`);
+    }
+    // 文件名、大小、SHA256、可复制的下载/校验命令
+    for (const a of DOWNLOAD.artifacts ?? []) {
+      if (!html.includes(a.file)) fail(`T11: ${pg.path} missing artifact filename ${a.file}`);
+      if (!html.includes(a.sha256)) fail(`T11: ${pg.path} missing sha256 for ${a.file}`);
+      if (!/^[0-9a-f]{64}$/.test(a.sha256)) fail(`T11: bad sha256 format for ${a.file}: ${a.sha256}`);
+      if (!html.includes(a.sizeHuman)) fail(`T11: ${pg.path} missing size ${a.sizeHuman} for ${a.file}`);
+      if (!includesRawOrEsc(html, a.downloadCommand)) fail(`T11: ${pg.path} missing download command for ${a.file}`);
+      if (!includesRawOrEsc(html, a.verifyCommand)) fail(`T11: ${pg.path} missing verify command for ${a.file}`);
+      if (!html.includes('sha256sum -c -')) fail(`T11: ${pg.path} missing sha256sum check command`);
+    }
+    // std 解析顺序说明 + 版本不匹配是硬错误
+    for (const token of ['FLINT_STD_PATH', '$FLINT_HOME/std/<version>/', 'data-t11-hard-error']) {
+      if (!includesRawOrEsc(html, token)) fail(`T11: ${pg.path} missing std/hard-error token: ${token}`);
+    }
+    const hardErrorText = pg.locale === 'zh' ? '版本不匹配是硬错误' : 'version mismatch is a hard error';
+    if (!html.toLowerCase().includes(hardErrorText.toLowerCase())) {
+      fail(`T11: ${pg.path} missing hard-error message: ${hardErrorText}`);
+    }
+    if (html.includes('data-t09-stub')) fail(`T11: ${pg.path} still marked as T09 stub`);
+  }
+  if (failures === t11FailuresBefore) {
+    console.log(`T11: download page verified on ${downloadPages.length} locales, ${expectedTargets.length} targets`);
+  }
 }
 
 async function assertNoHorizontalScrollAt375() {
