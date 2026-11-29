@@ -9,12 +9,13 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "node scripts/build-docs.js && astro build",
+    "build": "node scripts/build-docs.js && node scripts/homepage.js && astro build",
     "build-docs": "node scripts/build-docs.js",
-    "test": "node --test tests/build-docs.mjs",
+    "test": "node --test tests/build-docs.mjs tests/homepage.mjs",
     "test-static": "node tests/static-output.mjs",
     "preview": "astro preview",
-    "check": "astro check"
+    "check": "astro check",
+    "homepage": "node scripts/homepage.js"
   },
   "dependencies": {
     "@astrojs/check": "0.9.12",

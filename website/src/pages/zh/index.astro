@@ -1,5 +1,9 @@
 ---
+// T09 — 首页七段结构（中文 /zh locale，D4 双语镜像）。所有内容由构建期生成。
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Home from '../../components/Home.astro';
 ---
 
-<StarlightPage frontmatter={{ title: 'Fleen' }} />
+<StarlightPage frontmatter={{ title: 'Fleen', description: 'Fleen 是一个小型、表达式优先的语言，从源码到手写编译器、字节码校验器、虚拟机全部齐备。' }}>
+  <Home locale="zh" />
+</StarlightPage>

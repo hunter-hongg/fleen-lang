@@ -21,3 +21,6 @@ src/content/docs/quickstart.md
 !src/content/docs/introduction.md
 src/config/sidebar.js
 src/config/site.js
+
+# T09: generated homepage data (from scripts/homepage.js).
+src/config/homepage.js

@@ -1,0 +1,14 @@
+---
+import StubPage from '../components/StubPage.astro';
+import { HOME } from '../config/homepage.js';
+---
+<StubPage
+  title="Releases"
+  description="Fleen release records — not yet on-site."
+  note="The releases page (T12) is not built yet. Per-release notes, breaking changes, and artifacts live in the repository today."
+  links={[
+    { label: 'CHANGELOG.md', href: `${HOME.repoUrl}/blob/master/CHANGELOG.md` },
+    { label: 'release/ directory', href: `${HOME.repoUrl}/tree/master/release` },
+    { label: 'GitHub Releases', href: `${HOME.repoUrl}/releases` },
+  ]}
+/>

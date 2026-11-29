@@ -1,0 +1,13 @@
+---
+import StubPage from '../../components/StubPage.astro';
+import { HOME } from '../../config/homepage.js';
+---
+<StubPage
+  title="路线图"
+  description="Fleen 路线图——尚未在站内呈现。"
+  note="路线图页（T15）尚未构建。当前现状在文档中如实标注；每版计划见仓库 docs/<版本>/PLAN.md。"
+  links={[
+    { label: 'docs/ 目录', href: `${HOME.repoUrl}/tree/master/docs` },
+    { label: 'SPEC.md §13', href: `${HOME.repoUrl}/blob/master/SPEC.md` },
+  ]}
+/>

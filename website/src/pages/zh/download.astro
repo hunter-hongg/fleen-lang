@@ -1,0 +1,13 @@
+---
+import StubPage from '../../components/StubPage.astro';
+import { HOME } from '../../config/homepage.js';
+---
+<StubPage
+  title="下载"
+  description="Fleen 下载——尚未在站内呈现。"
+  note="下载页（T11）尚未构建。六目标发布产物与 SHA256 校验随每个版本发布在仓库中。"
+  links={[
+    { label: 'release/ 目录', href: `${HOME.repoUrl}/tree/master/release` },
+    { label: 'GitHub Releases', href: `${HOME.repoUrl}/releases` },
+  ]}
+/>

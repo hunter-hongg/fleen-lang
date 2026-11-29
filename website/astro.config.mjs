@@ -1,8 +1,18 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // T05: 侧栏由 scripts/build-docs.js 在构建期从 lang_docs 生成。
 import { docsSidebar } from './src/config/sidebar';
+
+// D2: 仓库 URL 从 Cargo.toml 读取，不手抄第二份。
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const cargoToml = readFileSync(resolve(REPO_ROOT, 'Cargo.toml'), 'utf8');
+const repoMatch = cargoToml.match(/\[workspace\.package\][\s\S]*?\nrepository\s*=\s*"([^"]+)"/);
+if (!repoMatch) throw new Error('astro.config.mjs: cannot read repository from Cargo.toml');
+const repoUrl = repoMatch[1].replace(/\/+$/, '');
 
 export default defineConfig({
   integrations: [
@@ -14,6 +24,8 @@ export default defineConfig({
       // T08: Pagefind indexes built HTML in `astro:build:done` (Starlight built-in);
       // `pagefind/` is emitted under `dist/`. No search backend (PLAN D6).
       pagefind: true,
+      // T09: 首页样式。
+      customCss: ['./src/styles/home.css'],
       // T08: override Search to partition by version and default to latest.
       components: {
         Search: './src/components/Search.astro',
@@ -33,10 +45,10 @@ export default defineConfig({
       },
 
       editLink: {
-        baseUrl: 'https://github.com/hunter-hongg/fleen-lang/edit/master/',
+        baseUrl: `${repoUrl}/edit/master/`,
       },
       social: [
-        { icon: 'github', label: 'Fleen on GitHub', href: 'https://github.com/hunter-hongg/fleen-lang' },
+        { icon: 'github', label: 'Fleen on GitHub', href: repoUrl },
       ],
 
     }),

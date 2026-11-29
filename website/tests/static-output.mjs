@@ -4,10 +4,13 @@
 // - Page inventory: the skeleton's pages exist.
 // - Local-link check: every href/src in the built HTML resolves to a real
 //   file in `dist/` (anchor fragments ignored; T19 adds full anchor checks).
-import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
+import { readdirSync, readFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { join, dirname, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { LATEST_DOCS_VERSION } from '../src/config/site.js';
 
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -184,6 +187,278 @@ if (totalGzipKb > 100) {
   fail(`T08: docs page first-screen JS ${totalGzipKb.toFixed(1)}KB gzip exceeds 100KB budget`);
 }
 console.log(`T08: pagefind indexed, version filter default=${LATEST_DOCS_VERSION}, docs JS ${totalGzipKb.toFixed(1)}KB gzip`);
+
+// ---- T09 — 首页七段结构 (PLAN §6; D2 no second content base; D9 no literal version) ----
+const T09_SECTIONS = ['hero', 'glance', 'toolchain', 'quickstart', 'versions', 'status', 'footer'];
+const homepages = [join(dist, 'index.html'), join(dist, 'zh', 'index.html')];
+for (const file of homepages) {
+  if (!existsSync(file)) { fail(`T09: missing homepage ${file}`); continue; }
+  const html = readFileSync(file, 'utf8');
+  // 七段齐全且恰好七个标记
+  const marks = [...html.matchAll(/data-t09-section="([^"]+)"/g)].map((m) => m[1]);
+  for (const s of T09_SECTIONS) if (!marks.includes(s)) fail(`T09: ${file} missing section ${s}`);
+  if (marks.length !== T09_SECTIONS.length) fail(`T09: ${file} has ${marks.length} sections, expected 7`);
+  // 版本带：当前 + 上一个 + 全部发布记录 + 状态/字节码
+  if (!html.includes(`>${LATEST_DOCS_VERSION}<`)) fail(`T09: ${file} version band missing injected version`);
+  if (!html.includes('data-t09-version="current"')) fail(`T09: ${file} missing current version card`);
+  if (!html.includes('data-t09-version="previous"')) fail(`T09: ${file} missing previous version card`);
+  if (!html.includes('/releases')) fail(`T09: ${file} missing all-releases link`);
+  // 安装命令由构建期版本注入（不是字面量版本），且可复制
+  const installMatch = html.match(/data-t09-install[\s\S]*?<code class="t09-install-cmd">([^<]+)<\/code>/);
+  if (!installMatch) fail(`T09: ${file} missing copyable install command`);
+  else if (!installMatch[1].includes(`v${LATEST_DOCS_VERSION}`)) fail(`T09: ${file} install command missing injected v${LATEST_DOCS_VERSION}: ${installMatch[1]}`);
+  // 三行命令
+  if (!html.includes('data-t09-commands')) fail(`T09: ${file} missing quickstart commands`);
+  // 工具链：九阶段 + 四个独立可执行工具 + 内联 SVG（不引入图表库）
+  for (const stage of ['Lex', 'ASI', 'Parse', 'Resolve', 'Typeck', 'Lower', 'Codegen', 'Verify', 'Execute']) {
+    if (!html.includes(`data-stage="${stage}"`)) fail(`T09: ${file} pipeline missing stage ${stage}`);
+  }
+  for (const tool of ['fleen-compiler', 'fleen-verify', 'fleen-vm', 'flint']) {
+    if (!html.includes(`data-tool="${tool}"`)) fail(`T09: ${file} pipeline missing tool ${tool}`);
+  }
+  if (!/data-t09-pipeline[\s\S]*?<svg[\s\S]*?<\/svg>/.test(html)) fail(`T09: ${file} pipeline missing inline SVG`);
+  // 代码块存在（来自构建期注入）
+  if (!html.includes('func fib')) fail(`T09: ${file} hero snippet (fib) missing`);
+  if (!html.includes('data-t09-hero-code')) fail(`T09: ${file} hero code block missing`);
+  // 页脚六项
+  for (const label of ['CHANGELOG', 'License']) if (!html.includes(label)) fail(`T09: ${file} footer missing ${label}`);
+}
+// D9/T09：模板本身不出现字面量版本号（0.0.x）；覆盖首页与 T09 新增模板。
+const t09SourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+const t09Sources = [
+  resolve(t09SourceRoot, 'components', 'Home.astro'),
+  resolve(t09SourceRoot, 'pages', 'index.astro'),
+  resolve(t09SourceRoot, 'pages', 'zh', 'index.astro'),
+  ...['contribute', 'download', 'examples', 'play', 'releases', 'roadmap'].flatMap((p) => [
+    resolve(t09SourceRoot, 'pages', `${p}.astro`),
+    resolve(t09SourceRoot, 'pages', 'zh', `${p}.astro`),
+  ]),
+];
+for (const src of t09Sources) {
+  if (!existsSync(src)) { fail(`T09: source missing ${src}`); continue; }
+  const txt = readFileSync(src, 'utf8');
+  if (/\b0\.0\.\d+\b/.test(txt)) fail(`T09: literal version number in template ${src}`);
+}
+console.log(`T09: homepage seven-section structure verified on ${homepages.length} locales`);
+
+// ---- T09: 375px 窄屏无横向滚动（构建期断言，D9 build-is-the-check）----
+const VIEWPORT_PAGES = [
+  { name: 'home-en', path: '/' },
+  { name: 'home-zh', path: '/zh/' },
+];
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+};
+
+function startStaticServer(rootDir) {
+  return new Promise((resolveServer, reject) => {
+    const server = createServer((req, res) => {
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      let p = decodeURIComponent(url.pathname);
+      if (p.endsWith('/')) p += 'index.html';
+      const candidates = [
+        join(rootDir, p.replace(/^\//, '')),
+        join(rootDir, p.replace(/^\//, ''), 'index.html'),
+      ];
+      const file = candidates.find((c) => existsSync(c) && statSync(c).isFile());
+      if (!file) {
+        res.statusCode = 404;
+        res.end('not found');
+        return;
+      }
+      try {
+        const body = readFileSync(file);
+        res.setHeader('Content-Type', MIME[extname(file).toLowerCase()] || 'application/octet-stream');
+        res.end(body);
+      } catch (e) {
+        res.statusCode = 500;
+        res.end(String(e));
+      }
+    });
+    server.listen(0, '127.0.0.1', () => resolveServer(server));
+    server.on('error', reject);
+  });
+}
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    'google-chrome-stable',
+    'google-chrome',
+    'chromium-browser',
+    'chromium',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/chromium',
+  ].filter(Boolean);
+  for (const c of candidates) {
+    try {
+      const p = spawnSyncWhich(c);
+      if (p) return p;
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+function spawnSyncWhich(cmd) {
+  if (cmd.includes('/')) return existsSync(cmd) ? cmd : null;
+  const r = spawnSync('which', [cmd], { encoding: 'utf8' });
+  if (r.status === 0) {
+    const out = r.stdout.trim().split('\n')[0];
+    return out || null;
+  }
+  return null;
+}
+
+async function waitForDevtoolsUrl(proc, timeoutMs = 15000) {
+  return await new Promise((resolveUrl, reject) => {
+    let buf = '';
+    const timer = setTimeout(() => reject(new Error('chrome DevTools URL timeout')), timeoutMs);
+    const onData = (chunk) => {
+      buf += String(chunk);
+      const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (m) {
+        clearTimeout(timer);
+        proc.stderr.off('data', onData);
+        proc.stdout.off('data', onData);
+        resolveUrl(m[1]);
+      }
+    };
+    proc.stderr.on('data', onData);
+    proc.stdout.on('data', onData);
+    proc.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`chrome exited early: ${code}\n${buf}`));
+    });
+  });
+}
+
+async function cdpSession(wsUrl) {
+  const ws = new WebSocket(wsUrl);
+  await new Promise((resolveOpen, reject) => {
+    ws.addEventListener('open', resolveOpen, { once: true });
+    ws.addEventListener('error', reject, { once: true });
+  });
+  let id = 0;
+  const pending = new Map();
+  ws.addEventListener('message', (ev) => {
+    const msg = JSON.parse(String(ev.data));
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve: res, reject: rej } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) rej(new Error(msg.error.message || JSON.stringify(msg.error)));
+      else res(msg.result);
+    }
+  });
+  const send = (method, params = {}) => new Promise((res, rej) => {
+    const msgId = ++id;
+    pending.set(msgId, { resolve: res, reject: rej });
+    ws.send(JSON.stringify({ id: msgId, method, params }));
+  });
+  const close = () => { try { ws.close(); } catch {} };
+  return { send, close };
+}
+
+async function assertNoHorizontalScrollAt375() {
+  const chrome = findChrome();
+  if (!chrome) {
+    fail('T09: no headless Chrome/Chromium found for 375px viewport assertion');
+    return;
+  }
+  const server = await startStaticServer(dist);
+  const port = server.address().port;
+  const userDataDir = mkdtempSync(join(tmpdir(), 't09-chrome-'));
+  const proc = spawn(chrome, [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-gpu',
+    '--hide-scrollbars',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${userDataDir}`,
+    'about:blank',
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+  try {
+    const browserWsUrl = await waitForDevtoolsUrl(proc);
+    const devtoolsPort = new URL(browserWsUrl).port;
+    let pageWsUrl = browserWsUrl;
+    try {
+      const res = await fetch(`http://127.0.0.1:${devtoolsPort}/json/new?${encodeURIComponent('about:blank')}`, { method: 'PUT' });
+      if (res.ok) {
+        const info = await res.json();
+        if (info.webSocketDebuggerUrl) pageWsUrl = info.webSocketDebuggerUrl;
+      }
+    } catch {
+      // fall back to browser ws url
+    }
+    const cdp = await cdpSession(pageWsUrl);
+    try {
+      await cdp.send('Page.enable');
+      await cdp.send('Runtime.enable');
+      for (const pg of VIEWPORT_PAGES) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+          width: 375,
+          height: 800,
+          deviceScaleFactor: 1,
+          mobile: true,
+        });
+        const url = `http://127.0.0.1:${port}${pg.path}`;
+        await cdp.send('Page.navigate', { url });
+        // wait for load
+        await new Promise((r) => setTimeout(r, 1500));
+        const { result } = await cdp.send('Runtime.evaluate', {
+          expression: `(() => {
+            const de = document.documentElement;
+            const b = document.body;
+            return JSON.stringify({
+              clientWidth: de.clientWidth,
+              scrollWidth: de.scrollWidth,
+              bodyScrollWidth: b ? b.scrollWidth : -1,
+              scrollX: window.scrollX,
+            });
+          })()`,
+          returnByValue: true,
+        });
+        const m = JSON.parse(result.value);
+        if (m.clientWidth !== 375) {
+          fail(`T09: ${pg.name} viewport width ${m.clientWidth}, expected 375`);
+        }
+        if (m.scrollWidth > m.clientWidth) {
+          fail(`T09: ${pg.name} horizontal scroll at 375px: scrollWidth=${m.scrollWidth} clientWidth=${m.clientWidth}`);
+        }
+        if (m.bodyScrollWidth > m.clientWidth) {
+          fail(`T09: ${pg.name} body horizontal scroll at 375px: bodyScrollWidth=${m.bodyScrollWidth} clientWidth=${m.clientWidth}`);
+        }
+        if (m.scrollX !== 0) {
+          fail(`T09: ${pg.name} scrollX=${m.scrollX} at 375px`);
+        }
+      }
+      console.log(`T09: 375px no-horizontal-scroll verified on ${VIEWPORT_PAGES.length} locale homepages`);
+    } finally {
+      cdp.close();
+    }
+  } finally {
+    try { proc.kill('SIGKILL'); } catch {}
+    await new Promise((r) => server.close(r));
+    rmSync(userDataDir, { recursive: true, force: true });
+  }
+}
+
+await assertNoHorizontalScrollAt375();
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);

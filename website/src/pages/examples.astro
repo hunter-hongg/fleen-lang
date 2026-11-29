@@ -1,0 +1,14 @@
+---
+import StubPage from '../components/StubPage.astro';
+import { HOME } from '../config/homepage.js';
+const tourPath = `examples/${HOME.version}/tour`;
+---
+<StubPage
+  title="Examples"
+  description="Fleen examples — not yet on-site."
+  note="The examples library page (T13) is not built yet. Runnable examples, grouped by version, live in the repository."
+  links={[
+    { label: 'examples/ directory', href: `${HOME.repoUrl}/tree/master/examples` },
+    { label: tourPath, href: `${HOME.repoUrl}/tree/master/${tourPath}` },
+  ]}
+/>

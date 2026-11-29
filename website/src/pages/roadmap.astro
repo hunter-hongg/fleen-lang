@@ -1,0 +1,13 @@
+---
+import StubPage from '../components/StubPage.astro';
+import { HOME } from '../config/homepage.js';
+---
+<StubPage
+  title="Roadmap"
+  description="Fleen roadmap — not yet on-site."
+  note="The roadmap page (T15) is not built yet. Current status is honest in the docs; per-release plans live under docs/<version>/PLAN.md in the repository."
+  links={[
+    { label: 'docs/ directory', href: `${HOME.repoUrl}/tree/master/docs` },
+    { label: 'SPEC.md §13', href: `${HOME.repoUrl}/blob/master/SPEC.md` },
+  ]}
+/>

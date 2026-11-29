@@ -1,0 +1,14 @@
+---
+import StubPage from '../../components/StubPage.astro';
+import { HOME } from '../../config/homepage.js';
+const tourPath = `examples/${HOME.version}/tour`;
+---
+<StubPage
+  title="示例"
+  description="Fleen 示例——尚未在站内呈现。"
+  note="示例库页（T13）尚未构建。可运行示例按版本分目录存放在仓库中。"
+  links={[
+    { label: 'examples/ 目录', href: `${HOME.repoUrl}/tree/master/examples` },
+    { label: tourPath, href: `${HOME.repoUrl}/tree/master/${tourPath}` },
+  ]}
+/>

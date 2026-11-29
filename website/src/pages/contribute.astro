@@ -1,0 +1,13 @@
+---
+import StubPage from '../components/StubPage.astro';
+import { HOME } from '../config/homepage.js';
+---
+<StubPage
+  title="Contribute"
+  description="Contributing to Fleen — not yet on-site."
+  note="The contribution guide page (T15) is not built yet. Project standards live in SPEC.md; read LESSON.md before planning or editing."
+  links={[
+    { label: 'SPEC.md', href: `${HOME.repoUrl}/blob/master/SPEC.md` },
+    { label: 'LESSON.md', href: `${HOME.repoUrl}/blob/master/LESSON.md` },
+  ]}
+/>

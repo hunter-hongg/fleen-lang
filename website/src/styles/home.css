@@ -1,0 +1,266 @@
+/* T09 — 首页七段结构样式（PLAN §4：teal 强调 + 暗色为主、亮色为辅；不用插图；
+   窄屏 375px 无横向滚动；代码块可键盘聚焦 + 内部滚动不撑破页面宽度）。 */
+
+.t09-home {
+  --t09-accent: var(--sl-color-accent, #2dd4bf);
+  --t09-accent-high: var(--sl-color-accent-high, #5eead4);
+  --t09-card-bg: var(--sl-color-gray-6, rgba(127, 127, 127, 0.08));
+  --t09-border: var(--sl-color-hairline, rgba(127, 127, 127, 0.25));
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-x: clip; /* 保险：任何溢出都不产生页面级横向滚动 */
+}
+
+.t09-section {
+  margin-block: clamp(2.5rem, 6vw, 4.5rem);
+  max-width: 100%;
+}
+.t09-section h2 {
+  font-size: clamp(1.4rem, 3vw, 1.9rem);
+  line-height: 1.2;
+}
+.t09-sub { color: var(--sl-color-gray-3, #9ca3af); margin-top: 0.25rem; }
+
+/* ---- 1. Hero ---- */
+.t09-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+@media (min-width: 56rem) {
+  .t09-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+}
+.t09-hero-copy { min-width: 0; }
+.t09-tagline {
+  font-size: clamp(1.15rem, 2.4vw, 1.5rem);
+  line-height: 1.45;
+  font-weight: 600;
+  overflow-wrap: break-word;
+}
+.t09-hero-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1.25rem; }
+.t09-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.55rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--t09-border);
+  text-decoration: none;
+  font-weight: 600;
+  max-width: 100%;
+}
+.t09-btn-primary {
+  background: var(--t09-accent);
+  color: var(--sl-color-black, #0b0b0b);
+  border-color: transparent;
+}
+
+/* 安装命令：单行可复制；长命令在盒内横向滚动，不撑破页面 */
+.t09-install {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+  max-width: 100%;
+  border: 1px solid var(--t09-border);
+  border-radius: 0.5rem;
+  background: var(--t09-card-bg);
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+  overflow: hidden;
+}
+.t09-install-cmd {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-family: var(--sl-font-mono, ui-monospace, monospace);
+  font-size: 0.85rem;
+  align-self: center;
+}
+
+/* ---- 代码块 ---- */
+.t09-code {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--t09-border);
+  background: var(--sl-color-black, #0b0b0b);
+  color: var(--sl-color-gray-1, #e5e7eb);
+  font-family: var(--sl-font-mono, ui-monospace, monospace);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  max-width: 100%;
+  overflow-x: auto; /* 代码块内部滚动，不产生页面级横向滚动 */
+  white-space: pre;
+  tab-size: 4;
+}
+.t09-code:focus-visible { outline: 2px solid var(--t09-accent); outline-offset: 2px; }
+.t09-code code { background: none; padding: 0; max-width: none; }
+.t09-code-sm { font-size: 0.76rem; }
+
+/* 复制按钮 */
+.t09-copy {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--t09-border);
+  background: transparent;
+  color: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.t09-copy:hover { border-color: var(--t09-accent); }
+
+/* ---- 2. 语言一览 ---- */
+.t09-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+@media (min-width: 40rem) { .t09-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 64rem) { .t09-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.t09-card {
+  display: block;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--t09-border);
+  border-radius: 0.6rem;
+  background: var(--t09-card-bg);
+  text-decoration: none;
+  color: inherit;
+  overflow: hidden;
+}
+.t09-card:hover { border-color: var(--t09-accent); }
+.t09-card h3 { font-size: 1.02rem; margin: 0; overflow-wrap: break-word; }
+.t09-card-blurb { font-size: 0.86rem; color: var(--sl-color-gray-3, #9ca3af); margin: 0.35rem 0 0.75rem; }
+
+/* ---- 3. 工具链流水线（纯 HTML/CSS + 内联 SVG，不引入图表库）---- */
+.t09-pipeline {
+  list-style: none;
+  padding: 0;
+  margin: 1.25rem 0 0;
+  display: flex;
+  flex-wrap: wrap; /* 窄屏换行，不产生页面级横向滚动 */
+  gap: 0.5rem;
+  align-items: stretch;
+  counter-reset: stage;
+}
+.t09-stage {
+  flex: 1 1 8rem;
+  min-width: 0;
+  border: 1px solid var(--t09-border);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.7rem;
+  background: var(--t09-card-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  position: relative;
+}
+.t09-stage-name { font-weight: 600; font-size: 0.9rem; overflow-wrap: break-word; }
+.t09-arrow { align-self: flex-end; color: var(--t09-accent); opacity: 0.7; }
+.t09-tool {
+  align-self: flex-start;
+  font-size: 0.68rem;
+  font-family: var(--sl-font-mono, ui-monospace, monospace);
+  border: 1px solid var(--t09-accent);
+  color: var(--t09-accent-high);
+  border-radius: 0.3rem;
+  padding: 0.1rem 0.35rem;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.t09-tool-flint { margin-right: 0.5rem; }
+.t09-note { color: var(--sl-color-gray-3, #9ca3af); font-size: 0.86rem; margin-top: 1rem; }
+
+/* ---- 4. 五分钟上手 ---- */
+.t09-quickstart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+  align-items: start;
+}
+@media (min-width: 48rem) { .t09-quickstart { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
+.t09-quickstart-commands { min-width: 0; }
+.t09-commands { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+.t09-commands li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  border: 1px solid var(--t09-border);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  background: var(--t09-card-bg);
+}
+.t09-cmd-num {
+  flex: 0 0 auto;
+  width: 1.4rem; height: 1.4rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: var(--t09-accent); color: var(--sl-color-black, #0b0b0b);
+  font-size: 0.75rem; font-weight: 700;
+}
+.t09-cmd {
+  flex: 1 1 auto; min-width: 0;
+  overflow-x: auto; white-space: nowrap;
+  font-family: var(--sl-font-mono, ui-monospace, monospace);
+  font-size: 0.82rem;
+}
+.t09-tree-wrap { min-width: 0; }
+.t09-tree-title { font-size: 0.85rem; color: var(--sl-color-gray-3, #9ca3af); }
+.t09-tree {
+  margin: 0.4rem 0 0;
+  padding: 0.85rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--t09-border);
+  background: var(--sl-color-black, #0b0b0b);
+  font-family: var(--sl-font-mono, ui-monospace, monospace);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+.t09-out-label { color: var(--sl-color-gray-3, #9ca3af); }
+
+/* ---- 5. 版本带 ---- */
+.t09-versions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 1.25rem; }
+@media (min-width: 48rem) { .t09-versions { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } }
+.t09-version-card {
+  min-width: 0;
+  border: 1px solid var(--t09-border);
+  border-radius: 0.6rem;
+  padding: 1rem 1.1rem;
+  background: var(--t09-card-bg);
+}
+.t09-version-current { border-color: var(--t09-accent); }
+.t09-version-kicker { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--sl-color-gray-3, #9ca3af); margin: 0; }
+.t09-version-num { font-size: clamp(1.3rem, 3vw, 1.7rem); margin: 0.25rem 0 0; display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; overflow-wrap: anywhere; }
+.t09-emoji { font-size: 1.1em; }
+.t09-codename { color: var(--sl-color-gray-3, #9ca3af); margin: 0.15rem 0 0.5rem; }
+.t09-version-meta { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.t09-badge { font-size: 0.72rem; border: 1px solid var(--t09-border); border-radius: 0.3rem; padding: 0.1rem 0.4rem; }
+.t09-status[data-status="released"] { border-color: var(--t09-accent); color: var(--t09-accent-high); }
+.t09-highlights { margin: 0.75rem 0 0; padding-left: 1.1rem; font-size: 0.86rem; }
+.t09-highlights li { margin: 0.2rem 0; }
+.t09-breaking { font-size: 0.82rem; margin-top: 0.6rem; overflow-wrap: break-word; }
+.t09-all-releases { margin-top: 1rem; }
+
+/* ---- 7. 页脚 ---- */
+.t09-footer-section { border-top: 1px solid var(--t09-border); padding-top: 1.5rem; }
+.t09-footer { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; font-size: 0.9rem; }
+.t09-footer a { overflow-wrap: anywhere; }
+
+/* ---- 无障碍 ---- */
+.t09-visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* 全局保险：长串（链接/路径）不撑破 375px 视口；可滚动盒内部除外 */
+.t09-home * { box-sizing: border-box; }
+.t09-home a { overflow-wrap: anywhere; }
+.t09-home :not(pre) > code { overflow-wrap: anywhere; }

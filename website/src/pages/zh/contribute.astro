@@ -1,0 +1,13 @@
+---
+import StubPage from '../../components/StubPage.astro';
+import { HOME } from '../../config/homepage.js';
+---
+<StubPage
+  title="贡献"
+  description="参与 Fleen——尚未在站内呈现。"
+  note="贡献指南页（T15）尚未构建。工程规范见 SPEC.md；规划或改文档前请先读 LESSON.md。"
+  links={[
+    { label: 'SPEC.md', href: `${HOME.repoUrl}/blob/master/SPEC.md` },
+    { label: 'LESSON.md', href: `${HOME.repoUrl}/blob/master/LESSON.md` },
+  ]}
+/>

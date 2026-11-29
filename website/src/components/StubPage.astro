@@ -1,0 +1,22 @@
+---
+// 诚实占位页：路由已被 T09 引用，但内容页在后续票据（T11/T12/T13/T15/T16）落地。
+// 不伪装已实现；给出可靠的替代去处（仓库 / CHANGELOG / docs）。配对 /zh 镜像保证 hreflang。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+interface Props {
+  title: string;
+  description: string;
+  note: string;
+  links?: { label: string; href: string }[];
+}
+const { title, description, note, links = [] } = Astro.props as Props;
+---
+<StarlightPage frontmatter={{ title, description }}>
+  <section class="t09-stub" data-t09-stub>
+    <p>{note}</p>
+    {links.length > 0 && (
+      <ul>
+        {links.map((l) => <li><a href={l.href}>{l.label}</a></li>)}
+      </ul>
+    )}
+  </section>
+</StarlightPage>

@@ -1,0 +1,302 @@
+---
+// T09 — 首页七段结构（PLAN §6 / D2）。所有代码块与版本事实均来自构建期注入的
+// `src/config/homepage.js`（scripts/homepage.js 从 examples/ / README.md /
+// release/<version>/ 逐字抽取）；本模板不含任何字面量版本号。
+import { HOME } from '../config/homepage.js';
+
+interface Props {
+  locale?: 'en' | 'zh';
+}
+const { locale = 'en' } = Astro.props as Props;
+const zh = locale === 'zh';
+const lp = zh ? '/zh' : ''; // 语言前缀，保留当前语言（D4）
+const docs = `${lp}/docs`;
+
+// ---- 双语文案（代码/事实不双语，D2）----
+const T = zh
+  ? {
+      tagline:
+        'Fleen 是一个小型、表达式优先的语言，从源码到手写编译器、字节码校验器、虚拟机全部齐备。',
+      runPlayground: '在演练场运行',
+      readDocs: '阅读文档',
+      installCopy: '复制',
+      glanceTitle: '语言一览',
+      glanceSub: '一段真代码一个卡片；全部可点击进入对应章节。',
+      ownershipTitle: '所有权',
+      ownershipBlurb: '`move` 显式转移，`clone` 深拷贝，Copy 类型不受影响。',
+      resultTitle: '`Result` 与 `?`',
+      resultBlurb: '错误是值；`Ok` / `Err` + `choose` 穷尽匹配 + `?` 传播。',
+      enumTitle: '`enum` + `choose`',
+      enumBlurb: '带类型载荷的标签联合；穷尽性由编译器检查。',
+      asyncTitle: '`async` / `await`',
+      asyncBlurb: '`Future<T>` 协程 + 单线程协作执行器 + `channel<T>`。',
+      mapTitle: '`map`',
+      mapBlurb: '`map { k -> v }`、`m[k]` → `Result[V, string]`、`std.map`。',
+      modulesTitle: '模块与 `flint`',
+      modulesBlurb: '`import` / `pub` + `flint.toml` + `Flint.lock` 包管理。',
+      toolchainTitle: '工具链流水线',
+      toolchainSub: '九个编译阶段；带徽标的阶段有独立可执行工具。',
+      toolNote:
+        '`fleen-compiler` 完成 Lex→Codegen 产出字节码；`fleen-verify` 静态校验；`fleen-vm` 执行，且可一键 compile→verify→execute；`flint` 驱动整个项目。',
+      quickstartTitle: '五分钟上手',
+      quickstartSub: '三行命令，旁列脚手架目录树。',
+      flintNote: '安装包 `flint-cli`，`cargo install --name flint` 装出名为 `flint` 的二进制（CLI 自称 `flint`）。',
+      treeTitle: '`flint new hello` 生成',
+      outputTitle: '输出',
+      versionsTitle: '版本带',
+      currentTitle: '当前版本',
+      previousTitle: '上一个版本',
+      allReleases: '全部发布记录',
+      bytecode: '字节码',
+      breakingTitle: '破坏性变更',
+      noBreaking: '无',
+      statusTitle: '诚实的现状',
+      statusBody: `${HOME.versionStage} 阶段：API 不稳定，语义可能变。官网只呈现已实现的能力，未实现的设计不以“已支持”语气出现。`,
+      roadmapLink: '查看路线图',
+      footerTitle: '页脚',
+      footerDocs: '文档',
+      footerExamples: '示例',
+      footerDownload: '下载',
+      footerContribute: '贡献',
+      footerChangelog: 'CHANGELOG',
+      footerLicense: 'License',
+      sectionHero: '首屏',
+      sectionGlance: '语言一览',
+      sectionToolchain: '工具链流水线',
+      sectionQuickstart: '五分钟上手',
+      sectionVersions: '版本带',
+      sectionStatus: '诚实的现状',
+      sectionFooter: '页脚',
+    }
+  : {
+      tagline:
+        'Fleen is a small, expression-oriented language with a complete toolchain from source to bytecode to execution.',
+      runPlayground: 'Run in playground',
+      readDocs: 'Read the docs',
+      installCopy: 'Copy',
+      glanceTitle: 'Language at a glance',
+      glanceSub: 'One real snippet per card; every card links into the reference.',
+      ownershipTitle: 'Ownership',
+      ownershipBlurb: 'Explicit `move`, deep `clone`, Copy types unaffected.',
+      resultTitle: '`Result` and `?`',
+      resultBlurb: 'Errors are values; `Ok` / `Err`, exhaustive `choose`, `?`.',
+      enumTitle: '`enum` + `choose`',
+      enumBlurb: 'Typed-payload tagged unions; exhaustiveness checked.',
+      asyncTitle: '`async` / `await`',
+      asyncBlurb: '`Future<T>` coroutines, cooperative executor, `channel<T>`.',
+      mapTitle: '`map`',
+      mapBlurb: '`map { k -> v }`, `m[k]` → `Result[V, string]`, `std.map`.',
+      modulesTitle: 'Modules & `flint`',
+      modulesBlurb: '`import` / `pub`, `flint.toml`, `Flint.lock`.',
+      toolchainTitle: 'Toolchain pipeline',
+      toolchainSub: 'Nine compile stages; badged stages have a standalone tool.',
+      toolNote:
+        '`fleen-compiler` runs Lex→Codegen to bytecode; `fleen-verify` checks it; `fleen-vm` executes, and also drives compile→verify→execute in one step; `flint` drives a whole project.',
+      quickstartTitle: 'Five minutes to start',
+      quickstartSub: 'Three commands, with the scaffolded directory tree alongside.',
+      flintNote: 'Package `flint-cli`, `cargo install --name flint` installs a `flint` binary (the CLI calls itself `flint`).',
+      treeTitle: '`flint new hello` creates',
+      outputTitle: 'Output',
+      versionsTitle: 'Versions',
+      currentTitle: 'Current version',
+      previousTitle: 'Previous version',
+      allReleases: 'All releases',
+      bytecode: 'Bytecode',
+      breakingTitle: 'Breaking changes',
+      noBreaking: 'None',
+      statusTitle: 'Honest status',
+      statusBody: `${HOME.versionStage} stage: API unstable, semantics may change. The site only presents implemented capabilities; nothing unimplemented is shown as supported.`,
+      roadmapLink: 'See the roadmap',
+      footerTitle: 'Footer',
+      footerDocs: 'Docs',
+      footerExamples: 'Examples',
+      footerDownload: 'Download',
+      footerContribute: 'Contribute',
+      footerChangelog: 'CHANGELOG',
+      footerLicense: 'License',
+      sectionHero: 'Hero',
+      sectionGlance: 'Language at a glance',
+      sectionToolchain: 'Toolchain pipeline',
+      sectionQuickstart: 'Five minutes to start',
+      sectionVersions: 'Versions',
+      sectionStatus: 'Honest status',
+      sectionFooter: 'Footer',
+    };
+
+const cards = [
+  { key: 'ownership', title: T.ownershipTitle, blurb: T.ownershipBlurb, snippet: HOME.snippets.ownership, href: `${docs}/08-ownership` },
+  { key: 'result', title: T.resultTitle, blurb: T.resultBlurb, snippet: HOME.snippets.result, href: `${docs}/09-error-handling` },
+  { key: 'enum', title: T.enumTitle, blurb: T.enumBlurb, snippet: HOME.snippets.enumChoose, href: `${docs}/06-control-flow` },
+  { key: 'async', title: T.asyncTitle, blurb: T.asyncBlurb, snippet: HOME.snippets.async, href: `${docs}/10-async-await` },
+  { key: 'map', title: T.mapTitle, blurb: T.mapBlurb, snippet: HOME.snippets.map, href: `${docs}/13-standard-library` },
+  { key: 'modules', title: T.modulesTitle, blurb: T.modulesBlurb, snippet: HOME.snippets.modules, href: `${docs}/14-projects-and-flint` },
+];
+
+const repoUrl = HOME.repoUrl;
+
+// 极简行内 Markdown：转义 HTML 后把 `code` 渲染为 <code>。我们完全控制这些静态字符串。
+function mdInline(s: string): string {
+  const esc = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return esc.replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
+---
+
+<div class="t09-home" data-locale={locale}>
+  <!-- 1. Hero -->
+  <section class="t09-section t09-hero" data-t09-section="hero" aria-label={T.sectionHero}>
+    <div class="t09-hero-copy">
+      <p class="t09-tagline">{T.tagline}</p>
+      <div class="t09-hero-actions">
+        <a class="t09-btn t09-btn-primary" href={`${lp}/play`}>{T.runPlayground}</a>
+        <a class="t09-btn" href={docs}>{T.readDocs}</a>
+      </div>
+      <div class="t09-install" data-t09-install>
+        <code class="t09-install-cmd">{HOME.installCommand}</code>
+        <button type="button" class="t09-copy" data-copy={HOME.installCommand} aria-label={T.installCopy}>
+          {T.installCopy}
+        </button>
+      </div>
+    </div>
+    <pre class="t09-code" data-t09-hero-code tabindex="0"><code class="language-fleen">{HOME.snippets.hero}</code></pre>
+  </section>
+
+  <!-- 2. 语言一览 -->
+  <section class="t09-section" data-t09-section="glance" aria-label={T.sectionGlance}>
+    <h2>{T.glanceTitle}</h2>
+    <p class="t09-sub">{T.glanceSub}</p>
+    <div class="t09-grid">
+      {cards.map((c) => (
+        <a class="t09-card" href={c.href} data-t09-card={c.key}>
+          <h3 set:html={mdInline(c.title)} />
+          <p class="t09-card-blurb" set:html={mdInline(c.blurb)} />
+          <pre class="t09-code t09-code-sm"><code class="language-fleen">{c.snippet}</code></pre>
+                  </a>
+      ))}
+    </div>
+  </section>
+
+  <!-- 3. 工具链流水线 -->
+  <section class="t09-section" data-t09-section="toolchain" aria-label={T.sectionToolchain}>
+    <h2>{T.toolchainTitle}</h2>
+    <p class="t09-sub">{T.toolchainSub}</p>
+    <ol class="t09-pipeline" data-t09-pipeline>
+      {HOME.pipelineStages.map((s, i) => (
+        <li class="t09-stage" data-stage={s.name}>
+          <span class="t09-stage-name">{s.name}</span>
+          {s.tool && <span class="t09-tool" data-tool={s.tool}>{s.tool}</span>}
+          {i < HOME.pipelineStages.length - 1 && (
+            <svg class="t09-arrow" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          )}
+        </li>
+      ))}
+    </ol>
+    <p class="t09-note">
+      <span class="t09-tool t09-tool-flint" data-tool="flint">flint</span>
+      <span set:html={mdInline(T.toolNote)} />
+    </p>
+  </section>
+
+  <!-- 4. 五分钟上手 -->
+  <section class="t09-section" data-t09-section="quickstart" aria-label={T.sectionQuickstart}>
+    <h2>{T.quickstartTitle}</h2>
+    <p class="t09-sub">{T.quickstartSub}</p>
+    <div class="t09-quickstart">
+      <div class="t09-quickstart-commands">
+        <ol class="t09-commands" data-t09-commands>
+          {HOME.quickstartCommands.map((cmd, i) => (
+            <li>
+              <span class="t09-cmd-num">{i + 1}</span>
+              <code class="t09-cmd">{cmd}</code>
+              <button type="button" class="t09-copy" data-copy={cmd} aria-label={T.installCopy}>{T.installCopy}</button>
+            </li>
+          ))}
+        </ol>
+        <p class="t09-note" set:html={mdInline(T.flintNote)} />
+        <p class="t09-note"><span class="t09-out-label">{T.outputTitle}:</span> <code>{HOME.quickstartOutput}</code></p>
+      </div>
+      <div class="t09-tree-wrap">
+        <p class="t09-tree-title" set:html={mdInline(T.treeTitle)} />
+        <pre class="t09-tree"><code>{HOME.quickstartTree.join('\n')}</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. 版本带 -->
+  <section class="t09-section" data-t09-section="versions" aria-label={T.sectionVersions}>
+    <h2>{T.versionsTitle}</h2>
+    <div class="t09-versions">
+      <article class="t09-version-card t09-version-current" data-t09-version="current">
+        <p class="t09-version-kicker">{T.currentTitle}</p>
+        <h3 class="t09-version-num">
+          {HOME.version}
+          <span class="t09-emoji" aria-hidden="true">{HOME.emoji}</span>
+        </h3>
+        <p class="t09-codename">{HOME.codename}</p>
+        <p class="t09-version-meta">
+          <span class="t09-badge t09-status" data-status={HOME.status}>{HOME.status}</span>
+          <span class="t09-badge">{T.bytecode} v{HOME.bytecodeVersion}</span>
+        </p>
+        <ul class="t09-highlights">
+          {HOME.highlights.map((h) => <li>{h}</li>)}
+        </ul>
+        <p class="t09-breaking">
+          <strong>{T.breakingTitle}:</strong>
+          {HOME.breakingChanges.length === 0
+            ? T.noBreaking
+            : <span set:html={mdInline(HOME.breakingChanges.map((b) => b.item).join('; '))} />}
+        </p>
+      </article>
+      {HOME.previous && (
+        <article class="t09-version-card" data-t09-version="previous">
+          <p class="t09-version-kicker">{T.previousTitle}</p>
+          <h3 class="t09-version-num">
+            {HOME.previous.version}
+            <span class="t09-emoji" aria-hidden="true">{HOME.previous.emoji}</span>
+          </h3>
+          <p class="t09-codename">{HOME.previous.codename}</p>
+        </article>
+      )}
+    </div>
+    <p class="t09-all-releases"><a href={`${lp}/releases`}>{T.allReleases} →</a></p>
+  </section>
+
+  <!-- 6. 诚实的现状 -->
+  <section class="t09-section" data-t09-section="status" aria-label={T.sectionStatus}>
+    <h2>{T.statusTitle}</h2>
+    <p set:html={mdInline(T.statusBody)} />
+    <p><a href={`${lp}/roadmap`}>{T.roadmapLink} →</a></p>
+  </section>
+
+  <!-- 7. 页脚 -->
+  <section class="t09-section t09-footer-section" data-t09-section="footer" aria-label={T.sectionFooter}>
+    <h2 class="t09-visually-hidden">{T.footerTitle}</h2>
+    <nav class="t09-footer" aria-label={T.footerTitle}>
+      <a href={docs}>{T.footerDocs}</a>
+      <a href={`${lp}/examples`}>{T.footerExamples}</a>
+      <a href={`${lp}/download`}>{T.footerDownload}</a>
+      <a href={`${lp}/contribute`}>{T.footerContribute}</a>
+      <a href={`${repoUrl}/blob/master/CHANGELOG.md`}>{T.footerChangelog}</a>
+      <a href={`${repoUrl}/blob/master/LICENSE-MIT`}>{T.footerLicense}</a>
+    </nav>
+  </section>
+</div>
+
+<!-- T09: 复制按钮。无 JS 时仍可手动选中复制；不引入任何第三方脚本。 -->
+<script>
+  document.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest('.t09-copy');
+    if (!btn) return;
+    const text = btn.getAttribute('data-copy') ?? '';
+    const done = () => {
+      const prev = btn.textContent;
+      btn.textContent = '✓';
+      setTimeout(() => { btn.textContent = prev; }, 1200);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {});
+    }
+  });
+</script>

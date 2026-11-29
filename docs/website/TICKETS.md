@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T08 done. T09–T19 not started.** T04–T08 deliver a static
+> **Status: T01–T09 done. T10–T19 not started.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -269,16 +269,74 @@
 
 ---
 
-## T09 — 首页七段结构 (D2)
+## T09 — 首页七段结构 (D2) — **done**
 
-- [ ] Hero、语言一览、工具链流水线、五分钟上手、版本带、诚实的现状、页脚。
-- [ ] 代码块内容取自 `examples/` 或 `README.md`，不新写示例。
-- [ ] 安装命令与版本带由构建期版本注入生成，模板内不出现字面量版本号。
-- [ ] 工具链图用 HTML/CSS + 内联 SVG 实现，不引入图表库。
-- [ ] 页面在窄屏（375px）下不出现横向滚动。
+- [x] Hero、语言一览、工具链流水线、五分钟上手、版本带、诚实的现状、页脚。
+- [x] 代码块内容取自 `examples/` 或 `README.md`，不新写示例。
+- [x] 安装命令与版本带由构建期版本注入生成，模板内不出现字面量版本号。
+- [x] 工具链图用 HTML/CSS + 内联 SVG 实现，不引入图表库。
+- [x] 页面在窄屏（375px）下不出现横向滚动。
 
 **Depends on**: T04, T01。
 **Refs**: PLAN §6, §4 视觉方向。
+
+> **Note（落地记录，append-only）**
+>
+> **实现重难点与注意点**（实现前分析 + 实测结论）：
+>
+> 1. **D2 单一事实来源 vs. 首页要写一堆文案。** 任何写死在 `.astro` 里的代码块/版本号
+>    都是第二份内容库。解法：新建零依赖构建期数据层 `website/scripts/homepage.js`，
+>    产出生成物 `src/config/homepage.js`（gitignore），`npm run build` =
+>    `node scripts/build-docs.js && node scripts/homepage.js && astro build`。
+>    每个片段都从 `examples/` 或 `README.md` 的**连续原文行**抽取（`sliceLines` 去公共缩进展示并断言原始切片连续存在；`extractFunc` 取源码子串）；每段有锚点断言防行号漂移，源缺失或漂移即构建失败。
+>    绝不新写示例；只有文案/结构是本地的，代码与事实不是。
+> 2. **版本号五处一致（T01/D9）→ 首页不得手写。** 版本号读 `Cargo.toml` `[workspace.package]`
+>    **并** `std/VERSION` 并断言相等；代号/emoji/status/字节码版本/破坏性变更读
+>    `release/<version>/meta.json`（字段/枚举核心校验与 T03 `validate-meta.sh` 对齐：version 一致、status 枚举、`bytecode_version>=1`、`breaking_changes` 项 `item`/`decision_ref` 格式；`decision_ref` 指向真实 PLAN D 标题由 T03 CI 脚本兜底）；
+>    三个要点取 `release/<version>/RELEASE_NOTES.md` `## Highlights` 前 3 条顶层要点（转纯文本，
+>    取 `**粗体标题**`），少于 3 条构建失败；上一个版本取 `release/` 语义序（今 `0.0.10`）。
+>    **安装命令由构建期版本注入**：`cargo install --git <repo> --tag v<X.Y.Z> flint-cli --name flint`
+>    （`X.Y.Z` 注入）；**模板零字面量版本号**（`tests/static-output.mjs` + `tests/homepage.mjs` 断言首页与 T09 stub 模板均不含 `0.0.<n>`；
+>    版本带/安装命令含注入版本）。`0.0.x` 现状串由版本号 `major.minor` 推导，非字面量。
+> 3. **no-broken-links 门禁（D9）vs. T09 引用未来路由。** 首页要求 hero「Run in playground」→`/play`、
+>    版本带「全部发布记录」→`/releases`、现状「/roadmap」、页脚 示例/下载/贡献，但这些页是
+>    T11/T12/T13/T15/T16。解法：**诚实最小占位页**（配对 `/zh/...` 保证 T07 hreflang 互指），
+>    `data-t09-stub`、明确「尚未构建 T<n>」+ 仓库/CHANGELOG 替代链接，不伪装已实现；后续票据覆盖。
+>    CHANGELOG/License 链外链 GitHub（`repoUrl`，仓库事实，`CHANGELOG.md`/`LICENSE-MIT`）。
+> 4. **hero「Run in playground」+ P1 未到（T16）。** T16 依赖 T09。本卡只放链接 `/play`，
+>    占位页诚实说明；不实现 wasm 执行（D7/D8 归 T16），不用 disabled 按钮骗人。
+> 5. **命令名诚实。** 仓库无已发布 crates.io 产物；单行安装 = 从发布 tag 源码装
+>    `cargo install --git ... flint-cli`。CLI 二进制包名 `flint-cli`（自称 `flint`），
+>    `cargo install --name flint` 装出 `flint` 二进制以满足 PLAN §6 `flint new`→`flint run`。
+>    五分钟三行命令（装 → `flint new hello` → `cd hello && flint run`）+ `flint-cli new` 实际脚手架目录树
+>    （`flint.toml` + `src/main.fln`）+ 输出 `Hello, World!`（`std.io.println("Hello, World!")` 的真实输出；README 中的 `→` 是注释标记，非程序输出）。
+>    第 3 行含 `cd hello` 以保证可直接执行，同时保留 PLAN §6 的 `flint new`/`flint run` 意图；与 README `flint-cli`(as `flint`) 一致。
+> 6. **片段 provenance 断言。** `extractFunc` 返回源码子串（花括号配平）；`sliceLines` 取 1-based 连续原文行，断言原始切片连续存在后去公共缩进展示；`buildHomepage` 对每段施加锚点断言，防行号漂移。
+>    `extractHighlights` 只取顶层 `- ` + `**title**`。**未实现特性不以「已支持」语气**（诚实现状 + `status` 徽章 + 占位页）。
+> 7. **窄屏 375px 无横向滚动。** 全部 `min-width:0`、`grid minmax(0,1fr)`、`overflow-wrap`、
+>    `flex-wrap`；**代码块/命令内部 `overflow-x:auto` 滚动，不产生页面级横向滚动**；
+>    `.t09-home` `overflow-x:clip` 保险。`tests/static-output.mjs` 以 headless Chromium（CDP）在 375px 视口自动断言 en+zh 首页
+>    `clientWidth==375`、`scrollWidth<=clientWidth`、`body.scrollWidth<=clientWidth`、`scrollX==0`（build-is-the-check）。
+> 8. **样式。** `website/src/styles/home.css` + Starlight `customCss`；PLAN §4 teal 强调 +
+>    现有 `--sl-*` 主题变量（暗/亮双主题）；无插图；**工具链用 CSS grid/flex + 内联 SVG 箭头**；
+>    `aria` / `aria-label` / `aria-hidden` / `focus-visible` / skip-link 沿用；无第三方脚本；
+>    复制按钮渐进增强（`navigator.clipboard`，无 JS 仍可手动复制）。
+> 9. **双语。** `Home.astro` `locale=en|zh`，`/` + `/zh/` 成对，文案双语，代码/事实不双语，
+>    链接保留语言前缀（`/zh/docs/...`），T07 hreflang 互指 + 全局链接/锚点检查（`tests/static-output.mjs`）绿。
+>
+> **语法高亮**：本卡不引入 Fleen Shiki 语法（**T10**）；代码块输出
+> `<pre><code class="language-fleen">`，T10 在不改片段来源的前提下接入高亮。
+>
+> **质量门**：`node scripts/homepage.js` + `npm test`（`tests/build-docs.mjs` + 新增
+> `tests/homepage.mjs`，19 pass）+ `npm run build` + `node tests/static-output.mjs`
+> （新增 T09 七段/版本带/安装/流水线/零字面量版本断言，链接 + hreflang + Pagefind 全绿）+
+> `astro check` 0 error。**新增 T09 断言**见 `tests/static-output.mjs` `T09` 段。
+>
+> **落地文件**：`website/scripts/homepage.js`；`website/src/components/Home.astro`；
+> `website/src/components/StubPage.astro`；`website/src/styles/home.css`；`src/pages/index.astro`、
+> `src/pages/zh/index.astro`；占位 `src/pages/{play,releases,examples,download,contribute,roadmap}.astro`
+> + `src/pages/zh/...`；`astro.config.mjs` `customCss`；`package.json` build/test；`.gitignore`；
+> `tests/static-output.mjs`、`tests/homepage.mjs`。
 
 ---
 
