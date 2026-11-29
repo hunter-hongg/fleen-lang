@@ -79,8 +79,11 @@ required_fields = {
     "version": str,
     "codename": str,
     "emoji": str,
+    "date": str,
     "status": str,
     "bytecode_version": int,
+    "artifact_count": int,
+    "summary": str,
     "breaking_changes": list,
 }
 
@@ -138,6 +141,36 @@ for entry in sorted(os.listdir(release_root)):
     bv = meta.get("bytecode_version")
     if isinstance(bv, int) and not isinstance(bv, bool) and bv < 1:
         failures.append(f"{entry}: `bytecode_version` must be >= 1 (got {bv})")
+
+    # 4a. artifact_count non-negative int
+    ac = meta.get("artifact_count")
+    if isinstance(ac, int) and not isinstance(ac, bool) and ac < 0:
+        failures.append(f"{entry}: `artifact_count` must be >= 0 (got {ac})")
+    # 4a-bis. when release artifacts are present, artifact_count must match (D9/T12).
+    # If no .tar.gz/.zip files exist, artifacts may be gitignored/not downloaded in CI,
+    # so we only enforce the match when we can observe at least one artifact.
+    if isinstance(ac, int) and not isinstance(ac, bool) and ac >= 0:
+        actual = [
+            f for f in os.listdir(dir_path)
+            if f.endswith(".tar.gz") or f.endswith(".zip")
+        ]
+        if actual and len(actual) != ac:
+            failures.append(
+                f"{entry}: `artifact_count` is {ac} but release/ has {len(actual)} artifact(s)"
+            )
+
+    # 4b. date is YYYY-MM-DD
+    date = meta.get("date")
+    if isinstance(date, str):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            failures.append(
+                f"{entry}: `date` must be YYYY-MM-DD (got `{date}`)"
+            )
+
+    # 4c. summary is a non-empty string
+    summary = meta.get("summary")
+    if isinstance(summary, str) and not summary.strip():
+        failures.append(f"{entry}: `summary` must be a non-empty string")
 
     # 5 + 6. breaking_changes structure + decision_ref existence
     for i, bc in enumerate(meta.get("breaking_changes") or []):

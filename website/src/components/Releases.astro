@@ -1,0 +1,183 @@
+---
+// T12 — 发布记录列表 /releases（PLAN §7.6 / D2）。
+// 数据来自 release/<version>/meta.json（构建期 scripts/releases.js 生成）。
+import { RELEASES } from '../config/releases.js';
+
+interface Props {
+  locale?: 'en' | 'zh';
+}
+const { locale = 'en' } = Astro.props as Props;
+const zh = locale === 'zh';
+const base = zh ? '/zh/releases/' : '/releases/';
+
+const T = zh
+  ? {
+      lead: `Fleen 发布记录。每条来自仓库中的 release/<version>/meta.json 与 RELEASE_NOTES.md，按版本倒序。`,
+      version: '版本',
+      date: '日期',
+      summary: '摘要',
+      breaking: '破坏性变更',
+      yes: '有',
+      no: '无',
+      status: {
+        released: '已发布',
+        implemented: '已实现',
+        planned: '计划中',
+      },
+      bytecode: '字节码',
+      details: '详情',
+    }
+  : {
+      lead: 'Fleen release records. Each entry comes from release/<version>/meta.json and RELEASE_NOTES.md in the repository, newest first.',
+      version: 'Version',
+      date: 'Date',
+      summary: 'Summary',
+      breaking: 'Breaking changes',
+      yes: 'Yes',
+      no: 'None',
+      status: {
+        released: 'Released',
+        implemented: 'Implemented',
+        planned: 'Planned',
+      },
+      bytecode: 'Bytecode',
+      details: 'Details',
+    };
+
+function statusLabel(status: string) {
+  return (T.status as Record<string, string>)[status] ?? status;
+}
+---
+<div class="t12-releases" data-t12-releases data-locale={locale}>
+  <p class="t12-lead">{T.lead}</p>
+
+  <ol class="t12-list" aria-label={zh ? '发布列表' : 'Release list'}>
+    {RELEASES.releases.map((r) => (
+      <li class="t12-card" data-t12-release={r.version} data-t12-status={r.status}>
+        <div class="t12-card-head">
+          <div class="t12-title-row">
+            <a class="t12-version-link" href={`${base}${r.version}/`}>
+              <span class="t12-emoji" aria-hidden="true">{r.emoji}</span>
+              <span class="t12-version">v{r.version}</span>
+              <span class="t12-codename">{r.codename}</span>
+            </a>
+            {r.status !== 'released' && (
+              <span class={`t12-badge t12-badge-status t12-status-${r.status}`} data-t12-status-badge={r.status}>
+                {statusLabel(r.status)}
+              </span>
+            )}
+          </div>
+          <div class="t12-meta">
+            <time class="t12-date" datetime={r.date}>{r.date}</time>
+            <span class="t12-meta-sep" aria-hidden="true">·</span>
+            <span class="t12-bytecode">{T.bytecode} v{r.bytecode_version}</span>
+            {r.has_breaking_changes ? (
+              <span class="t12-badge t12-badge-breaking" data-t12-breaking="yes">{T.breaking}</span>
+            ) : (
+              <span class="t12-badge t12-badge-ok" data-t12-breaking="no">{T.breaking}: {T.no}</span>
+            )}
+          </div>
+        </div>
+        <p class="t12-summary">{r.summary}</p>
+        <p class="t12-actions"><a href={`${base}${r.version}/`}>{T.details} →</a></p>
+      </li>
+    ))}
+  </ol>
+</div>
+
+<style>
+  .t12-releases {
+    --t12-border: var(--sl-color-gray-5);
+    --t12-bg: color-mix(in srgb, var(--sl-color-gray-6) 70%, transparent);
+    --t12-muted: var(--sl-color-gray-2);
+    --t12-accent: var(--sl-color-accent);
+    --t12-text: var(--sl-color-text);
+    display: grid;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+  .t12-lead { margin: 0; font-size: 1.02rem; }
+  .t12-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 1rem;
+  }
+  .t12-card {
+    border: 1px solid var(--t12-border);
+    border-radius: 0.85rem;
+    padding: 1rem 1.1rem;
+    background: var(--t12-bg);
+  }
+  .t12-card-head { display: grid; gap: 0.45rem; }
+  .t12-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .t12-version-link {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: baseline;
+    text-decoration: none;
+    color: var(--t12-text);
+    min-width: 0;
+  }
+  .t12-version-link:hover .t12-version,
+  .t12-version-link:focus-visible .t12-version { color: var(--t12-accent); }
+  .t12-version-link:focus-visible { outline: 2px solid var(--t12-accent); outline-offset: 3px; border-radius: 0.25rem; }
+  .t12-emoji { font-size: 1.3rem; line-height: 1; }
+  .t12-version { font-size: 1.25rem; font-weight: 700; }
+  .t12-codename { font-size: 1.05rem; color: var(--t12-muted); }
+  .t12-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.65rem;
+    align-items: center;
+    color: var(--t12-muted);
+    font-size: 0.92rem;
+  }
+  .t12-date { font-variant-numeric: tabular-nums; }
+  .t12-meta-sep { color: var(--sl-color-gray-3); }
+  .t12-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    border: 1px solid var(--t12-border);
+    white-space: nowrap;
+  }
+  .t12-badge-breaking {
+    color: var(--sl-color-orange-high, #ffcc80);
+    background: color-mix(in srgb, var(--sl-color-orange, #e6a23c) 16%, transparent);
+    border-color: color-mix(in srgb, var(--sl-color-orange, #e6a23c) 35%, var(--t12-border));
+  }
+  .t12-badge-ok {
+    color: var(--t12-muted);
+    background: transparent;
+  }
+  .t12-badge-status.t12-status-planned {
+    color: var(--sl-color-purple-high, #d8b4fe);
+    background: color-mix(in srgb, var(--sl-color-purple, #a855f7) 16%, transparent);
+    border-color: color-mix(in srgb, var(--sl-color-purple, #a855f7) 35%, var(--t12-border));
+  }
+  .t12-badge-status.t12-status-implemented {
+    color: var(--sl-color-blue-high, #93c5fd);
+    background: color-mix(in srgb, var(--sl-color-blue, #3b82f6) 16%, transparent);
+    border-color: color-mix(in srgb, var(--sl-color-blue, #3b82f6) 35%, var(--t12-border));
+  }
+  .t12-summary { margin: 0.75rem 0 0; line-height: 1.6; }
+  .t12-actions { margin: 0.65rem 0 0; font-size: 0.92rem; }
+  .t12-actions a { color: var(--t12-accent); text-decoration: none; }
+  .t12-actions a:hover { text-decoration: underline; }
+  @media (max-width: 640px) {
+    .t12-card { padding: 0.9rem; }
+    .t12-version { font-size: 1.15rem; }
+  }
+</style>

@@ -2,8 +2,11 @@
   "version": "0.0.6",
   "codename": "Busy Beaver",
   "emoji": "🦫",
+  "date": "2026-11-08",
   "status": "released",
   "bytecode_version": 6,
+  "artifact_count": 6,
+  "summary": "Tagged unions (enum) with typed payloads, generalized choose exhaustiveness, bytecode v6, and array library completion (concat, flatten, foldl/foldr).",
   "breaking_changes": [
     {
       "item": "`enum` becomes a reserved word — programs using `enum` as an identifier fail to compile. No deprecation shims.",

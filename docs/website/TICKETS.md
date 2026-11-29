@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T11 done. T12–T19 not started.** T04–T08 deliver a static
+> **Status: T01–T12 done. T13–T19 not started.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -461,15 +461,45 @@
 
 ---
 
-## T12 — 发布记录页 `/releases` 与 `/releases/<版本>` (D2)
+## T12 — 发布记录页 `/releases` 与 `/releases/<版本>` (D2) — **done**
 
-- [ ] 列表页：版本号、代号 + emoji、日期、一句话摘要、是否含破坏性变更
+- [x] 列表页：版本号、代号 + emoji、日期、一句话摘要、是否含破坏性变更
       （数据来自 T03 的 `meta.json`）。
-- [ ] 详情页：渲染 `release/<版本>/RELEASE_NOTES.md`，末尾追加结构化字段
+- [x] 详情页：渲染 `release/<版本>/RELEASE_NOTES.md`，末尾追加结构化字段
       （破坏性变更集合、字节码版本、发布产物数）。
-- [ ] 列表按版本倒序；`status` 为 `planned` / `implemented` 的版本加状态徽章，
+- [x] 列表按版本倒序；`status` 为 `planned` / `implemented` 的版本加状态徽章，
       不得呈现为已发布。
-- [ ] `/releases/<版本>` 页面输出结构化数据（D9 的 SEO 要求）。
+- [x] `/releases/<版本>` 页面输出结构化数据（D9 的 SEO 要求）。
+
+> **Note（落地记录，append-only）**
+> - **数据层**：`website/scripts/releases.js` 在构建期扫描 `release/*/meta.json`
+>   （T03 范围 0.0.4+），渲染同目录 `RELEASE_NOTES.md` 为 HTML（`@astrojs/markdown-remark`
+>   `createMarkdownProcessor`，`syntaxHighlight: false`），生成
+>   `src/config/releases.js`（gitignored）。版本倒序；缺 meta/notes/字段形状不符直接抛错
+>   （D9）。
+> - **meta.json 小幅扩展（T03 兼容）**：为支持列表的“日期/一句话摘要”和详情的“发布产物数”，
+>   向 0.0.4–0.0.11 的 `meta.json` 增加了 `date`、`summary`、`artifact_count`
+>   （手写事实数据，符合 D2 “仅允许 meta.json 手写”）；`scripts/validate-meta.sh`
+>   同步要求这三个字段（`date` 为 `YYYY-MM-DD`，`summary` 非空，`artifact_count >= 0`），
+>   `bash scripts/validate-meta.sh` 仍绿（8/8）。
+> - **渲染细节**：Starlight 页面自带 H1，故构建期将 RELEASE_NOTES 标题整体降一级
+>   （h1→h2…h5→h6）避免重复 H1。RELEASE_NOTES 内的相对仓库链接（如 `docs/...`、`SPEC.md`）
+>   在构建期重写为 `${repoUrl}/blob/master/...`，保证静态链接检查通过且可点击。
+> - **页面/组件**：`Releases.astro`（列表）+ `ReleaseDetail.astro`（详情）；
+>   `/releases`、`/zh/releases` 替换原 StubPage；`/releases/[version]`、`/zh/releases/[version]`
+>   通过 `getStaticPaths` 生成 8×2 详情页。详情页与列表页均输出 JSON-LD（D9 SEO）。
+> - **构建/测试接线**：`package.json` build 增加 `node scripts/releases.js`，test 增加
+>   `tests/releases.mjs`，新增 `releases` script；`.gitignore` 忽略生成物；StubPage 注释移除 T12。
+> - **质量门**：`cd website && node --test tests/build-docs.mjs tests/homepage.mjs tests/fleen-grammar.mjs tests/download.mjs tests/releases.mjs`
+>   44 pass（含 releases 9 项）；`npm run build` 357 pages；`node tests/static-output.mjs`
+>   T12 断言全绿（2 个列表页 + 16 个详情页：倒序、字段、破坏性变更指示、planned/implemented 徽章规则、
+>   结构化字段、JSON-LD），T08/T09/T10/T11/375px 无回归；`bash scripts/validate-meta.sh` 8/8。
+> - **Review 修正（append-only）**：`buildReleases` 与 `scripts/validate-meta.sh`
+>   现校验 `meta.artifact_count` 与 `release/<v>/` 实际 `*.tar.gz/*.zip` 数一致
+>   （两者均在观察到产物时强制匹配；产物未下载时跳过计数比对，避免 gitignored 产物
+>   缺失导致误报）。详情结构化字段按规范仅保留破坏性变更集合、字节码版本、发布产物数；
+>   重复 helper 提取到 `website/scripts/lib/repo.js`；中英文详情页共用
+>   `ReleaseDetailPage.astro`。
 
 **Depends on**: T03, T04。
 **Refs**: PLAN §7.6, §8。

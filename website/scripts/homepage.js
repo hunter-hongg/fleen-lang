@@ -7,7 +7,7 @@
 //
 // 输出 `src/config/homepage.js`（生成物，勿手改，见 website/.gitignore）。
 // 零第三方依赖；任何源缺失/形状不符 → 抛错，构建失败（D9 build-is-the-check）。
-import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,28 +15,17 @@ const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
-const VERSION_RE = /^\d+\.\d+\.\d+$/;
+import { readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, readVersionFacts as readVersionFactsShared, listReleaseVersionDirs } from './lib/repo.js';
+
 const STATUSES = ['released', 'implemented', 'planned'];
 
 // 仓库来源：从 Cargo.toml [workspace.package].repository 读取（D2 单一事实来源）。
 function readRepoUrl(root) {
-  const cargoToml = readUtf8(join(root, 'Cargo.toml'));
-  const m = cargoToml.match(/\[workspace\.package\][\s\S]*?\nrepository\s*=\s*"([^"]+)"/);
-  if (!m) throw new Error('T09: cannot read repository from Cargo.toml [workspace.package]');
-  return m[1].replace(/\/+$/, '');
-}
-
-// ---- 语义版本（数值比较，避免 0.0.9 > 0.0.10 的字典序陷阱，同 check-versions.sh）----
-function semverDesc(a, b) {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < 3; i += 1) if (pa[i] !== pb[i]) return pb[i] - pa[i];
-  return 0;
+  return readRepoUrlShared(root, 'T09');
 }
 
 function readUtf8(path) {
-  if (!existsSync(path)) throw new Error(`T09: source not found: ${path}`);
-  return readFileSync(path, 'utf8');
+  return readUtf8Shared(path, 'T09');
 }
 
 function readJson(path) {
@@ -49,17 +38,7 @@ function readJson(path) {
 
 // ---- 版本事实的单一来源（T01：Cargo.toml + std/VERSION，五处一致由 CI check-versions.sh 保证；此处再自检）----
 function readVersionFacts(root) {
-  const cargoToml = readUtf8(join(root, 'Cargo.toml'));
-  // [workspace.package] version = "X.Y.Z"
-  const cargoMatch = cargoToml.match(/\[workspace\.package\][\s\S]*?\nversion\s*=\s*"([^"]+)"/);
-  if (!cargoMatch) throw new Error('T09: cannot read version from Cargo.toml [workspace.package]');
-  const cargoVersion = cargoMatch[1];
-  const stdVersion = readUtf8(join(root, 'std', 'VERSION')).trim();
-  if (!VERSION_RE.test(cargoVersion)) throw new Error(`T09: bad version in Cargo.toml: ${cargoVersion}`);
-  if (cargoVersion !== stdVersion) {
-    throw new Error(`T09: version disagreement — Cargo.toml=${cargoVersion} std/VERSION=${stdVersion}`);
-  }
-  return cargoVersion;
+  return readVersionFactsShared(root, 'T09');
 }
 
 // ---- 代码块抽取：只逐字取仓库里已存在的连续片段，绝不新写示例（D2）----
@@ -175,9 +154,7 @@ function readMeta(root, version) {
 }
 
 function releaseVersions(root) {
-  const dir = join(root, 'release');
-  if (!existsSync(dir)) throw new Error(`T09: release dir not found: ${dir}`);
-  return readdirSync(dir).filter((d) => VERSION_RE.test(d)).sort(semverDesc);
+  return listReleaseVersionDirs(root, 'T09');
 }
 
 // ---- 组装首页数据 ----

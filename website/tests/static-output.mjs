@@ -26,6 +26,13 @@ try {
   fail(`T11: cannot import src/config/download.js (run \`npm run build\` first): ${e.message}`);
 }
 
+let RELEASES = null;
+try {
+  ({ RELEASES } = await import('../src/config/releases.js'));
+} catch (e) {
+  fail(`T12: cannot import src/config/releases.js (run \`npm run build\` first): ${e.message}`);
+}
+
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
@@ -474,6 +481,138 @@ async function cdpSession(wsUrl) {
   }
   if (failures === t11FailuresBefore) {
     console.log(`T11: download page verified on ${downloadPages.length} locales, ${expectedTargets.length} targets`);
+  }
+}
+
+// ---- T12 — 发布记录页 /releases 与 /releases/<version> (D2, D9) ----
+{
+  const t12FailuresBefore = failures;
+  const listPages = [
+    { file: join(dist, 'releases', 'index.html'), locale: 'en', path: '/releases/' },
+    { file: join(dist, 'zh', 'releases', 'index.html'), locale: 'zh', path: '/zh/releases/' },
+  ];
+  const htmlEsc = (s) =>
+    String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const includesRawOrEsc = (html, s) => html.includes(s) || html.includes(htmlEsc(s));
+
+  if (!RELEASES || !Array.isArray(RELEASES.releases)) {
+    fail('T12: src/config/releases.js missing RELEASES.releases');
+  } else {
+    const versions = RELEASES.releases.map((r) => r.version);
+    const sorted = [...versions].sort((a, b) => {
+      const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+      for (let i = 0; i < 3; i += 1) if (pa[i] !== pb[i]) return pb[i] - pa[i];
+      return 0;
+    });
+    if (JSON.stringify(versions) !== JSON.stringify(sorted)) {
+      fail(`T12: releases not in descending version order: ${versions.join(', ')}`);
+    }
+    if (RELEASES.latest !== versions[0]) {
+      fail(`T12: RELEASES.latest ${RELEASES.latest} != first release ${versions[0]}`);
+    }
+
+    for (const pg of listPages) {
+      if (!existsSync(pg.file)) {
+        fail(`T12: missing ${pg.path}`);
+        continue;
+      }
+      const html = readFileSync(pg.file, 'utf8');
+      if (!html.includes('data-t12-releases')) fail(`T12: ${pg.path} missing data-t12-releases marker`);
+      if (html.includes('data-t09-stub')) fail(`T12: ${pg.path} still marked as T09 stub`);
+
+      // Order in DOM: data-t12-release attributes appear in descending version order.
+      const domOrder = [...html.matchAll(/data-t12-release="([^"]+)"/g)].map((m) => m[1]);
+      if (JSON.stringify(domOrder) !== JSON.stringify(versions)) {
+        fail(`T12: ${pg.path} release DOM order ${domOrder.join(',')} != ${versions.join(',')}`);
+      }
+
+      for (const r of RELEASES.releases) {
+        if (!html.includes(`data-t12-release="${r.version}"`)) fail(`T12: ${pg.path} missing release ${r.version}`);
+        if (!includesRawOrEsc(html, r.codename)) fail(`T12: ${pg.path} missing codename for ${r.version}`);
+        if (!html.includes(r.emoji)) fail(`T12: ${pg.path} missing emoji for ${r.version}`);
+        if (!html.includes(r.date)) fail(`T12: ${pg.path} missing date for ${r.version}`);
+        if (!includesRawOrEsc(html, r.summary)) fail(`T12: ${pg.path} missing summary for ${r.version}`);
+
+        // Breaking changes indicator
+        const hasBreaking = r.breaking_changes.length > 0;
+        const marker = `data-t12-release="${r.version}"`;
+        const cardStart = html.indexOf(marker);
+        // Find the next card or end of list to scope the check
+        const nextCard = html.indexOf('data-t12-release="', cardStart + marker.length);
+        const cardHtml = cardStart >= 0 ? html.slice(cardStart, nextCard >= 0 ? nextCard : cardStart + 4000) : '';
+        if (hasBreaking) {
+          if (!cardHtml.includes('data-t12-breaking="yes"')) fail(`T12: ${pg.path} ${r.version} missing breaking=yes indicator`);
+        } else {
+          if (!cardHtml.includes('data-t12-breaking="no"')) fail(`T12: ${pg.path} ${r.version} missing breaking=no indicator`);
+        }
+
+        // Status badge: planned/implemented get badge, released must not.
+        if (r.status === 'released') {
+          if (cardHtml.includes('data-t12-status-badge=')) fail(`T12: ${pg.path} ${r.version} released must not have status badge`);
+        } else {
+          if (!cardHtml.includes(`data-t12-status-badge="${r.status}"`)) fail(`T12: ${pg.path} ${r.version} missing status badge ${r.status}`);
+        }
+      }
+    }
+
+    // Detail pages
+    for (const r of RELEASES.releases) {
+      for (const loc of [{ locale: 'en', base: '/releases/' }, { locale: 'zh', base: '/zh/releases/' }]) {
+        const path = `${loc.base}${r.version}/`;
+        const file = join(dist, path.replace(/^\//, ''), 'index.html');
+        if (!existsSync(file)) {
+          fail(`T12: missing detail page ${path}`);
+          continue;
+        }
+        const html = readFileSync(file, 'utf8');
+        if (!html.includes('data-t12-detail')) fail(`T12: ${path} missing data-t12-detail`);
+        if (!html.includes(`data-t12-release="${r.version}"`)) fail(`T12: ${path} missing release marker`);
+        if (html.includes('data-t09-stub')) fail(`T12: ${path} still marked as T09 stub`);
+
+        // Renders RELEASE_NOTES.md content (demoted headings) - spot check key tokens.
+        if (!html.includes('data-t12-notes')) fail(`T12: ${path} missing notes container`);
+        // Check a stable token from rendered notes (codename appears in title in most releases)
+        if (!includesRawOrEsc(html, r.codename)) fail(`T12: ${path} missing codename in detail`);
+
+        // Appended structured fields: breaking changes, bytecode version, artifact count.
+        if (!html.includes('data-t12-structured')) fail(`T12: ${path} missing structured section`);
+        if (!html.includes('data-t12-field="bytecode"')) fail(`T12: ${path} missing bytecode field`);
+        if (!html.includes(`>v${r.bytecode_version}<`)) fail(`T12: ${path} missing bytecode version v${r.bytecode_version}`);
+        if (!html.includes('data-t12-field="artifact-count"')) fail(`T12: ${path} missing artifact-count field`);
+        if (!html.includes(`>${r.artifact_count}<`)) fail(`T12: ${path} missing artifact count ${r.artifact_count}`);
+
+        if (r.breaking_changes.length === 0) {
+          if (!html.includes('data-t12-breaking="none"')) fail(`T12: ${path} missing breaking=none`);
+        } else {
+          if (!html.includes('data-t12-breaking="yes"')) fail(`T12: ${path} missing breaking=yes`);
+          for (const bc of r.breaking_changes) {
+            if (!includesRawOrEsc(html, bc.item)) fail(`T12: ${path} missing breaking change item: ${bc.item.slice(0, 40)}`);
+          }
+        }
+
+        // Structured data JSON-LD (D9 SEO requirement).
+        if (!html.includes('application/ld+json')) fail(`T12: ${path} missing JSON-LD`);
+        if (!html.includes(r.version)) fail(`T12: ${path} missing version in page`);
+        // Check JSON-LD contains softwareVersion
+        const ldMatch = html.match(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/);
+        if (!ldMatch) {
+          fail(`T12: ${path} cannot extract JSON-LD`);
+        } else {
+          try {
+            const ld = JSON.parse(ldMatch[1]);
+            const ldStr = JSON.stringify(ld);
+            if (!ldStr.includes(r.version)) fail(`T12: ${path} JSON-LD missing version ${r.version}`);
+            if (!ldStr.includes(r.date)) fail(`T12: ${path} JSON-LD missing date ${r.date}`);
+          } catch (e) {
+            fail(`T12: ${path} invalid JSON-LD: ${e.message}`);
+          }
+        }
+      }
+    }
+  }
+  if (failures === t12FailuresBefore) {
+    const n = RELEASES?.releases?.length ?? 0;
+    console.log(`T12: releases verified on 2 list pages + ${n * 2} detail pages`);
   }
 }
 

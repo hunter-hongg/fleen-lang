@@ -2,8 +2,11 @@
   "version": "0.0.10",
   "codename": "Loom Spider",
   "emoji": "🕸️",
+  "date": "2026-11-25",
   "status": "released",
   "bytecode_version": 8,
+  "artifact_count": 6,
+  "summary": "Result declared in std (non-shadowable prelude) and string interpolation (\"${expr}\"); no bytecode change.",
   "breaking_changes": [
     {
       "item": "A string literal containing the exact sequence `${` now begins an interpolation; escape as `\\${` to keep a literal `$` + `{`.",

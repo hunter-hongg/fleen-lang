@@ -2,8 +2,11 @@
   "version": "0.0.11",
   "codename": "Cartographer Ant",
   "emoji": "🗺️",
+  "date": "2026-11-28",
   "status": "released",
   "bytecode_version": 9,
+  "artifact_count": 6,
+  "summary": "The map type with map literals, m[k] access returning Result, the std.map intrinsic batch, and content-driven bytecode v9.",
   "breaking_changes": [
     {
       "item": "`map` becomes a reserved word — a user identifier named `map` (variable / function / struct / enum) no longer compiles.",

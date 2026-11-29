@@ -1,14 +1,28 @@
 ---
-import StubPage from '../components/StubPage.astro';
-import { HOME } from '../config/homepage.js';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Releases from '../components/Releases.astro';
+import { RELEASES } from '../config/releases.js';
+
+const listLd = {
+  '@context': 'https://schema.org',
+  '@type': 'ItemList',
+  name: 'Fleen releases',
+  itemListOrder: 'https://schema.org/ItemListOrderDescending',
+  numberOfItems: RELEASES.releases.length,
+  itemListElement: RELEASES.releases.map((r, i) => ({
+    '@type': 'ListItem',
+    position: i + 1,
+    url: `https://fleen-lang.github.io/releases/${r.version}/`,
+    name: `Fleen ${r.version} (${r.codename})`,
+  })),
+};
 ---
-<StubPage
-  title="Releases"
-  description="Fleen release records — not yet on-site."
-  note="The releases page (T12) is not built yet. Per-release notes, breaking changes, and artifacts live in the repository today."
-  links={[
-    { label: 'CHANGELOG.md', href: `${HOME.repoUrl}/blob/master/CHANGELOG.md` },
-    { label: 'release/ directory', href: `${HOME.repoUrl}/tree/master/release` },
-    { label: 'GitHub Releases', href: `${HOME.repoUrl}/releases` },
-  ]}
-/>
+<StarlightPage
+  frontmatter={{
+    title: 'Releases',
+    description: 'Fleen release records: version, codename, date, summary, and breaking changes.',
+    head: [{ tag: 'script', attrs: { type: 'application/ld+json' }, content: JSON.stringify(listLd) }],
+  }}
+>
+  <Releases locale="en" />
+</StarlightPage>

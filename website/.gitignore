@@ -30,3 +30,6 @@ src/grammars/
 
 # T11: generated download data (from scripts/download.js, D2).
 src/config/download.js
+
+# T12: generated releases data (from scripts/releases.js, D2).
+src/config/releases.js

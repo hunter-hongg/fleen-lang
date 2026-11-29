@@ -6,7 +6,7 @@
 // 输出 `src/config/download.js`（生成物，勿手改，见 website/.gitignore）。
 // 零第三方依赖；任何源缺失/形状不符 → 抛错，构建失败（D9 build-is-the-check）。
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +14,7 @@ const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
-const VERSION_RE = /^\d+\.\d+\.\d+$/;
+import { readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, readVersionFacts as readVersionFactsShared, listReleaseVersionDirs } from './lib/repo.js';
 
 // T11/D9: 六目标齐全；缺任一目标则构建失败。顺序即页面展示顺序。
 export const TARGETS = [
@@ -26,42 +26,20 @@ export const TARGETS = [
   { id: 'x86_64-windows', label: 'Windows x86_64', ext: 'zip' },
 ];
 
-function semverDesc(a, b) {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < 3; i += 1) if (pa[i] !== pb[i]) return pb[i] - pa[i];
-  return 0;
-}
-
 function readUtf8(path) {
-  if (!existsSync(path)) throw new Error(`T11: source not found: ${path}`);
-  return readFileSync(path, 'utf8');
+  return readUtf8Shared(path, 'T11');
 }
 
 export function readVersionFacts(root) {
-  const cargoToml = readUtf8(join(root, 'Cargo.toml'));
-  const cargoMatch = cargoToml.match(/\[workspace\.package\][\s\S]*?\nversion\s*=\s*"([^"]+)"/);
-  if (!cargoMatch) throw new Error('T11: cannot read version from Cargo.toml [workspace.package]');
-  const cargoVersion = cargoMatch[1];
-  const stdVersion = readUtf8(join(root, 'std', 'VERSION')).trim();
-  if (!VERSION_RE.test(cargoVersion)) throw new Error(`T11: bad version in Cargo.toml: ${cargoVersion}`);
-  if (cargoVersion !== stdVersion) {
-    throw new Error(`T11: version disagreement — Cargo.toml=${cargoVersion} std/VERSION=${stdVersion}`);
-  }
-  return cargoVersion;
+  return readVersionFactsShared(root, 'T11');
 }
 
 function readRepoUrl(root) {
-  const cargoToml = readUtf8(join(root, 'Cargo.toml'));
-  const m = cargoToml.match(/\[workspace\.package\][\s\S]*?\nrepository\s*=\s*"([^"]+)"/);
-  if (!m) throw new Error('T11: cannot read repository from Cargo.toml [workspace.package]');
-  return m[1].replace(/\/+$/, '');
+  return readRepoUrlShared(root, 'T11');
 }
 
 function releaseVersions(root) {
-  const dir = join(root, 'release');
-  if (!existsSync(dir)) throw new Error(`T11: release dir not found: ${dir}`);
-  return readdirSync(dir).filter((d) => VERSION_RE.test(d)).sort(semverDesc);
+  return listReleaseVersionDirs(root, 'T11');
 }
 
 export function sha256File(path) {

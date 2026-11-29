@@ -1,0 +1,38 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import ReleaseDetail from './ReleaseDetail.astro';
+import type { RELEASES } from '../config/releases.js';
+
+type Release = (typeof RELEASES)['releases'][number];
+interface Props {
+  release: Release;
+  locale?: 'en' | 'zh';
+}
+
+const { release: r, locale = 'en' } = Astro.props as Props;
+const zh = locale === 'zh';
+const pageTitle = `Fleen ${r.version} · ${r.codename}`;
+const pageDescription = r.summary;
+const pageUrl = `https://fleen-lang.github.io${zh ? '/zh' : ''}/releases/${r.version}/`;
+const ld = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Fleen',
+  softwareVersion: r.version,
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: 'Linux, macOS, Windows',
+  description: r.summary,
+  datePublished: r.date,
+  releaseNotes: pageUrl,
+  url: pageUrl,
+};
+---
+<StarlightPage
+  frontmatter={{
+    title: pageTitle,
+    description: pageDescription,
+    head: [{ tag: 'script', attrs: { type: 'application/ld+json' }, content: JSON.stringify(ld) }],
+  }}
+>
+  <ReleaseDetail release={r} locale={locale} />
+</StarlightPage>

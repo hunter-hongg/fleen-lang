@@ -1,0 +1,187 @@
+---
+// T12 — 发布记录详情 /releases/<version>（PLAN §7.6 / D2）。
+// 正文渲染 release/<version>/RELEASE_NOTES.md；末尾追加结构化字段。
+import type { RELEASES } from '../config/releases.js';
+
+type Release = (typeof RELEASES)['releases'][number];
+interface Props {
+  release: Release;
+  locale?: 'en' | 'zh';
+}
+const { release: r, locale = 'en' } = Astro.props as Props;
+const zh = locale === 'zh';
+const base = zh ? '/zh/releases/' : '/releases/';
+
+const T = zh
+  ? {
+      back: '← 所有发布',
+      breakingTitle: '破坏性变更',
+      breakingNone: '本版本无破坏性变更。',
+      bytecode: '字节码版本',
+      artifacts: '发布产物数',
+      status: '状态',
+      statusLabels: { released: '已发布', implemented: '已实现', planned: '计划中' } as Record<string, string>,
+      decisionRef: '决策',
+    }
+  : {
+      back: '← All releases',
+      breakingTitle: 'Breaking changes',
+      breakingNone: 'No breaking changes in this release.',
+      bytecode: 'Bytecode version',
+      artifacts: 'Release artifacts',
+      status: 'Status',
+      statusLabels: { released: 'Released', implemented: 'Implemented', planned: 'Planned' } as Record<string, string>,
+      decisionRef: 'Decision',
+    };
+
+const statusLabel = T.statusLabels[r.status] ?? r.status;
+---
+<article class="t12-detail" data-t12-detail data-t12-release={r.version} data-t12-status={r.status}>
+  <p class="t12-back"><a href={base}>{T.back}</a></p>
+
+  <header class="t12-detail-head">
+    <p class="t12-detail-kicker">
+      <span class="t12-emoji" aria-hidden="true">{r.emoji}</span>
+      <span class="t12-codename">{r.codename}</span>
+      {r.status !== 'released' && (
+        <span class={`t12-badge t12-status-${r.status}`} data-t12-status-badge={r.status}>{statusLabel}</span>
+      )}
+    </p>
+    <div class="t12-detail-meta">
+      <time datetime={r.date}>{r.date}</time>
+      <span aria-hidden="true">·</span>
+      <span>{T.bytecode} v{r.bytecode_version}</span>
+      <span aria-hidden="true">·</span>
+      <span>{T.artifacts}: {r.artifact_count}</span>
+    </div>
+    <p class="t12-detail-summary">{r.summary}</p>
+  </header>
+
+  <div class="t12-notes" data-t12-notes set:html={r.releaseNotesHtml} />
+
+  <section class="t12-structured" data-t12-structured aria-labelledby="t12-structured-title">
+    <h2 id="t12-structured-title">{zh ? '结构化信息' : 'Structured metadata'}</h2>
+    <dl class="t12-dl">
+      <div class="t12-dl-row">
+        <dt>{T.bytecode}</dt>
+        <dd data-t12-field="bytecode">v{r.bytecode_version}</dd>
+      </div>
+      <div class="t12-dl-row">
+        <dt>{T.artifacts}</dt>
+        <dd data-t12-field="artifact-count">{r.artifact_count}</dd>
+      </div>
+    </dl>
+
+    <h3>{T.breakingTitle}</h3>
+    {r.breaking_changes.length === 0 ? (
+      <p data-t12-breaking="none">{T.breakingNone}</p>
+    ) : (
+      <ul class="t12-breaking-list" data-t12-breaking="yes">
+        {r.breaking_changes.map((bc) => (
+          <li class="t12-breaking-item">
+            <p class="t12-breaking-text">{bc.item}</p>
+            {bc.decision_ref && (
+              <p class="t12-breaking-ref">{T.decisionRef}: <code>{bc.decision_ref}</code></p>
+            )}
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+</article>
+
+<style>
+  .t12-detail {
+    --t12-border: var(--sl-color-gray-5);
+    --t12-bg: color-mix(in srgb, var(--sl-color-gray-6) 70%, transparent);
+    --t12-muted: var(--sl-color-gray-2);
+    --t12-accent: var(--sl-color-accent);
+    display: grid;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+  .t12-back { margin: 0; }
+  .t12-back a { color: var(--t12-accent); text-decoration: none; }
+  .t12-back a:hover { text-decoration: underline; }
+  .t12-detail-head {
+    border: 1px solid var(--t12-border);
+    border-radius: 0.85rem;
+    padding: 1rem 1.1rem;
+    background: var(--t12-bg);
+  }
+  .t12-detail-kicker {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    font-size: 1.05rem;
+  }
+  .t12-emoji { font-size: 1.4rem; line-height: 1; }
+  .t12-codename { font-weight: 600; }
+  .t12-detail-meta {
+    margin-top: 0.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.6rem;
+    color: var(--t12-muted);
+    font-size: 0.92rem;
+  }
+  .t12-detail-summary { margin: 0.75rem 0 0; line-height: 1.6; }
+  .t12-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    border: 1px solid var(--t12-border);
+  }
+  .t12-status-planned {
+    color: var(--sl-color-purple-high, #d8b4fe);
+    background: color-mix(in srgb, var(--sl-color-purple, #a855f7) 16%, transparent);
+  }
+  .t12-status-implemented {
+    color: var(--sl-color-blue-high, #93c5fd);
+    background: color-mix(in srgb, var(--sl-color-blue, #3b82f6) 16%, transparent);
+  }
+  .t12-notes {
+    min-width: 0;
+    line-height: 1.7;
+  }
+  .t12-notes :global(h2), .t12-notes :global(h3), .t12-notes :global(h4) {
+    margin-top: 1.5rem;
+  }
+  .t12-notes :global(pre) {
+    overflow-x: auto;
+    padding: 0.85rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--t12-border);
+  }
+  .t12-notes :global(code) { overflow-wrap: anywhere; }
+  .t12-notes :global(table) { display: block; overflow-x: auto; }
+  .t12-structured {
+    border: 1px solid var(--t12-border);
+    border-radius: 0.85rem;
+    padding: 1rem 1.1rem;
+    background: var(--t12-bg);
+  }
+  .t12-structured h2 { margin-top: 0; font-size: 1.2rem; }
+  .t12-structured h3 { font-size: 1.05rem; margin-bottom: 0.6rem; }
+  .t12-dl { margin: 0 0 1rem; display: grid; gap: 0.5rem; }
+  .t12-dl-row {
+    display: grid;
+    grid-template-columns: minmax(10rem, 14rem) 1fr;
+    gap: 0.75rem;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--t12-border) 60%, transparent);
+  }
+  .t12-dl-row dt { color: var(--t12-muted); font-weight: 600; }
+  .t12-dl-row dd { margin: 0; }
+  .t12-breaking-list { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.75rem; }
+  .t12-breaking-text { margin: 0; }
+  .t12-breaking-ref { margin: 0.2rem 0 0; color: var(--t12-muted); font-size: 0.88rem; }
+  @media (max-width: 640px) {
+    .t12-dl-row { grid-template-columns: 1fr; gap: 0.15rem; }
+  }
+</style>

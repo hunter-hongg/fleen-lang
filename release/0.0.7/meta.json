@@ -2,7 +2,10 @@
   "version": "0.0.7",
   "codename": "Mantis Shrimp",
   "emoji": "🦐",
+  "date": "2026-11-14",
   "status": "released",
   "bytecode_version": 7,
+  "artifact_count": 6,
+  "summary": "Parameterized enums, argument-dependent is_copy, and recursive pattern matching (multi-payload, nested, or-patterns, type guards) on bytecode v7.",
   "breaking_changes": []
 }

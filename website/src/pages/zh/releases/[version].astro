@@ -1,0 +1,14 @@
+---
+import ReleaseDetailPage from '../../../components/ReleaseDetailPage.astro';
+import { RELEASES } from '../../../config/releases.js';
+
+export function getStaticPaths() {
+  return RELEASES.releases.map((r) => ({
+    params: { version: r.version },
+    props: { release: r },
+  }));
+}
+
+const { release: r } = Astro.props;
+---
+<ReleaseDetailPage release={r} locale="zh" />

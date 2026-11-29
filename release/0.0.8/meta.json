@@ -2,7 +2,10 @@
   "version": "0.0.8",
   "codename": "Cheeky Hamster",
   "emoji": "🐹",
+  "date": "2026-11-20",
   "status": "released",
   "bytecode_version": 8,
+  "artifact_count": 6,
+  "summary": "Per-file #feature curry, curried two-part declarations and arrow types, and implicit partial application with content-driven bytecode v8.",
   "breaking_changes": []
 }

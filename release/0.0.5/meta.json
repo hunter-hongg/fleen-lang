@@ -2,8 +2,11 @@
   "version": "0.0.5",
   "codename": "Careful Hedgehog",
   "emoji": "🦔",
+  "date": "2026-11-02",
   "status": "released",
   "bytecode_version": 5,
+  "artifact_count": 6,
+  "summary": "Pointer/unsafe layer (ptr, addr, deref_ptr, unsafe/trusted), a clap-based CLI, std distribution, and a six-target release pipeline.",
   "breaking_changes": [
     {
       "item": "`ptr`, `addr`, `deref_ptr`, `unsafe`, and `trusted` become reserved words — 0.0.4 programs using them as identifiers must rename them.",

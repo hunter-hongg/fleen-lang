@@ -28,19 +28,10 @@ const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
+import { VERSION_RE, semverDesc } from './lib/repo.js';
+
 const QUICKSTART_HEADING = { en: 'Running a Fleen program', zh: '运行 Fleen 程序' };
 const CHAPTER_COUNT = 16;
-const VERSION_RE = /^\d+\.\d+\.\d+$/;
-
-// 语义版本降序（最新在前）。
-function semverDesc(a, b) {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < 3; i += 1) {
-    if (pa[i] !== pb[i]) return pb[i] - pa[i];
-  }
-  return 0;
-}
 
 function versionsIn(langDocsDir) {
   if (!existsSync(langDocsDir)) {
