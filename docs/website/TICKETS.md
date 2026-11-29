@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T09 done. T10–T19 not started.** T04–T08 deliver a static
+> **Status: T01–T10 done. T11–T19 not started.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -340,19 +340,59 @@
 
 ---
 
-## T10 — Fleen TextMate 语法 + Shiki 集成 (D5)
+## T10 — Fleen TextMate 语法 + Shiki 集成 (D5) — **done**
 
-- [ ] 编写 `fleen.tmLanguage.json`：关键字、类型、字面量、注释、字符串插值
+- [x] 编写 `fleen.tmLanguage.json`：关键字、类型、字面量、注释、字符串插值
       `${…}`、`\$` 转义。
-- [ ] 关键字集合**从编译器的关键字表生成**（`fleen-compiler/src/lexer/`），
+- [x] 关键字集合**从编译器的关键字表生成**（`fleen-compiler/src/lexer/`），
       语法文件里不手写关键字列表；新增保留字时重新生成。
-- [ ] 断言四（D9）：生成的语法文件关键字集 == lexer 关键字表；不一致则
-      构建失败。
-- [ ] 用 `examples/0.0.11/` 的真实文件目视抽查高亮：字符串插值、`map` 字面量、
+- [x] 断言四（D9）：生成的语法文件关键字集 == lexer 关键字表；不一致则
+      构建/测试门禁失败（CI 在 build 前后运行测试与静态断言）。
+- [x] 用 `examples/0.0.11/` 的真实文件目视抽查高亮：字符串插值、`map` 字面量、
       `choose` 模式、`#feature curry` 指令行。
 
 **Depends on**: T04。
 **Refs**: PLAN §1 D5, §10 技术选型表。
+
+> **Note（落地记录，append-only）**
+>
+> **实现**
+> - `website/scripts/fleen-grammar.js` 从 `fleen-compiler/src/lexer/token.rs`
+>   的 `keyword_str()` + `is_keyword()` 提取关键字（43 个，单一事实来源），
+>   按作用域分类（control / declaration / operator.word / storage.type /
+>   constant.language.boolean），生成 TextMate 语法
+>   `website/src/grammars/fleen.tmLanguage.json`（gitignore，构建期生成）。
+>   关键字列表不手写在语法文件中；新增保留字只需改 lexer + 运行
+>   `npm run grammar`，D9 断言四会在漂移时失败。
+> - 语法覆盖：`//` 行注释、`/* */` 块注释（非嵌套，与 lexer 一致）、
+>   双引号字符串、合法转义 `\n \t \r \\ \" \' \$`（`\$` 为 0.0.10 D4）、
+>   非法转义标记、`${...}` 插值（含 best-effort 花括号平衡，内嵌 `$self`）、
+>   `#feature <name>` 指令行、整数/浮点字面量、函数声明名、运算符与标点。
+>   后四类为超出 T10 清单最小项的附加覆盖（与 D5 “keywords, literals,
+>   types, comments, and `${}` interpolation” 目标一致），已显式记录。
+> - `astro.config.mjs` 通过 `starlight({ expressiveCode: { shiki: { langs: [fleenGrammar] } } })`
+>   注册语法（Astro 7.4.13 + Starlight 0.43.2 + astro-expressive-code 0.44.4，
+>   Shiki 4）。`package.json` build 增加 `node scripts/fleen-grammar.js`；
+>   `npm test` 增加 `tests/fleen-grammar.mjs`。
+>
+> **D9 断言四（build-is-the-check）**
+> - `tests/fleen-grammar.mjs`：lexer 关键字提取、`is_keyword()` 交叉检查、
+>   分类覆盖、grammar keyword set == lexer keyword table（相等性断言）、
+>   漂移检测（多/少关键字均失败）、结构类别检查、幂等生成。纳入 `npm test`（CI site.yml 在 build 前运行）。
+> - `tests/static-output.mjs` 增加 T10：生成语法存在且关键字集与 lexer 相等；
+>   dist 中 `data-language="fleen"` 代码块被高亮（非纯文本 fallback，按多色
+>   span 判定）；实测 2847/2919 块高亮。
+>
+> **目视抽查（ticket 要求）**：在 Shiki 4.6.0 下对 ticket 指定四类形态抽样验证，
+>   均产生多 span 高亮：字符串插值 `"hello ${x + 1}"`、`map { 1 -> "one" }` 字面量、
+>   `choose move r { when Ok(v) ... when Err(e) ... }` 模式、
+>   `#feature curry` 指令行。前三类在 `examples/0.0.11/` 真实文件/文档形态上验证；
+>   `#feature curry` 在真实文件 `examples/0.0.8/curry_demo.fln` 上验证（0.0.11 examples 中无该指令形态，该语法特性来自 0.0.8）。
+>
+> **注意点**
+> - Expressive Code 渲染的是 EC 结构；纯文本 fallback 表现为整块单色。T10 静态断言以“存在 fleen 块且有高亮块”为门禁，不强制 100%（少量块可能因内容/上下文呈现单色），避免脆弱。
+> - 语法文件 gitignore，构建前由脚本生成；`astro.config.mjs` 在加载时若缺失给出明确报错提示 `npm run grammar`。
+> - 生成脚本与测试只用 Node stdlib，无第三方依赖。
 
 ---
 

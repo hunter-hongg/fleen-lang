@@ -14,6 +14,19 @@ const repoMatch = cargoToml.match(/\[workspace\.package\][\s\S]*?\nrepository\s*
 if (!repoMatch) throw new Error('astro.config.mjs: cannot read repository from Cargo.toml');
 const repoUrl = repoMatch[1].replace(/\/+$/, '');
 
+// T10 (D5): Fleen TextMate grammar generated from the lexer keyword table.
+// Regenerate: npm run grammar (scripts/fleen-grammar.js). D9 assertion 4
+// fails the build if the grammar keyword set drifts from token.rs.
+const fleenGrammarPath = resolve(REPO_ROOT, 'website/src/grammars/fleen.tmLanguage.json');
+let fleenGrammar;
+try {
+  fleenGrammar = JSON.parse(readFileSync(fleenGrammarPath, 'utf8'));
+} catch (err) {
+  throw new Error(
+    `T10: cannot load Fleen grammar at ${fleenGrammarPath}: ${err.message}. Run \`npm run grammar\` (scripts/fleen-grammar.js).`,
+  );
+}
+
 export default defineConfig({
   integrations: [
     starlight({
@@ -24,6 +37,12 @@ export default defineConfig({
       // T08: Pagefind indexes built HTML in `astro:build:done` (Starlight built-in);
       // `pagefind/` is emitted under `dist/`. No search backend (PLAN D6).
       pagefind: true,
+      // T10 (D5): Shiki/Fleen grammar — keyword set generated from lexer.
+      expressiveCode: {
+        shiki: {
+          langs: [fleenGrammar],
+        },
+      },
       // T09: 首页样式。
       customCss: ['./src/styles/home.css'],
       // T08: override Search to partition by version and default to latest.

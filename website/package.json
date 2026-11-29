@@ -9,13 +9,14 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "node scripts/build-docs.js && node scripts/homepage.js && astro build",
+    "build": "node scripts/build-docs.js && node scripts/homepage.js && node scripts/fleen-grammar.js && astro build",
     "build-docs": "node scripts/build-docs.js",
-    "test": "node --test tests/build-docs.mjs tests/homepage.mjs",
+    "test": "node --test tests/build-docs.mjs tests/homepage.mjs tests/fleen-grammar.mjs",
     "test-static": "node tests/static-output.mjs",
     "preview": "astro preview",
     "check": "astro check",
-    "homepage": "node scripts/homepage.js"
+    "homepage": "node scripts/homepage.js",
+    "grammar": "node scripts/fleen-grammar.js"
   },
   "dependencies": {
     "@astrojs/check": "0.9.12",

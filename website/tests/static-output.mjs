@@ -12,6 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { LATEST_DOCS_VERSION } from '../src/config/site.js';
+import { extractLexerKeywords, validateGrammar, TOKEN_RS } from '../scripts/fleen-grammar.js';
 
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 let failures = 0;
@@ -371,6 +372,35 @@ async function cdpSession(wsUrl) {
   });
   const close = () => { try { ws.close(); } catch {} };
   return { send, close };
+}
+
+
+// ---- T10 — Fleen TextMate grammar + Shiki integration (D5, D9 assertion 4) ----
+{
+  const grammarPath = join(dist, '..', 'src', 'grammars', 'fleen.tmLanguage.json');
+  if (!existsSync(grammarPath)) {
+    fail('T10: generated grammar missing at src/grammars/fleen.tmLanguage.json (run npm run grammar)');
+  } else {
+    const grammar = JSON.parse(readFileSync(grammarPath, 'utf8'));
+    const tokenRs = readFileSync(TOKEN_RS, 'utf8');
+    const lexerKws = extractLexerKeywords(tokenRs);
+    for (const err of validateGrammar(grammar, lexerKws)) fail(`T10 D9: ${err}`);
+  }
+
+  let fleenBlocks = 0;
+  let highlightedFleenBlocks = 0;
+  for (const file of htmlFiles) {
+    const html = readFileSync(file, 'utf8');
+    for (const m of html.matchAll(/<pre[^>]*data-language="fleen"[^>]*>[\s\S]*?<\/pre>/g)) {
+      fleenBlocks += 1;
+      const block = m[0];
+      const colors = new Set([...block.matchAll(/style="--0:(#[0-9A-Fa-f]{6})/g)].map((x) => x[1].toLowerCase()));
+      if (colors.size >= 2) highlightedFleenBlocks += 1;
+    }
+  }
+  if (fleenBlocks === 0) fail('T10: no data-language="fleen" code blocks found in dist');
+  if (highlightedFleenBlocks === 0) fail(`T10: found ${fleenBlocks} fleen blocks but none highlighted (all plaintext fallback)`);
+  console.log(`T10: grammar validated against lexer; ${highlightedFleenBlocks}/${fleenBlocks} fleen blocks highlighted`);
 }
 
 async function assertNoHorizontalScrollAt375() {

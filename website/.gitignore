@@ -24,3 +24,6 @@ src/config/site.js
 
 # T09: generated homepage data (from scripts/homepage.js).
 src/config/homepage.js
+
+# T10: generated Fleen TextMate grammar (from scripts/fleen-grammar.js, D5).
+src/grammars/

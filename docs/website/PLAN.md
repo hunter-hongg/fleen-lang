@@ -14,7 +14,7 @@
 >
 > **Status**: in progress. Decisions D1–D10 below are settled at planning level;
 > each names the alternative it rejected and what the choice locks. The work
-> breakdown lives in `docs/website/TICKETS.md` (T01–T19; T01–T09 done, T10–T19
+> breakdown lives in `docs/website/TICKETS.md` (T01–T19; T01–T10 done, T11–T19
 > not started). They may be revised only by a new entry here, not silently in a
 > ticket card.
 >
