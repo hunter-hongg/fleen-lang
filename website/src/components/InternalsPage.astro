@@ -24,6 +24,7 @@ const T = zh
         `本页正文直接渲染自仓库的 ${sources
           .map((s) => s.path)
           .join('、')}；导读文案是本页唯一的本地内容。`,
+      sourceNoteTitle: '本页的数据来源',
       sourceLink: '查看仓库源文件',
       back: '← 返回实现内幕',
       related: '相关页面',
@@ -41,6 +42,7 @@ const T = zh
         `This page renders ${sources
           .map((s) => s.path)
           .join(', ')} from the repository directly; the lead-in prose is the only local content on the page.`,
+      sourceNoteTitle: 'Where this page’s data comes from',
       sourceLink: 'View the repository source',
       back: '← Back to internals',
       related: 'Related pages',
@@ -48,7 +50,6 @@ const T = zh
     };
 
 const lp = zh ? '/zh' : '';
-const docBase = zh ? '/zh/docs' : '/docs';
 
 const sectionHtml = page.sections.map((s, i) => {
   const headingId = `t15-${page.slug}-s${i}`;
@@ -64,9 +65,10 @@ const sectionHtml = page.sections.map((s, i) => {
     </section>`;
 }).join('');
 
-// 相关页：同组另外两个内部页 + SPEC.md 文档页。
+// 相关页：同组另外两个内部页 + SPEC.md（GitHub 外链：静态站点不服务仓库根文件 ——
+// T15 review：/docs/SPEC.md 不存在，会撞上链接门）。
 const relatedPages = INTERNALS.pages.filter((p) => p.slug !== page.slug);
-const specHref = `${docBase}/SPEC.md`;
+const specHref = `${INTERNALS.repoUrl}/blob/master/SPEC.md`;
 ---
 
 <div class="t15-internals" data-t15-internals data-t15-page={page.slug}>
@@ -83,7 +85,7 @@ const specHref = `${docBase}/SPEC.md`;
       </a>
     </p>
     <p>
-      <a href={specHref}>SPEC.md</a> ·
+      <a href={specHref} target="_blank" rel="noopener">SPEC.md</a> ·
       {relatedPages.map((p) => (
         <a href={`${lp}/internals/${p.slug}`}>{p.slug}</a>
       ))}

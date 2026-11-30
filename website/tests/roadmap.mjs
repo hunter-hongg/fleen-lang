@@ -34,7 +34,6 @@ const meta = (version, codeName, breaking = false) => {
     summary: `shipped ${codeName.toLowerCase()} features`,
     breaking_changes: breaking ? [{ item: 'changed X', decision_ref: 'D1' }] : [],
     date: `2026-06-${patch === '04' ? '09' : patch.padStart(2, '0')}`,
-    highlights: [`shipped ${codeName.toLowerCase()} features`],
   });
 };
 
@@ -81,7 +80,7 @@ test('readRoadmap: 0.1.0 之后三件套（generics / operator overloading / FFI
     const data = readRoadmap({ root: dir });
     const names = POST_010.map((p) => p.name);
     assert.deepEqual(names, ['Generics', 'Operator overloading', 'FFI']);
-    for (const p of POST_010) assert.equal(p.item, p.item, 'item present');
+    for (const p of POST_010) assert.ok(p.item.length > 0, `${p.name} has an item description`);
     for (const p of POST_010) assert.ok(!('date' in p) || p.date === null, `${p.name} has no date (T09)`);
     assert.ok(data.length >= 1, 'at least one timeline node');
   } finally {
@@ -139,10 +138,35 @@ test('buildRoadmap: repoUrl 来自 Cargo.toml [workspace.package] repository + t
     mkdirSync(join(dir, 'release', '0.0.9'), { recursive: true });
     writeFileSync(join(dir, 'release', '0.0.9', 'RELEASE_NOTES.md'), '## 0.0.9 — Small Repairs (2026-06-20)\n\nrepairs\n');
     writeFileSync(join(dir, 'release', '0.0.9', 'meta.json'), meta('0.0.9', 'Small Repairs'));
+    // 贡献页入口文件在盘上（buildRoadmap 的 D9 断言要求）。
+    mkdirSync(join(dir, 'docs', '0.0.9'), { recursive: true });
+    writeFileSync(join(dir, 'docs', '0.0.9', 'TICKETS.md'), '# tickets\n');
+    writeFileSync(join(dir, 'LESSON.md'), '# lessons\n');
     const out = join(dir, 'out.js');
     const data = buildRoadmap({ root: dir, outPath: out, repoOutPath: join(dir, 'repo.js') });
     assert.equal(data.repoUrl, 'https://github.com/example/fleen');
     assert.ok(existsSync(join(dir, 'repo.js')), 'repo.js written (contribute-page data)');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('buildRoadmap: 入口文件缺失即构建失败（D9 —— 贡献页链接不得指向盘上不存在的文件）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 't15-repo-missing-'));
+  try {
+    writeFileSync(
+      join(dir, 'Cargo.toml'),
+      '[workspace]\n[workspace.package]\nversion = "0.0.9"\nrepository = "https://github.com/example/fleen"\n',
+    );
+    mkdirSync(join(dir, 'release', '0.0.9'), { recursive: true });
+    writeFileSync(join(dir, 'release', '0.0.9', 'RELEASE_NOTES.md'), '## 0.0.9 — Small Repairs (2026-06-20)\n\nrepairs\n');
+    writeFileSync(join(dir, 'release', '0.0.9', 'meta.json'), meta('0.0.9', 'Small Repairs'));
+    // docs/0.0.9/TICKETS.md 缺失 → buildRoadmap 抛错。
+    assert.throws(() => buildRoadmap({ root: dir, outPath: join(dir, 'out.js'), repoOutPath: join(dir, 'repo.js') }), /entry-point file missing/);
+    // 补上 TICKETS.md 但缺 LESSON.md → 仍抛错。
+    mkdirSync(join(dir, 'docs', '0.0.9'), { recursive: true });
+    writeFileSync(join(dir, 'docs', '0.0.9', 'TICKETS.md'), '# tickets\n');
+    assert.throws(() => buildRoadmap({ root: dir, outPath: join(dir, 'out.js'), repoOutPath: join(dir, 'repo.js') }), /entry-point file missing: LESSON\.md/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -205,10 +229,14 @@ test('buildInternals: 三页各节非空（D2）+ 字节码页含内容驱动规
       'value & call',
       '### 3.2 Value Representation',
       'values',
+      '### 3.3 Calling Convention',
+      'frames',
       '### 3.4 VM Errors',
       'errors',
       '## 8. Responsibilities of fleen-verify',
       'verify body',
+      "## 9. Binary Serialization (`.flnc`)",
+      'flnc body',
       '## 10. Versioning',
       '',
       '| Bytecode version | Language version | Contents |',
@@ -272,10 +300,14 @@ test('buildInternals: 版本表漂移（缺 v8 行）失败（D9）', async () =
         's',
         '### 3.2 Value Representation',
         'v',
+        '### 3.3 Calling Convention',
+        'f',
         '### 3.4 VM Errors',
         'e',
         '## 8. Responsibilities of fleen-verify',
         'x',
+        "## 9. Binary Serialization (`.flnc`)",
+        'b',
         '## 10. Versioning',
         '',
         '| Bytecode version | Language version | Contents |',

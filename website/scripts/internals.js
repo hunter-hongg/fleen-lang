@@ -17,10 +17,6 @@ const LABEL = 'T15';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WEBSITE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-function readUtf8(path) {
-  return readUtf8Shared(path, LABEL);
-}
-
 // 解析 Markdown 表格（| a | b | 行 + 表头分隔行），返回行数组（不含分隔行）。
 function parseTable(md, headerMarker) {
   const lines = md.split('\n');
@@ -42,10 +38,9 @@ function parseTable(md, headerMarker) {
 // fleen-verify 是独立环节（SPEC §1 的九段流水线里单独一环），不计入编译阶段表。
 export function extractPhasesTable(opts = {}) {
   const root = opts.root ?? ROOT;
-  const spec = readUtf8(join(root, 'SPEC.md'));
+  const spec = readUtf8Shared(join(root, 'SPEC.md'), LABEL);
   const rows = parseTable(spec, '| Phase | Input | Output | Responsibility');
   const header = rows[0];
-  if (header.join(' ').includes('Responsibility')) { /* shape ok */ }
   if (rows.length !== 9) {
     throw new Error(`${LABEL}: SPEC.md phase table has ${rows.length - 1} rows, expected 8`);
   }
@@ -63,7 +58,7 @@ export function extractPhasesTable(opts = {}) {
 // docs/BYTECODE.md §10 的 Versioning 表：v1..v9，列 Bytecode version / Language version / Contents。
 export function extractBytecodeVersionTable(opts = {}) {
   const root = opts.root ?? ROOT;
-  const bc = readUtf8(join(root, 'docs', 'BYTECODE.md'));
+  const bc = readUtf8Shared(join(root, 'docs', 'BYTECODE.md'), LABEL);
   const rows = parseTable(bc, '| Bytecode version | Language version | Contents');
   if (rows.length - 1 < 2) throw new Error(`${LABEL}: BYTECODE.md versioning table too small`);
   const versions = rows.slice(1).map((r) => Number(r[0]));
@@ -108,8 +103,8 @@ export async function buildInternals(opts = {}) {
   const websiteDir = opts.websiteDir ?? WEBSITE_DIR;
   const repoUrl = readRepoUrlShared(root, LABEL);
 
-  const design = readUtf8(join(root, 'docs', 'DESIGN.md'));
-  const bytecode = readUtf8(join(root, 'docs', 'BYTECODE.md'));
+  const design = readUtf8Shared(join(root, 'docs', 'DESIGN.md'), LABEL);
+  const bytecode = readUtf8Shared(join(root, 'docs', 'BYTECODE.md'), LABEL);
 
   const phases = extractPhasesTable({ root });
   const bcVersions = extractBytecodeVersionTable({ root });
@@ -167,10 +162,16 @@ export async function buildInternals(opts = {}) {
           title: 'What fleen-verify guarantees (BYTECODE.md §8)',
           html: await renderMarkdown(extractSection(bytecode, '8. Responsibilities of fleen-verify')),
         },
+        {
+          // 页面导读承诺了 .flnc 文件布局（T15 review）：正文必须真的渲染 §9。
+          title: 'The .flnc binary layout (BYTECODE.md §9, verbatim)',
+          html: await renderMarkdown(extractSection(bytecode, '9. Binary Serialization (`.flnc`)')),
+        },
       ],
       sources: [
         { path: 'docs/BYTECODE.md', anchor: '#10-Versioning' },
         { path: 'docs/BYTECODE.md', anchor: '#8-Responsibilities-of-fleen-verify' },
+        { path: 'docs/BYTECODE.md', anchor: '#9-binary-serialization-flnc' },
       ],
     },
     {
@@ -182,6 +183,11 @@ export async function buildInternals(opts = {}) {
           html: await renderMarkdown(
             extractSection(bytecode, '3.1 Stacks') + '\n' + extractSection(bytecode, '3.2 Value Representation'),
           ),
+        },
+        {
+          // 页面导读与 PLAN §7.9 都点名“帧布局”（T15 review）：调用约定/帧布局在 §3.3。
+          title: 'Frames and the calling convention (BYTECODE.md §3.3, verbatim)',
+          html: await renderMarkdown(extractSection(bytecode, '3.3 Calling Convention')),
         },
         {
           title: 'How runtime errors carry source locations (span_map)',
@@ -199,6 +205,7 @@ export async function buildInternals(opts = {}) {
       ],
       sources: [
         { path: 'docs/BYTECODE.md', anchor: '#3-Runtime-Model-VM' },
+        { path: 'docs/BYTECODE.md', anchor: '#33-calling-convention' },
         { path: 'docs/BYTECODE.md', anchor: '#34-VM-Errors' },
       ],
     },
@@ -208,7 +215,7 @@ export async function buildInternals(opts = {}) {
     p.repoUrl = repoUrl;
   }
 
-  const data = { pages, repoUrl, latest: readVersionFactsLatest(root) };
+  const data = { pages, repoUrl };
   const outPath = opts.outPath ?? join(websiteDir, 'src', 'config', 'internals.js');
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(
@@ -218,13 +225,7 @@ export async function buildInternals(opts = {}) {
   return data;
 }
 
-function readVersionFactsLatest(root) {
-  const v = readUtf8(join(root, 'std', 'VERSION')).trim();
-  if (!/^\d+\.\d+\.\d+$/.test(v)) throw new Error(`${LABEL}: bad std/VERSION ${v}`);
-  return v;
-}
-
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const data = await buildInternals();
-  console.log(`T15 OK: internals data — ${data.pages.length} page(s) (pipeline/bytecode/vm), latest=${data.latest}`);
+  console.log(`T15 OK: internals data — ${data.pages.length} page(s) (pipeline/bytecode/vm)`);
 }

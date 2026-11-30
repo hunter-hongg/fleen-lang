@@ -58,7 +58,11 @@ jobs:
         run: npm run build
       - name: Assert static output and local links
         working-directory: website
-        run: node tests/static-output.mjs
+        # T15 的 build-after 断言与全局静态断言一起跑（D9：构建即检查 —— T15 review：
+        # 之前只挂在本机 test-static script，CI 上从未执行）。
+        run: |
+          node tests/static-output.mjs
+          node tests/t15-static.mjs dist
       - name: Record dist size baseline
         working-directory: website
         run: |

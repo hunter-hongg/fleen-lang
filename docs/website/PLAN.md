@@ -351,6 +351,11 @@ view is enough.
 
 ### 7.9 实现内幕（`/internals`）
 
+> **Note（T15 as-built 勘误，append-only）**：本节原文“九个阶段”系笔误 —— SPEC §6 的编译
+> 阶段表是**八个**（Lex → ASI → Parse → Resolve → Typeck → Lower → Codegen → Execute）；
+> `/internals/pipeline` 按 SPEC §6 渲染八阶段表，并注明九段全流水线 = 八阶段编译 + 独立
+> verify 环节 + VM 执行。
+
 面向编译器爱好者，三篇长文式的页面：
 
 1. **编译流水线**：九个阶段的输入输出，以及"为什么不在解析期做类型检查"。

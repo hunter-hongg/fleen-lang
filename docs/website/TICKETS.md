@@ -606,6 +606,30 @@ T12 同源 + 源文件提取），`src/components/RoadmapContent.astro` +
 **Depends on**: T04, T03。
 **Refs**: PLAN §7.8, §7.9, §7.10。
 
+> **Note（T15 review 修正，append-only）**
+> - **CI 接线**：`tests/t15-static.mjs` 原先只挂在本机 `test-static` script，`site.yml` 从未执行
+>   —— "Assert static output" 步骤现同时跑 `static-output.mjs` 与 `t15-static.mjs dist`
+>   （D9 "build is the check" 真正闭环到 CI）。
+> - **入口链接改 GitHub blob**：仓库相对 `/docs/<v>/TICKETS.md`、`/docs/LESSON.md`、`/docs/SPEC.md`
+>   在静态站点上是 404（T05 只生成 lang_docs 章节，不服务仓库根文件）；contribute 页入口改指
+>   GitHub blob/tree，入口文件的存在性改由 `scripts/roadmap.js` 构建期对盘上文件断言（D9），
+>   `t15-static.mjs` 复核；internals 页的 SPEC.md 链接同改外链。`static-output.mjs` 的
+>   T15 定向豁免随之整体删除（豁免是全局的、T19 兑现前放水面过大）。
+> - **zh/en 等价**：两份手写 contribute 页漂移（zh 缺 CI 入口；en 的 `T.sourceNoteTitle`
+>   未定义，渲染出空 `<h2>`）—— 收敛为共用 `ContributeContent.astro`（沿用 T12 的
+>   `ReleaseDetailPage` 单组件先例）。
+> - **§7.10 补齐**：贡献页补上分支模型、提交信息规范、四道门、测试目录约定与
+>   “修 bug 先写测试”（SPEC §2/§7/§10），及 LESSON.md L1 显式提示；工单入口文案
+>   “T01–T08” → “T01–T11”（0.0.7–0.0.9 各卡最高 T11）。
+> - **导读与正文对齐**：bytecode 页补渲染 BYTECODE §9（.flnc 布局）、vm 页补渲染 §3.3
+>   （帧布局/调用约定）—— 导读承诺的内容正文必须真的渲染。
+> - **字面量与死代码**：roadmap `nextBody` 手写的 “0.0.11” 改取 `ROADMAP.latest`；
+>   `t15-static.mjs` 的 `historicalNodes` 硬编码清单改为 release/ 目录 + `validateMeta`
+>   推导；semver 比较复用 `lib/repo.js`；删 `INTERNALS.latest`、`meta.highlights`、
+>   空 no-op、恒真断言、无生产者的 `releasing` 状态分支。
+> - **记录勘误**：上方实现记录曾写“数据层 16 例 / 7 页 × 2 语言”，实测 `tests/roadmap.mjs`
+>   10 例、页面清单为 5 页 × 2 语言（本条即更正）。
+
 ---
 
 ## T16 — 演练场 P1 + wasm 执行器骨架 (D7, D8)

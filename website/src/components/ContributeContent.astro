@@ -1,0 +1,191 @@
+---
+// T15 — 贡献页内容组件（PLAN §7.10, D2, D9）。
+// en /zh 两个页面共用本组件，保证双语内容等价（T07 配对模式；T15 review 修正：
+// 之前的两份手写页曾漂移 —— zh 缺 CI 入口、en 的 sourceNoteTitle 未定义渲染出空 <h2>）。
+// 仓库 URL 来自构建期数据层 src/config/repo.js（Cargo.toml repository，非字面量）。
+// 入口 href 指向 GitHub blob/tree（静态站点不服务仓库根文件）；文件在盘上的存在性
+// 由 scripts/roadmap.js 构建期校验（D9），链接可达性由 T19 的仓库链接门兜底。
+import { REPO } from '../config/repo.js';
+
+const locale = Astro.props.locale ?? 'en';
+const zh = locale === 'zh';
+
+const blob = (path: string) => `${REPO.repoUrl}/blob/master/${path}`;
+const tree = (path: string) => `${REPO.repoUrl}/tree/master/${path}`;
+
+const T = zh
+  ? {
+      title: '贡献',
+      lede: 'Fleen 是一个小型、表达式优先的语言，工具链完整。最有价值的贡献都从仓库开始。',
+      repos: '仓库与入口',
+      repoLabel: '源码（编译器、VM、std、测试、文档）',
+      tickets: '实现工单（各版本的 T01–T11）',
+      ticketsBody: 'docs/<version>/TICKETS.md —— 一张卡 = 一个工作单元，落地即关闭。',
+      lesson: '行为教训（agent 的「不要再来一次」清单）',
+      lessonBody: 'LESSON.md —— 流程/行为错误与防止它复发的规则；与 SPEC 冲突时 SPEC 优先。',
+      ci: 'CI 与发布流水线',
+      ciBody: '.github/workflows —— ci.yml（format/clippy/test/versions/site）、release.yml、site.yml（静态构建门禁）。',
+      contributing: '贡献指南',
+      branchesTitle: '分支模型',
+      branchesBody: 'main 稳定、dev 开发、feat/xxx 功能分支、fix/xxx 修复分支（SPEC §10）。',
+      commitsTitle: '提交信息规范',
+      commitsBody: 'Conventional Commits（feat / fix / refactor / docs / test / chore），主题、正文与页脚一律英文（SPEC §10）。',
+      gatesTitle: '四道质量门',
+      gatesBody: '提交前四道门必须全绿：cargo fmt --check、cargo clippy -- -D warnings、cargo test、cargo doc --no-deps（SPEC §2）。',
+      testsTitle: '测试目录约定与「修 bug 先写测试」',
+      testsBody: 'tests/{lexer,parser,resolver,typeck}/{valid,invalid} + tests/e2e/{valid,invalid,projects}；修 bug 的第一行代码是先写复现测试（SPEC §7）。',
+      contributingBody:
+        '刻意不另写 CONTRIBUTING.md：编码规范在 SPEC.md 里（AGENTS.md / CLAUDE.md 是它的符号链接）。开 PR 前读 SPEC.md §2–§12；§12 的清单就是评审检查单。',
+      spec: 'SPEC.md（编码规范与语言规格）',
+      specBody: 'SPEC.md —— 唯一事实源（AGENTS.md / CLAUDE.md 是它的符号链接）。',
+      lessonTip: '内部文档先商定决策再落盘',
+      lessonTipBody: '计划/决策未商定前不要把 spec 或 plan 文档写到盘上（LESSON.md L1）。对话里给出的拆解不是落盘许可。',
+      related: '相关页面',
+      roadmap: '路线图',
+      releases: '发布记录',
+      sourceNoteTitle: '本页的入口说明',
+      sourceNote: (repoUrl: string) =>
+        `下方入口指向 ${repoUrl} 的仓库路径。入口文件在盘上的存在性由构建期校验（PLAN D9：构建即检查）；链接可达性由 T19 的仓库链接门兜底。`,
+      sourceLink: '查看仓库',
+    }
+  : {
+      title: 'Contribute',
+      lede: 'Fleen is a small, expression-oriented language with a complete toolchain. The most valuable contributions start in the repo.',
+      repos: 'Repositories & entry points',
+      repoLabel: 'Source (compiler, VM, std, tests, docs)',
+      tickets: 'Implementation tickets (T01–T11 of each release)',
+      ticketsBody: 'docs/<version>/TICKETS.md — one card = one unit of work, closed as it lands.',
+      lesson: 'Behavior lessons (the agent’s “don’t do that again” list)',
+      lessonBody: 'LESSON.md — process/behavior mistakes with the rule that prevents them; SPEC wins on conflict.',
+      ci: 'CI & release pipeline',
+      ciBody: '.github/workflows — ci.yml (format/clippy/test/versions/site), release.yml, site.yml (the static build gate).',
+      contributing: 'Contributing',
+      branchesTitle: 'Branch model',
+      branchesBody: 'main is stable, dev is development, feat/xxx for features, fix/xxx for fixes (SPEC §10).',
+      commitsTitle: 'Commit message convention',
+      commitsBody: 'Conventional Commits (feat / fix / refactor / docs / test / chore); subject, body, and footer all in English (SPEC §10).',
+      gatesTitle: 'The four quality gates',
+      gatesBody: 'All four gates must pass before a PR: cargo fmt --check, cargo clippy -- -D warnings, cargo test, cargo doc --no-deps (SPEC §2).',
+      testsTitle: 'Test directory conventions and “write the test first”',
+      testsBody: 'tests/{lexer,parser,resolver,typeck}/{valid,invalid} plus tests/e2e/{valid,invalid,projects}; the first line of a bug fix is the failing test that reproduces it (SPEC §7).',
+      contributingBody:
+        'No separate CONTRIBUTING.md on purpose: the coding standards live in SPEC.md (AGENTS.md / CLAUDE.md are symlinks to it). Read SPEC.md §2–§12 before opening a PR; the check in §12 is the review checklist.',
+      spec: 'SPEC.md (coding standards & language spec)',
+      specBody: 'SPEC.md — the single source of truth (AGENTS.md / CLAUDE.md are symlinks to it).',
+      lessonTip: 'Settle decisions before writing spec docs',
+      lessonTipBody: 'Do not write plan or spec documents to disk before the decisions are settled (LESSON.md L1). A breakdown given in conversation is not permission to write files.',
+      related: 'Related',
+      roadmap: 'Roadmap',
+      releases: 'Release notes',
+      sourceNoteTitle: 'About these entry points',
+      sourceNote: (repoUrl: string) =>
+        `The entry points below point into ${repoUrl}. Their on-disk existence is asserted at build time (PLAN D9: the build is the check); link reachability is backstopped by the T19 repo-link gate.`,
+      sourceLink: 'View the repository',
+    };
+
+const lp = zh ? '/zh' : '';
+
+const entries = [
+  { label: T.repoLabel, href: REPO.repoUrl, external: true },
+  { label: T.tickets, href: blob(`docs/${REPO.ticketsVersion}/TICKETS.md`), external: true },
+  { label: T.lesson, href: blob('LESSON.md'), external: true },
+  { label: T.ci, href: tree('.github/workflows'), external: true },
+];
+
+const practices = [
+  { title: T.branchesTitle, body: T.branchesBody },
+  { title: T.commitsTitle, body: T.commitsBody },
+  { title: T.gatesTitle, body: T.gatesBody },
+  { title: T.testsTitle, body: T.testsBody },
+];
+---
+
+<div class="t15-contribute" data-t15-contribute>
+  <p class="t15-lede">{T.lede}</p>
+
+  <section class="t15-section" data-t15-section="entries">
+    <h2>{T.repos}</h2>
+    <ul class="t15-entries">
+      {entries.map((e) => (
+        <li>
+          <a href={e.href} target="_blank" rel="noopener">
+            {e.label}
+            {' ↗'}
+          </a>
+        </li>
+      ))}
+    </ul>
+    <p>{T.ticketsBody}</p>
+    <p>{T.lessonBody}</p>
+    <p>{T.ciBody}</p>
+  </section>
+
+  <section class="t15-section" data-t15-section="contributing">
+    <h2>{T.contributing}</h2>
+    <p>{T.contributingBody}</p>
+    <ul class="t15-practices">
+      {practices.map((p) => (
+        <li data-t15-practice>
+          <strong>{p.title}</strong> — {p.body}
+        </li>
+      ))}
+    </ul>
+    <p>
+      <strong>{T.spec}</strong>
+    </p>
+    <p>{T.specBody}</p>
+  </section>
+
+  <section class="t15-section t15-source-note" data-t15-section="lesson-tip">
+    <h2>{T.lessonTip}</h2>
+    <p>{T.lessonTipBody}</p>
+  </section>
+
+  <section class="t15-section t15-source-note" data-t15-section="source">
+    <h2>{T.sourceNoteTitle}</h2>
+    <p>
+      {T.sourceNote(REPO.repoUrl)}
+      <a href={REPO.repoUrl} target="_blank" rel="noopener" aria-label={T.sourceLink}>
+        {T.sourceLink} →
+      </a>
+    </p>
+    <p>
+      <a href={`${lp}/roadmap`}>{T.related}: {T.roadmap} →</a> · <a href={`${lp}/releases`}>{T.releases} →</a>
+    </p>
+  </section>
+
+  <style>
+    .t15-lede {
+      font-size: 1.1rem;
+      margin: 0 0 1.5rem;
+    }
+    .t15-section {
+      margin-top: 2.5rem;
+    }
+    .t15-section h2 {
+      font-size: 1.5rem;
+      border-bottom: 1px solid var(--sl-color-gray-3);
+      padding-bottom: 0.4rem;
+    }
+    .t15-entries {
+      list-style: none;
+      padding: 0;
+    }
+    .t15-entries li {
+      margin: 0.4rem 0;
+      font-size: 1rem;
+    }
+    .t15-practices {
+      padding-left: 1.2rem;
+    }
+    .t15-practices li {
+      margin: 0.4rem 0;
+    }
+    .t15-source-note {
+      border-top: 1px solid var(--sl-color-gray-3);
+      padding-top: 1rem;
+      font-size: 0.9rem;
+      color: var(--sl-color-gray-11);
+    }
+  </style>
+</div>
