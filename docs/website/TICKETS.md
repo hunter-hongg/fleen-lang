@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T16 done. T17–T19 not started.** T04–T08 deliver a static
+> **Status: T01–T17 done. T18–T19 not started.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -703,16 +703,32 @@ T12 同源 + 源文件提取），`src/components/RoadmapContent.astro` +
 
 ## T17 — 演练场 P2：`/play` 编辑器与诊断 (D8)
 
-- [ ] `/play` 全屏页：左编辑器、右输出（stdout + 退出码 + stderr）。
-- [ ] 错误诊断：把编译器的 `Diagnostic` 映射为行列号 + 消息 + 可点击定位。
-- [ ] 预置示例下拉：`fib`、`choose` 穷尽匹配、`move`/`clone` 所有权、
+- [x] `/play` 全屏页：左编辑器、右输出（stdout + 退出码 + stderr）。
+- [x] 错误诊断：把编译器的 `Diagnostic` 映射为行列号 + 消息 + 可点击定位。
+- [x] 预置示例下拉：`fib`、`choose` 穷尽匹配、`move`/`clone` 所有权、
       `async` 双任务、`std.map`、一个故意报错的样例。
-- [ ] "Open in playground" 从文档/示例页携带代码跳转（T05、T13 的代码块）。
-- [ ] 常驻提示"代码在浏览器内本地执行，不离开设备"。
-- [ ] 仍然只支持单文件；`import` 输入给出明确提示而非静默失败。
+- [x] "Open in playground" 从文档/示例页携带代码跳转（T05、T13 的代码块）。
+- [x] 常驻提示"代码在浏览器内本地执行，不离开设备"。
+- [x] 仍然只支持单文件；`import` 输入给出明确提示而非静默失败。
 
 **Depends on**: T16, T13。
 **Refs**: PLAN §7.4, §9.2 P2, §9.3。
+
+> **Note（2026-12-01 实现落地，commit c69f8e6）**
+> - T17 六项验收全部实现：`/play` 左编辑器/右输出（stdout + 退出码 + stderr）；
+>   编译器 `Diagnostic` 映射为 1-based 行列 + 消息 + 可点击定位；预置示例下拉
+>   （fib / choose 穷尽 / move-clone / async 双任务 / std.map / 故意报错）；
+>   `#code=` URL 哈希携带代码（T13 "Open in playground" 链接已用此格式）；
+>   常驻"代码在浏览器内本地执行，不离开设备"提示；`import` 输入给出明确
+>   单文件提示而非静默失败（D8）。
+> - Rust 侧：`fleen-wasm` 的 `run` 返回 `RunOutput::diagnostics`
+>   （`Diagnostics { stage, message, line, col }`，成功时为空）。`cargo fmt` /
+>   `clippy` / `test`（6 用例）全绿。
+> - 前端侧：`worker.js` 透传 `diagnostics`；`playground.js` 新增
+>   `wirePlayP2` / `renderDiagnostics` / 预置下拉 / 哈希分享 / import 提示。
+> - 构建校验：`astro build` 421 页全绿；`static-output.mjs` 新增 T17 断言段
+>   通过。`website/public/playground/pkg/` 由 `build-playground.js`（wasm-pack）
+>   重新生成，gitignored。
 
 ---
 
