@@ -61,6 +61,10 @@ fleen/
 │       ├── lock.rs         # Flint.lock read/write
 │       ├── resolve.rs      # git fetch, cache ($FLINT_HOME), dep graph + cycles
 │       └── build.rs        # project-mode compile via Session
+├── fleen-wasm/             # WebAssembly playground entry (website T16, D7/D8): compile+verify+execute single source in browser
+│   ├── Cargo.toml
+│   └── src/
+│       └── lib.rs          # wasm-bindgen `run(source) -> RunOutput { stdout, stderr, exit_code }`
 ├── std/                    # the standard library, written in Fleen (embedded at compile time)
 └── tests/
     ├── std/                # std library e2e tests (run by `cargo test`)
@@ -93,6 +97,7 @@ fleen/
 | `fleen-vm` | executes bytecode; its CLI doubles as the one-stop driver (`.fln`: compile → verify → execute) |
 | `fleen-verify` | static analysis / verification tooling |
 | `flint-cli` | package manager: `flint.toml`/`Flint.lock`, git dependencies, `new`/`build`/`run`/`test`/`check` |
+| `fleen-wasm` | browser playground wasm entry (T16, D7/D8): `run(source) -> { stdout, stderr, exit_code }`; execution runs in a Web Worker on the website |
 
 ---
 

@@ -273,6 +273,58 @@ export function buildHomepage(opts = {}) {
   const [maj, min] = version.split('.');
   const versionStage = `${maj}.${min}.x`;
 
+  // T16 (D7, D8, P1): fixed runnable snippets for "run -> see output", no editor.
+  // Core code is the same repo-extracted snippet shown on the page; each runnable
+  // program adds only a minimal main harness so it can execute in the browser.
+  const playground = {
+    hero: {
+      key: 'hero',
+      label: 'fib',
+      source: `${heroSnippet}\n\nfunc main() {\n    print(fib(10) as string)\n}\n`,
+    },
+    ownership: {
+      key: 'ownership',
+      label: 'ownership',
+      source: `func main() {\n    ${ownershipSnippet.split('\n').join('\n    ')}\n}\n`,
+    },
+    result: {
+      key: 'result',
+      label: 'Result',
+      source: `${resultSnippet}\n\nfunc main() {\n    ok = choose div(10, 2) {\n        when Ok(v) { v as string }\n        when Err(e) { e }\n    }\n    err = choose div(10, 0) {\n        when Ok(v) { v as string }\n        when Err(e) { e }\n    }\n    print(ok, " ", err)\n}\n`,
+    },
+    enumChoose: {
+      key: 'enumChoose',
+      label: 'enum + choose',
+      source: `${enumChooseSnippet}\n\nfunc main() {\n    print(describe(Signal.Stop), " ", describe(Signal.Note(7)))\n}\n`,
+    },
+    map: {
+      key: 'map',
+      label: 'map',
+      source: `import std.map\nfunc main() {\n    ${mapSnippet.split('\n').join('\n    ')}\n}\n`,
+    },
+    // Acceptance case (T16): infinite loop must be terminated by the 2s worker
+    // timeout, and the page must remain usable afterwards.
+    infiniteLoop: {
+      key: 'infiniteLoop',
+      label: 'while true {}',
+      source: `func main() {\n    while true { }\n}\n`,
+    },
+  };
+
+  // D2/D9 guard: every runnable source must include the extracted snippet anchor.
+  for (const [key, p] of Object.entries(playground)) {
+    if (!p.source || !p.source.includes('func main()')) {
+      throw new Error(`T16: playground ${key} missing runnable main`);
+    }
+  }
+  for (const key of ['hero', 'ownership', 'result', 'enumChoose', 'map']) {
+    const snip = snippets[key];
+    const firstLine = snip.split('\n').find((l) => l.trim() !== '');
+    if (!firstLine || !playground[key].source.includes(firstLine.trim())) {
+      throw new Error(`T16: playground ${key} lost its repo-extracted snippet anchor`);
+    }
+  }
+
   const data = {
     version,
     codename: meta.codename,
@@ -290,6 +342,7 @@ export function buildHomepage(opts = {}) {
     quickstartOutput,
     pipelineStages,
     snippets,
+    playground,
     generatedBy: 'T09 website/scripts/homepage.js',
   };
 

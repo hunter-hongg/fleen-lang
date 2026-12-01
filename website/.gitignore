@@ -44,3 +44,6 @@ src/config/std.js
 src/config/roadmap.js
 src/config/internals.js
 src/config/repo.js
+
+# T16: generated wasm playground bundle (from scripts/build-playground.js, D7).
+public/playground/pkg/

@@ -5,6 +5,7 @@ members = [
     "fleen-vm",
     "fleen-verify",
     "flint-cli",
+    "fleen-wasm",
 ]
 
 [workspace.package]

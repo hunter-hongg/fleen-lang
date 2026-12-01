@@ -264,3 +264,55 @@
 .t09-home * { box-sizing: border-box; }
 .t09-home a { overflow-wrap: anywhere; }
 .t09-home :not(pre) > code { overflow-wrap: anywhere; }
+
+/* ---- T16 (D7/D8, P1): in-browser playground "run -> see output" ---- */
+.t09-card-link { color: inherit; text-decoration: none; }
+.t09-card-link:hover, .t09-card-link:focus-visible { color: var(--t09-accent-high); text-decoration: underline; }
+.t09-hero-demo { min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.t16-run-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.t16-run { padding: 0.3rem 0.75rem; font-size: 0.82rem; }
+.t16-run:disabled { opacity: 0.6; cursor: progress; }
+.t16-run-hint { font-size: 0.75rem; color: var(--sl-color-gray-3, #9ca3af); }
+.t16-output {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  min-height: 2.2rem;
+  max-height: 14rem;
+  overflow: auto;
+  border-radius: 0.45rem;
+  border: 1px solid var(--t09-border);
+  background: var(--sl-color-black, #0b0b0b);
+  font-family: var(--sl-font-mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--sl-color-gray-2, #d1d5db);
+}
+.t16-output:empty::before {
+  content: '—';
+  color: var(--sl-color-gray-4, #6b7280);
+}
+.t16-output[data-state="error"] { border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+.t16-output[data-state="running"] { color: var(--sl-color-gray-3, #9ca3af); }
+.t16-card-run { margin-top: 0.65rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.t16-card-run .t16-output { max-height: 10rem; font-size: 0.74rem; }
+
+/* ---- T16 P1 /play page ---- */
+.t16-play-intro { font-size: 1rem; margin-bottom: 0.5rem; }
+.t16-play-note { color: var(--sl-color-gray-3, #9ca3af); font-size: 0.9rem; }
+.t16-play-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin: 1rem 0 2rem; }
+@media (min-width: 56rem) { .t16-play-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.t16-play-card {
+  min-width: 0;
+  border: 1px solid var(--t09-border);
+  border-radius: 0.6rem;
+  padding: 1rem;
+  background: var(--t09-card-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.t16-play-card-title { margin: 0; font-size: 0.95rem; }
+.t16-play-card .t09-code { margin: 0; }
+.t16-timeout-case { max-width: 42rem; }

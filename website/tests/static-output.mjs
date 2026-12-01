@@ -821,6 +821,50 @@ async function assertNoHorizontalScrollAt375() {
 
 await assertNoHorizontalScrollAt375();
 
+// ---- T16 — 演练场 P1 + wasm 执行器骨架 (D7, D8) ----
+{
+  // /play pages exist, not stubs, have playground blocks + timeout acceptance case.
+  for (const rel of ['play/index.html', 'zh/play/index.html']) {
+    const pg = join(dist, rel);
+    if (!existsSync(pg)) { fail(`T16: missing ${rel}`); continue; }
+    const html = readFileSync(pg, 'utf8');
+    if (html.includes('data-t09-stub')) fail(`T16: ${rel} still marked as T09 stub`);
+    if (!html.includes('data-playground')) fail(`T16: ${rel} missing data-playground`);
+    if (!html.includes('data-playground-run')) fail(`T16: ${rel} missing run button`);
+    if (!html.includes('data-playground-output')) fail(`T16: ${rel} missing output area`);
+    if (!html.includes('/playground/playground.js')) fail(`T16: ${rel} missing playground client script`);
+    if (!html.includes('while true')) fail(`T16: ${rel} missing while-true acceptance case`);
+    if (!html.includes('data-t16-playground="infiniteLoop"')) fail(`T16: ${rel} missing infiniteLoop acceptance block`);
+  }
+
+  // Homepage P1: at least 3 fixed snippets with run->output (D8 P1).
+  for (const rel of ['index.html', 'zh/index.html']) {
+    const html = readFileSync(join(dist, rel), 'utf8');
+    const runs = html.match(/data-playground-run/g) || [];
+    if (runs.length < 3) fail(`T16: ${rel} expected >=3 playground run buttons, got ${runs.length}`);
+    if (!html.includes('data-playground-output')) fail(`T16: ${rel} missing playground output area`);
+    if (!html.includes('/playground/playground.js')) fail(`T16: ${rel} missing playground client script`);
+  }
+
+  // Worker + wasm artifacts in dist (D7: Web Worker, wasm, no network fetch).
+  for (const rel of [
+    'playground/playground.js',
+    'playground/worker.js',
+    'playground/pkg/fleen_wasm.js',
+    'playground/pkg/fleen_wasm_bg.wasm',
+  ]) {
+    if (!existsSync(join(dist, rel))) fail(`T16: missing dist/${rel}`);
+  }
+  const playgroundJs = readFileSync(join(dist, 'playground/playground.js'), 'utf8');
+  if (!playgroundJs.includes('2000')) fail('T16: playground client missing 2s timeout');
+  if (!playgroundJs.includes('terminate')) fail('T16: playground client missing worker.terminate()');
+  if (!playgroundJs.includes('new Worker')) fail('T16: playground client missing Web Worker creation');
+  const workerJs = readFileSync(join(dist, 'playground/worker.js'), 'utf8');
+  if (!workerJs.includes('fleen_wasm')) fail('T16: worker missing wasm import');
+  if (!workerJs.includes("postMessage")) fail('T16: worker missing postMessage');
+  console.log('T16: playground P1 pages, worker, wasm artifacts, and timeout guard verified');
+}
+
 // ---- T14 — 标准库参考 /docs/std（PLAN §7.3, D2）----
 {
   const t14FailuresBefore = failures;

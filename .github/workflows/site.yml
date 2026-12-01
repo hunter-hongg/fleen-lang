@@ -53,6 +53,12 @@ jobs:
           else
             echo "Release artifacts already present for ${VERSION}"
           fi
+      - name: Install Rust toolchain (T16 wasm playground)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack (T16)
+        run: cargo install wasm-pack --version 0.13.1 --locked
       - name: Build
         working-directory: website
         run: npm run build

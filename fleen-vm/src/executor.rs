@@ -131,9 +131,21 @@ impl Scheduler {
         if let Some(deadline) = self.next_deadline() {
             let now = self.now_ms();
             if deadline > now {
+                // T16 (D8): wasm32 has no threads/timers; sleep is stubbed to
+                // return immediately, so timers should not be parked. Advance
+                // logically rather than blocking the worker's event loop.
+                #[cfg(not(target_arch = "wasm32"))]
                 std::thread::sleep(std::time::Duration::from_millis((deadline - now) as u64));
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.promote_timers(deadline);
+                    return self.ready.pop_front();
+                }
             }
+            #[cfg(not(target_arch = "wasm32"))]
             self.promote_timers(self.now_ms());
+            #[cfg(target_arch = "wasm32")]
+            self.promote_timers(i64::MAX);
         }
         self.ready.pop_front()
     }

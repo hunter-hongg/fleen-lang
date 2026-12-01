@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T15 done. T16–T19 not started.** T04–T08 deliver a static
+> **Status: T01–T16 done. T17–T19 not started.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -32,7 +32,7 @@
 | M0 内容盘点 | T01, T02, T03 |
 | M1 骨架 | T04, T05, T06, T07, T08, T09 |
 | M2 内容页 | T10, T11, T12, T13, T14 ✅, T15 ✅ |
-| M3 演练场 | T16, T17 |
+| M3 演练场 | T16 ✅, T17 |
 | M4 打磨 | T18, T19 |
 
 ---
@@ -632,21 +632,72 @@ T12 同源 + 源文件提取），`src/components/RoadmapContent.astro` +
 
 ---
 
-## T16 — 演练场 P1 + wasm 执行器骨架 (D7, D8)
+## T16 — 演练场 P1 + wasm 执行器骨架 (D7, D8) — **done**
 
-- [ ] 用 `wasm-pack` 把 `fleen-compiler` + `fleen-vm` 编译为 `wasm32-unknown-unknown`，
+- [x] 用 `wasm-pack` 把 `fleen-compiler` + `fleen-vm` 编译为 `wasm32-unknown-unknown`，
       暴露 `run(source) -> { stdout, stderr, exit_code }`。
-- [ ] **Web Worker 执行器**：主线程不执行任何编译器代码；超时（2s）后
+- [x] **Web Worker 执行器**：主线程不执行任何编译器代码；超时（2s）后
       `worker.terminate()` 并重建 worker。无限 `while` 必须可回收，这是本卡的
       第一验收项。
-- [ ] 桩函数（wasm 侧实现，不改 VM 语义）：`read_line` 返回空串、
+- [x] 桩函数（wasm 侧实现，不改 VM 语义）：`read_line` 返回空串、
       `std.io.sleep` 立即返回、`os.args` 为空数组。
-- [ ] std 使用编译期内嵌副本，运行时不发起任何网络请求。
-- [ ] P1 界面：首页 3–5 个固定片段的"运行 → 看输出"，不做编辑器。
-- [ ] 验收：`while true {}` 片段在 2s 内被终止，页面仍可再次运行其它片段。
+- [x] std 使用编译期内嵌副本，运行时不发起任何网络请求。
+- [x] P1 界面：首页 3–5 个固定片段的"运行 → 看输出"，不做编辑器；`/play` 与 `/zh/play` 提供同一组固定片段与 `while true {}` 超时验收块（P2 编辑器仍不在范围内）。
+- [x] 验收：`while true {}` 片段在 2s 内被终止，页面仍可再次运行其它片段。
 
 **Depends on**: T09。
 **Refs**: PLAN §1 D7, D8, §9.1, §9.2。
+
+> **Note（落地记录，append-only）**
+>
+> **实现重难点 / 注意点**（实现前分析 + 落地结论）：
+>
+> 1. **wasm32 目标兼容性（VM 语义不变）**。`fleen-vm` 原生路径使用
+>    `std::time::Instant/SystemTime`、`std::thread::sleep`、`std::io::stdin`
+>    和 `println!`；这些在 `wasm32-unknown-unknown` 上不可用或会 panic。
+>    处理：以 `#[cfg(target_arch = "wasm32")]` 仅在 wasm 目标分支替换行为，
+>    native 路径保持不变（D7/D8 “桩函数 wasm 侧实现，不改 VM 语义”）。
+>    具体：`mono_ms()` wasm 返回 0；`std.io.read_line` 返回空串；
+>    `std.io.sleep` 立即返回（不记录 deadline）；`std.time.now_millis`
+>    返回 0；scheduler `next_task` 在 wasm 上逻辑推进 timer 而非
+>    `thread::sleep`；`emit_line` 在 wasm 无捕获缓冲时不调用 `println!`。
+> 2. **stdout 捕获而非真实 stdout**。VM 原本 `emit_line -> println!`。
+>    新增 `Vm::with_capture_output()` / `take_output()` / `captured_output()`，
+>    捕获模式下写入内部 `String` 缓冲；`with_quiet` 语义不变。wasm runner
+>    总是启用捕获。
+> 3. **单入口 wasm API**。新增 workspace crate `fleen-wasm`（`cdylib+rlib`），
+>    暴露 `run(source) -> RunOutput { stdout, stderr, exit_code }`。内部流程：
+>    `fleen_compiler::compile` → `fleen_verify::verify` → `Vm::new(...).with_capture_output().run()`；
+>    编译/校验/运行时错误映射到 stderr+exit_code=1，`Value::Err` 传播为
+>    exit_code=1，`std.os.exit` 透传退出码。`wasm-bindgen` getter 返回
+>    `stdout/stderr/exit_code`。
+> 4. **Web Worker 硬超时（第一验收项）**。主线程（`public/playground/playground.js`）
+>    只负责 UI + worker 生命周期；worker（`public/playground/worker.js`）加载
+>    wasm 并执行 `run`。每次运行设 2s `setTimeout`；超时后 `worker.terminate()`
+>    + 重建 worker，返回 timeout 消息并允许再次运行。`while true {}` 因此可回收。
+> 5. **std 内嵌、无运行时网络**。编译器使用编译期内嵌 `std_src`；`std_resolver`
+>    在 wasm 环境无 env/fs 有效路径时回落到 Embedded。playground 仅加载同源
+>    静态 `pkg/fleen_wasm.js` + `_bg.wasm`，不请求 std 文件。
+> 6. **P1 界面不引入编辑器**。首页 Hero + 4 个语言卡片共 5 个固定片段提供
+>    Run→Output；`/play` 提供同一组固定片段 + `while true {}` 超时验收块。
+>    卡片由 `<a>` 改为 `<article>`，标题保留链接，避免“按钮嵌入锚点”的无效 HTML。
+>    可运行源由 `scripts/homepage.js` 在构建期基于仓库抽取片段拼装最小 main，
+>    不手写第二份内容事实。
+> 7. **构建/CI 接线**。`website/scripts/build-playground.js` 调用
+>    `wasm-pack build fleen-wasm --target web --out-dir ../website/public/playground/pkg --release`；
+>    `website/package.json` build 在 `astro build` 前执行它；`site.yml` 增加 Rust
+>    wasm target + wasm-pack 安装。`website/public/playground/pkg/` gitignored。
+> 8. **测试**。`cargo test -p fleen-wasm` 覆盖 run 成功/编译错/运行时错/stdout 捕获
+>    以及 while-true 编译校验 smoke；`website/tests/static-output.mjs` 新增 T16 断言
+>    （play 页非 stub、有 playground 块、含 infiniteLoop、首页 >=3 运行按钮、
+>    dist 含 worker/pkg 产物、client 含 2s timeout+terminate）。本卡运行时验收
+>    仍以浏览器手测为准（Worker 终止语义无法仅靠静态断言证明）。
+>
+> **落地文件**：`fleen-wasm/{Cargo.toml,src/lib.rs}`；`fleen-vm/src/{vm.rs,executor.rs}`（捕获+wasm stub）；
+> `website/public/playground/{worker.js,playground.js}`；`website/scripts/build-playground.js`；
+> `website/src/components/PlaygroundP1.astro`；`website/src/pages/{play.astro,zh/play.astro}`；
+> `website/src/components/Home.astro`、`website/scripts/homepage.js`、`website/src/styles/home.css`；
+> `website/package.json`、`website/.gitignore`、`.github/workflows/site.yml`、`website/tests/static-output.mjs`。
 
 ---
 

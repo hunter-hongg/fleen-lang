@@ -3,6 +3,7 @@
 // `src/config/homepage.js`（scripts/homepage.js 从 examples/ / README.md /
 // release/<version>/ 逐字抽取）；本模板不含任何字面量版本号。
 import { HOME } from '../config/homepage.js';
+import PlaygroundRunControls from './PlaygroundRunControls.astro';
 
 interface Props {
   locale?: 'en' | 'zh';
@@ -11,6 +12,7 @@ const { locale = 'en' } = Astro.props as Props;
 const zh = locale === 'zh';
 const lp = zh ? '/zh' : ''; // 语言前缀，保留当前语言（D4）
 const docs = `${lp}/docs`;
+const playgroundScript = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/playground/playground.js`;
 
 // ---- 双语文案（代码/事实不双语，D2）----
 const T = zh
@@ -19,6 +21,9 @@ const T = zh
         'Fleen 是一个小型、表达式优先的语言，从源码到手写编译器、字节码校验器、虚拟机全部齐备。',
       runPlayground: '在演练场运行',
       readDocs: '阅读文档',
+      run: '运行',
+      running: '运行中…',
+      output: '输出',
       installCopy: '复制',
       glanceTitle: '语言一览',
       glanceSub: '一段真代码一个卡片；全部可点击进入对应章节。',
@@ -73,6 +78,9 @@ const T = zh
         'Fleen is a small, expression-oriented language with a complete toolchain from source to bytecode to execution.',
       runPlayground: 'Run in playground',
       readDocs: 'Read the docs',
+      run: 'Run',
+      running: 'Running…',
+      output: 'Output',
       installCopy: 'Copy',
       glanceTitle: 'Language at a glance',
       glanceSub: 'One real snippet per card; every card links into the reference.',
@@ -124,11 +132,11 @@ const T = zh
     };
 
 const cards = [
-  { key: 'ownership', title: T.ownershipTitle, blurb: T.ownershipBlurb, snippet: HOME.snippets.ownership, href: `${docs}/08-ownership` },
-  { key: 'result', title: T.resultTitle, blurb: T.resultBlurb, snippet: HOME.snippets.result, href: `${docs}/09-error-handling` },
-  { key: 'enum', title: T.enumTitle, blurb: T.enumBlurb, snippet: HOME.snippets.enumChoose, href: `${docs}/06-control-flow` },
+  { key: 'ownership', title: T.ownershipTitle, blurb: T.ownershipBlurb, snippet: HOME.snippets.ownership, href: `${docs}/08-ownership`, runSource: HOME.playground.ownership.source },
+  { key: 'result', title: T.resultTitle, blurb: T.resultBlurb, snippet: HOME.snippets.result, href: `${docs}/09-error-handling`, runSource: HOME.playground.result.source },
+  { key: 'enum', title: T.enumTitle, blurb: T.enumBlurb, snippet: HOME.snippets.enumChoose, href: `${docs}/06-control-flow`, runSource: HOME.playground.enumChoose.source },
   { key: 'async', title: T.asyncTitle, blurb: T.asyncBlurb, snippet: HOME.snippets.async, href: `${docs}/10-async-await` },
-  { key: 'map', title: T.mapTitle, blurb: T.mapBlurb, snippet: HOME.snippets.map, href: `${docs}/13-standard-library` },
+  { key: 'map', title: T.mapTitle, blurb: T.mapBlurb, snippet: HOME.snippets.map, href: `${docs}/13-standard-library`, runSource: HOME.playground.map.source },
   { key: 'modules', title: T.modulesTitle, blurb: T.modulesBlurb, snippet: HOME.snippets.modules, href: `${docs}/14-projects-and-flint` },
 ];
 
@@ -158,7 +166,15 @@ function mdInline(s: string): string {
         </button>
       </div>
     </div>
-    <pre class="t09-code" data-t09-hero-code tabindex="0"><code class="language-fleen">{HOME.snippets.hero}</code></pre>
+    <div class="t09-hero-demo" data-playground data-t16-playground="hero">
+      <pre class="t09-code" data-t09-hero-code tabindex="0"><code class="language-fleen">{HOME.snippets.hero}</code></pre>
+      <PlaygroundRunControls
+        source={HOME.playground.hero.source}
+        runLabel={T.run}
+        runningLabel={T.running}
+        outputLabel={T.output}
+      />
+    </div>
   </section>
 
   <!-- 2. 语言一览 -->
@@ -167,11 +183,21 @@ function mdInline(s: string): string {
     <p class="t09-sub">{T.glanceSub}</p>
     <div class="t09-grid">
       {cards.map((c) => (
-        <a class="t09-card" href={c.href} data-t09-card={c.key}>
-          <h3 set:html={mdInline(c.title)} />
+        <article class="t09-card" data-t09-card={c.key} data-playground={c.runSource ? '' : undefined} data-t16-playground={c.runSource ? c.key : undefined}>
+          <h3><a class="t09-card-link" href={c.href} set:html={mdInline(c.title)} /></h3>
           <p class="t09-card-blurb" set:html={mdInline(c.blurb)} />
           <pre class="t09-code t09-code-sm"><code class="language-fleen">{c.snippet}</code></pre>
-                  </a>
+          {c.runSource && (
+            <div class="t16-card-run">
+              <PlaygroundRunControls
+                source={c.runSource}
+                runLabel={T.run}
+                runningLabel={T.running}
+                outputLabel={T.output}
+              />
+            </div>
+          )}
+        </article>
       ))}
     </div>
   </section>
@@ -300,3 +326,6 @@ function mdInline(s: string): string {
     }
   });
 </script>
+<!-- T16 (D7/D8, P1): playground client — runs Fleen in a Web Worker with a 2s
+     hard timeout. Main thread never executes compiler code. -->
+<script is:inline src={playgroundScript}></script>

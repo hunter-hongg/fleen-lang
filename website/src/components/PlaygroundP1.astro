@@ -1,0 +1,81 @@
+---
+// T16 (D7, D8, P1): in-browser playground — fixed snippets, run -> see output,
+// no editor. Code executes in a Web Worker; 2s hard timeout terminates and
+// recreates the worker so `while true {}` cannot wedge the page.
+import { HOME } from '../config/homepage.js';
+import PlaygroundRunControls from './PlaygroundRunControls.astro';
+
+interface Props {
+  locale?: 'en' | 'zh';
+}
+const { locale = 'en' } = Astro.props as Props;
+const zh = locale === 'zh';
+const lp = zh ? '/zh' : '';
+const playgroundScript = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/playground/playground.js`;
+
+const T = zh
+  ? {
+      intro: '浏览器内演练场（P1）：固定片段，点击运行查看输出。代码在浏览器本地执行，不离开设备。',
+      noEditor: '当前为 P1：无编辑器。完整编辑器、诊断与预置示例属于 T17/P2。',
+      run: '运行',
+      running: '运行中…',
+      output: '输出',
+      timeoutTitle: '超时验收',
+      timeoutNote: '“while true {}” 必须在 2 秒内被终止，且页面仍可再次运行其它片段（T16 验收）。',
+      snippetsTitle: '固定片段',
+    }
+  : {
+      intro: 'In-browser playground (P1): fixed snippets, run to see output. Code runs locally in your browser and never leaves your device.',
+      noEditor: 'This is P1: no editor. Full editor, diagnostics, and presets are T17/P2.',
+      run: 'Run',
+      running: 'Running…',
+      output: 'Output',
+      timeoutTitle: 'Timeout acceptance',
+      timeoutNote: '"while true {}" must be terminated within 2s, and the page must remain able to run other snippets (T16 acceptance).',
+      snippetsTitle: 'Fixed snippets',
+    };
+
+const snippets = [
+  HOME.playground.hero,
+  HOME.playground.ownership,
+  HOME.playground.result,
+  HOME.playground.enumChoose,
+  HOME.playground.map,
+];
+const timeoutCase = HOME.playground.infiniteLoop;
+---
+<div class="t16-play" data-locale={locale}>
+  <p class="t16-play-intro">{T.intro}</p>
+  <p class="t16-play-note">{T.noEditor}</p>
+
+  <h2>{T.snippetsTitle}</h2>
+  <div class="t16-play-grid">
+    {snippets.map((s) => (
+      <article class="t16-play-card" data-playground data-t16-playground={s.key}>
+        <h3 class="t16-play-card-title"><code>{s.label}</code></h3>
+        <pre class="t09-code t09-code-sm"><code class="language-fleen">{s.source}</code></pre>
+        <PlaygroundRunControls
+          source={s.source}
+          runLabel={T.run}
+          runningLabel={T.running}
+          outputLabel={T.output}
+        />
+      </article>
+    ))}
+  </div>
+
+  <h2>{T.timeoutTitle}</h2>
+  <p class="t16-play-note">{T.timeoutNote}</p>
+  <article class="t16-play-card t16-timeout-case" data-playground data-t16-playground="infiniteLoop">
+    <h3 class="t16-play-card-title"><code>{timeoutCase.label}</code></h3>
+    <pre class="t09-code t09-code-sm"><code class="language-fleen">{timeoutCase.source}</code></pre>
+    <PlaygroundRunControls
+      source={timeoutCase.source}
+      runLabel={T.run}
+      runningLabel={T.running}
+      outputLabel={T.output}
+    />
+  </article>
+</div>
+
+<script is:inline src={playgroundScript}></script>

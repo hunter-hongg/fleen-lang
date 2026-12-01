@@ -16,12 +16,20 @@ pub(crate) const MAX_CALL_DEPTH: usize = 1024;
 /// shared by the VM (`Vm::now_mono_ms`) and the scheduler
 /// (`Scheduler::now_ms`), so sleep deadlines are computed and compared on
 /// a single timebase.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn mono_ms() -> i64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     START
         .get_or_init(std::time::Instant::now)
         .elapsed()
         .as_millis() as i64
+}
+
+/// Wasm stub: no monotonic clock in wasm32-unknown-unknown. Timers are
+/// stubbed to return immediately (T16, D8), so a constant epoch is safe.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn mono_ms() -> i64 {
+    0
 }
 
 /// What a deep copy of a value would fork or alias (0.0.4 review fix): a
@@ -139,6 +147,10 @@ pub struct Vm {
     program_args: Vec<String>,
     /// Suppress `print` / `std.io.println` output (0.0.5 --quiet).
     quiet: bool,
+    /// When set, `print` / `std.io.println` append to this buffer instead of
+    /// writing to process stdout. Used by the wasm playground (T16) to capture
+    /// program output without changing VM semantics.
+    output_buf: Option<String>,
     /// Cooperative task scheduler (0.0.4 T06). Non-empty while `std.async.run`
     /// has spawned tasks that have not all completed; `run_inner` drives it
     /// to empty before returning.
@@ -226,6 +238,7 @@ impl Vm {
             globals: vec![Value::Unit; n_globals],
             program_args,
             quiet: false,
+            output_buf: None,
             scheduler: Scheduler::new(),
             pending: None,
             need_join: false,
@@ -244,10 +257,38 @@ impl Vm {
         self
     }
 
-    /// Emit one output line unless the VM was built with [`Vm::with_quiet`].
-    fn emit_line(&self, line: &str) {
-        if !self.quiet {
+    /// Capture `print` / `std.io.println` output into an internal buffer
+    /// instead of writing to process stdout. Use [`Self::take_output`] to
+    /// retrieve it. Intended for the wasm playground (T16); native behavior
+    /// is unchanged when not enabled.
+    pub fn with_capture_output(mut self) -> Self {
+        self.output_buf = Some(String::new());
+        self
+    }
+
+    /// Return captured stdout and clear the buffer. Returns an empty string
+    /// when output capture is not enabled.
+    pub fn take_output(&mut self) -> String {
+        self.output_buf.take().unwrap_or_default()
+    }
+
+    /// Borrow the captured stdout buffer (empty when capture is not enabled).
+    pub fn captured_output(&self) -> &str {
+        self.output_buf.as_deref().unwrap_or("")
+    }
+
+    /// Emit one output line. When output capture is enabled (T16 wasm
+    /// playground), the line is appended to the buffer; otherwise it is
+    /// written to process stdout unless [`Vm::with_quiet`] is set.
+    fn emit_line(&mut self, line: &str) {
+        if let Some(buf) = &mut self.output_buf {
+            buf.push_str(line);
+            buf.push('\n');
+        } else if !self.quiet {
+            #[cfg(not(target_arch = "wasm32"))]
             println!("{line}");
+            #[cfg(target_arch = "wasm32")]
+            let _ = line;
         }
     }
 
@@ -255,6 +296,7 @@ impl Vm {
     /// Uses a process-wide start instant so all clock readers (the VM and
     /// the scheduler) share the same timebase — deadlines are computed and
     /// compared against one epoch, never two.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn now_mono_ms(&self) -> i64 {
         mono_ms()
     }
@@ -1018,15 +1060,26 @@ impl Vm {
                 Ok(Value::Unit)
             }
             "std.io.read_line" => {
-                let mut buf = String::new();
-                match std::io::stdin().read_line(&mut buf) {
-                    Ok(_) => {
-                        // Strip the trailing newline (and a carriage return
-                        // from CRLF input); EOF yields the empty string.
-                        let line = buf.trim_end_matches('\n').trim_end_matches('\r');
-                        Ok(Value::Str(line.into()))
+                // T16 (D8, wasm playground): interactive input is not available
+                // in the browser; the stub returns an empty string. Native
+                // behavior is unchanged.
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = &args;
+                    Ok(Value::Str("".into()))
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let mut buf = String::new();
+                    match std::io::stdin().read_line(&mut buf) {
+                        Ok(_) => {
+                            // Strip the trailing newline (and a carriage return
+                            // from CRLF input); EOF yields the empty string.
+                            let line = buf.trim_end_matches('\n').trim_end_matches('\r');
+                            Ok(Value::Str(line.into()))
+                        }
+                        Err(_) => Ok(Value::Str("".into())),
                     }
-                    Err(_) => Ok(Value::Str("".into())),
                 }
             }
             "std.str.len" => self.with_str(&args, |s| Ok(Value::Int(s.chars().count() as i64))),
@@ -1131,9 +1184,16 @@ impl Vm {
                 _ => Err(RuntimeErrorKind::StackShape),
             },
             "std.time.now_millis" => {
-                match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
-                    Ok(d) => Ok(Value::Int(d.as_millis() as i64)),
-                    Err(_) => Ok(Value::Int(0)),
+                #[cfg(target_arch = "wasm32")]
+                {
+                    Ok(Value::Int(0))
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+                        Ok(d) => Ok(Value::Int(d.as_millis() as i64)),
+                        Err(_) => Ok(Value::Int(0)),
+                    }
                 }
             }
             // 0.0.4 T06: cooperative executor builtins. `std.async.run` spawns
@@ -1215,7 +1275,7 @@ impl Vm {
                     Some(Value::Int(n)) if *n >= 0 => *n,
                     // Negative (or non-int) sleep behaves as a zero delay; typeck
                     // guarantees an int, so a non-int is defensive.
-                    Some(Value::Int(_)) => return Ok(Value::Unit),
+                    Some(Value::Int(_)) => 0,
                     _ => return Err(RuntimeErrorKind::StackShape),
                 };
                 // Record the deadline only when executing an async *body* —
@@ -1228,10 +1288,20 @@ impl Vm {
                     // (function id, instruction pointer of the Suspend that follows).
                     // The Call to sleep has already advanced the caller's ip to the
                     // next instruction (the Suspend), so `frame.ip` is that ip.
-                    let now = self.now_mono_ms();
                     let fid = frame.func.0 as usize;
                     let ip = frame.ip;
-                    self.sleep_deadline = Some((fid, ip, now + millis));
+                    // T16 (D8, wasm playground): timers return immediately in the
+                    // browser. Use a sentinel so `Suspend` continues without
+                    // parking/yielding, matching "immediately returns" while the
+                    // native path keeps a real cooperative deadline.
+                    #[cfg(target_arch = "wasm32")]
+                    let deadline = {
+                        let _ = millis;
+                        i64::MIN
+                    };
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let deadline = self.now_mono_ms() + millis;
+                    self.sleep_deadline = Some((fid, ip, deadline));
                 }
                 Ok(Value::Unit)
             }
@@ -2614,6 +2684,20 @@ impl Vm {
                 // `resume_chain`.
                 // Capture the current frame's identity BEFORE suspend_chain pops it.
                 let suspend_frame = self.frames.last().copied();
+                // T16 (D8, wasm playground): `std.io.sleep` returns immediately.
+                // The compiler still emits a trailing `Suspend` in async bodies;
+                // consume the wasm sentinel before detaching so sleep becomes a
+                // no-op instead of an extra cooperative yield.
+                if let Some(frame) = suspend_frame
+                    && let Some((func_id, suspend_ip, deadline)) = self.sleep_deadline
+                {
+                    let cur_fid = frame.func.0 as usize;
+                    let cur_ip = frame.ip;
+                    if func_id == cur_fid && suspend_ip == cur_ip && deadline == i64::MIN {
+                        self.sleep_deadline = None;
+                        return Ok(());
+                    }
+                }
                 let chain = self.suspend_chain(ip)?;
                 // Consume a sleep deadline only if it was recorded for this
                 // exact suspension point (function + ip). A stale deadline from a

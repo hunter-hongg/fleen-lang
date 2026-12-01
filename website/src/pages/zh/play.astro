@@ -1,9 +1,10 @@
 ---
-import StubPage from '../../components/StubPage.astro';
+// T16 (D7, D8, P1)：浏览器内演练场 — 固定片段，运行看输出。无编辑器（P2）。
+// 在 Web Worker 中执行，2 秒硬超时。
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import PlaygroundP1 from '../../components/PlaygroundP1.astro';
 ---
-<StubPage
-  title="演练场"
-  description="Fleen 演练场——尚未上线。"
-  note="浏览器内演练场（wasm + Web Worker，2 秒硬超时）是 T16，尚未构建。在此之前请本地运行 Fleen——本页不提供浏览器内执行。"
-  links={[{ label: '快速开始', href: '/zh/docs/quickstart' }]}
-/>
+
+<StarlightPage frontmatter={{ title: '演练场', description: '在浏览器中运行 Fleen 片段。代码在 Web Worker 中本地执行，2 秒硬超时。' }}>
+  <PlaygroundP1 locale="zh" />
+</StarlightPage>

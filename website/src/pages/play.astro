@@ -1,9 +1,10 @@
 ---
-import StubPage from '../components/StubPage.astro';
+// T16 (D7, D8, P1): in-browser playground — fixed snippets, run -> see output.
+// No editor (P2). Execution in Web Worker with 2s hard timeout.
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import PlaygroundP1 from '../components/PlaygroundP1.astro';
 ---
-<StubPage
-  title="Playground"
-  description="Fleen playground — not yet available."
-  note="The in-browser playground (wasm + Web Worker, hard 2s timeout) is T16 and not built yet. Until then, run Fleen locally — no browser execution is offered here."
-  links={[{ label: 'Quickstart', href: '/docs/quickstart' }]}
-/>
+
+<StarlightPage frontmatter={{ title: 'Playground', description: 'Run Fleen snippets in your browser. Code executes locally in a Web Worker with a 2s timeout.' }}>
+  <PlaygroundP1 locale="en" />
+</StarlightPage>

@@ -1,0 +1,16 @@
+[package]
+name = "fleen-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fleen compiler + VM compiled to WebAssembly for the browser playground (website T16, D7/D8)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fleen-compiler = { path = "../fleen-compiler" }
+fleen-vm = { path = "../fleen-vm" }
+fleen-verify = { path = "../fleen-verify" }
+wasm-bindgen = "0.2"
