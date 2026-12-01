@@ -1,0 +1,15 @@
+- id: mem-spec-crate-structure
+  rule: "When adding a new workspace crate or top-level repo structure item in this repo, update SPEC.md §1 Repository Structure tree and Crate Responsibilities table in the same change; verify against Cargo.toml members before commit."
+  tags: [reusable-pattern, env-fact, repo-structure, spec]
+  confidence: high
+  source_case: cases/2026-12-01-website-t16-playground-review.md
+  last_verified_at: 2026-12-01
+  hit_count: 0
+
+- id: mem-web-playground-base-url
+  rule: "Website playground worker and client script URLs must not hardcode site-root absolute paths; derive them from document.currentScript.src or import.meta.env.BASE_URL so non-root deployments work."
+  tags: [reusable-pattern, env-fact, website, playground, astro]
+  confidence: high
+  source_case: cases/2026-12-01-website-t16-playground-review.md
+  last_verified_at: 2026-12-01
+  hit_count: 0

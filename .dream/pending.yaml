@@ -1,0 +1,17 @@
+- id: pend-wasm-sleep-suspend-sentinel
+  rule: "When stubbing std.io.sleep as immediate-return on wasm32, if async lowering still emits a trailing Suspend, consume a wasm-only sentinel before detaching so the Suspend does not become an extra cooperative yield."
+  tags: [reusable-pattern, env-fact, wasm, vm, async]
+  confidence: medium
+  source_case: cases/2026-12-01-website-t16-playground-review.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2026-12-31
+
+- id: pend-worker-timeout-browser-smoke
+  rule: "Do not treat static string/artifact assertions as proof of Web Worker hard-timeout termination/reuse; keep a browser manual smoke or automated browser test for T16-like acceptance."
+  tags: [uncertain, testing, website, playground]
+  confidence: medium
+  source_case: cases/2026-12-01-website-t16-playground-review.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2026-12-31

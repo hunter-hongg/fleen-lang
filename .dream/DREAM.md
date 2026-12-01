@@ -1,0 +1,7 @@
+# Dream · 跨任务复盘机制
+
+本目录是跨任务复盘日志与长期记忆的落盘位置：手动触发 `dreaming` skill，对已完成任务做结构化复盘；无验证信号的结论只进 `pending.yaml`，不进 `memory.yaml`。
+
+## 复盘日志索引（append-only）
+
+- 2026-12-01 · WebSite T16 审查/修复/推送 → 写入 2 条到 memory，2 条进 pending，案例见 cases/2026-12-01-website-t16-playground-review.md

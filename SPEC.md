@@ -1221,3 +1221,11 @@ bump (0.0.11 in `Cargo.toml` / `std/VERSION`). Release publication (tag + archiv
 | Git | Conventional Commits |
 | Prohibited | unwrap, panic, global mutability, skipping phases |
 | Semicolon | required in 0.0.1 `;`; optional from 0.0.2 (ASI) |
+
+---
+
+## 17. Memory & Reflection
+
+- 复盘机制见 `.dream/DREAM.md`：手动触发（`dreaming` skill），对已完成任务做结构化复盘。
+- 任务执行前的可复用规则从 `.dream/memory.yaml` 检索；命中失败需降权。
+- 铁律：无验证信号的结论只进 `.dream/pending.yaml`，不进 `memory.yaml`。
