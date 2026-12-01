@@ -1,6 +1,9 @@
-// T16 (D7): Fleen playground executor. Runs entirely inside a Web Worker;
-// the main thread never executes compiler code. The worker is terminated and
-// recreated on timeout (2s hard limit) so `while true {}` cannot wedge the page.
+// T16 (D7) + T17 (D8): Fleen playground executor. Runs entirely inside a
+// Web Worker; the main thread never executes compiler code. The worker is
+// terminated and recreated on timeout (2s hard limit) so `while true {}`
+// cannot wedge the page. T17: results carry structured diagnostics
+// (stage / message / line / col) so the /play editor can render clickable
+// error locations; P1 callers ignore the `diagnostics` field.
 import init, { run as runFleen } from './pkg/fleen_wasm.js';
 
 let ready = false;
@@ -15,6 +18,19 @@ const initPromise = init()
     self.postMessage({ type: 'init-error', error: initError });
   });
 
+// T17: normalize a wasm Diagnostics array to plain objects. Each entry is
+// `{ stage, message, line, col }` where line/col are 1-based numbers or
+// null. Empty when the run succeeded.
+function normalizeDiagnostics(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  return raw.map((d) => ({
+    stage: String(d && d.stage ? d.stage : ''),
+    message: String(d && d.message ? d.message : ''),
+    line: d && d.line != null ? Number(d.line) : null,
+    col: d && d.col != null ? Number(d.col) : null,
+  }));
+}
+
 self.onmessage = async (event) => {
   const msg = event.data || {};
   if (msg.type !== 'run') return;
@@ -26,6 +42,7 @@ self.onmessage = async (event) => {
       stdout: '',
       stderr: `playground init failed: ${initError}`,
       exit_code: 1,
+      diagnostics: [],
     });
     return;
   }
@@ -37,6 +54,7 @@ self.onmessage = async (event) => {
       stdout: out.stdout,
       stderr: out.stderr,
       exit_code: out.exit_code,
+      diagnostics: normalizeDiagnostics(out.diagnostics),
     });
   } catch (err) {
     self.postMessage({
@@ -45,6 +63,7 @@ self.onmessage = async (event) => {
       stdout: '',
       stderr: `playground internal error: ${String(err && err.stack ? err.stack : err)}`,
       exit_code: 1,
+      diagnostics: [],
     });
   }
 };

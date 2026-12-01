@@ -3,6 +3,11 @@
 //! Compiles and executes a single `.fln` source in the browser. The worker
 //! owns this module; the main thread never runs compiler code. Std is the
 //! compile-time embedded copy (no network fetch at runtime).
+//!
+//! T17 (D8): `run` additionally returns structured diagnostics
+//! (`RunOutput::diagnostics`), so the `/play` editor can render clickable
+//! error locations (line/col/message). P1 callers that only need
+//! `stdout`/`stderr`/`exit_code` are unaffected.
 
 use std::path::Path;
 
@@ -12,12 +17,69 @@ use fleen_vm::diag::render_runtime_error_colored;
 use fleen_vm::value::Value;
 use fleen_vm::vm::Vm;
 
+/// One structured diagnostic: a stage name, a human-readable message, and a
+/// 1-based line/col location into the source (None when the stage has no
+/// location, e.g. synthetic spans or codegen/verify stages).
+#[wasm_bindgen]
+#[derive(Clone)]
+pub struct Diagnostics {
+    /// The failing stage: "lex", "parse", "resolve", "typeck", "lower",
+    /// "codegen", "verify", or "runtime".
+    stage: String,
+    /// The error message (stage-prefixed for compile stages).
+    message: String,
+    /// 1-based line number, when the diagnostic carries a source location.
+    line: Option<u32>,
+    /// 1-based column, when the diagnostic carries a source location.
+    col: Option<u32>,
+}
+
+impl Diagnostics {
+    fn new(
+        stage: impl Into<String>,
+        message: impl Into<String>,
+        line: Option<u32>,
+        col: Option<u32>,
+    ) -> Self {
+        Self {
+            stage: stage.into(),
+            message: message.into(),
+            line,
+            col,
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl Diagnostics {
+    #[wasm_bindgen(getter)]
+    pub fn stage(&self) -> String {
+        self.stage.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn message(&self) -> String {
+        self.message.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn line(&self) -> Option<u32> {
+        self.line
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn col(&self) -> Option<u32> {
+        self.col
+    }
+}
+
 /// Result of running a Fleen source in the playground.
 #[wasm_bindgen]
 pub struct RunOutput {
     stdout: String,
     stderr: String,
     exit_code: i32,
+    diagnostics: Vec<Diagnostics>,
 }
 
 #[wasm_bindgen]
@@ -39,41 +101,68 @@ impl RunOutput {
     pub fn exit_code(&self) -> i32 {
         self.exit_code
     }
+
+    /// Structured diagnostics (empty when the run succeeded; at least one
+    /// entry when it failed). P1 callers that only need `stdout`/`stderr`/
+    /// `exit_code` are unaffected.
+    #[wasm_bindgen(getter)]
+    pub fn diagnostics(&self) -> Vec<Diagnostics> {
+        self.diagnostics.clone()
+    }
 }
 
-fn err_output(stderr: String, stdout: String) -> RunOutput {
+fn err_output(stderr: String, stdout: String, diagnostics: Vec<Diagnostics>) -> RunOutput {
     RunOutput {
         stdout,
         stderr,
+        diagnostics,
         exit_code: 1,
     }
 }
 
 /// Compile, verify and execute a single Fleen source file.
 ///
-/// Returns `{ stdout, stderr, exit_code }`. Execution is synchronous; the
-/// caller (a Web Worker) is responsible for the hard timeout (D7).
+/// Returns `{ stdout, stderr, exit_code, diagnostics }`. Execution is
+/// synchronous; the caller (a Web Worker) is responsible for the hard
+/// timeout (D7).
 #[wasm_bindgen]
 pub fn run(source: &str) -> RunOutput {
-    let module = match fleen_compiler::compile(source) {
-        Ok(m) => m,
-        Err(e) => return err_output(format!("Compile error: {e}"), String::new()),
-    };
+    match fleen_compiler::compile(source) {
+        Ok(module) => run_after_codegen(module, source),
+        Err(e) => {
+            let diags = summarize_compile_err(&e, source);
+            let rendered = format!("Compile error: {e}");
+            err_output(rendered, String::new(), diags)
+        }
+    }
+}
 
+/// After successful codegen: verify + execute, returning a `RunOutput` with
+/// any runtime diagnostics.
+fn run_after_codegen(module: fleen_compiler::codegen::Bytecode, source: &str) -> RunOutput {
     if let Err(e) = fleen_verify::verify(&module) {
-        return err_output(format!("verify: FAIL: {e}"), String::new());
+        return err_output(
+            format!("verify: FAIL: {e}"),
+            String::new(),
+            vec![Diagnostics::new(
+                "verify",
+                format!("verify: FAIL: {e}"),
+                None,
+                None,
+            )],
+        );
     }
 
     let mut vm = Vm::new(module).with_capture_output();
     match vm.run() {
-        // 0.0.2 U09 (D8): an entry Result::Err propagates out of execution.
         Ok(Value::Err(e)) => {
             let stdout = vm.take_output();
-            err_output(format!("error: {e}"), stdout)
+            err_output(format!("error: {e}"), stdout, Vec::new())
         }
         Ok(_) => RunOutput {
             stdout: vm.take_output(),
             stderr: String::new(),
+            diagnostics: Vec::new(),
             exit_code: 0,
         },
         Err(e) => {
@@ -82,14 +171,114 @@ pub fn run(source: &str) -> RunOutput {
                 return RunOutput {
                     stdout,
                     stderr: String::new(),
+                    diagnostics: Vec::new(),
                     exit_code: code as i32,
                 };
             }
             let stderr =
                 render_runtime_error_colored(Path::new("playground.fln"), Some(source), &e, false);
             let stdout = vm.take_output();
-            err_output(stderr, stdout)
+            let diags = match e.span {
+                Some((start, _end)) => {
+                    let (l, c) = fleen_compiler::diag::line_col(source, start);
+                    vec![Diagnostics::new(
+                        "runtime",
+                        stderr.clone(),
+                        Some(l),
+                        Some(c),
+                    )]
+                }
+                None => vec![Diagnostics::new("runtime", stderr.clone(), None, None)],
+            };
+            err_output(stderr, stdout, diags)
         }
+    }
+}
+
+/// Convert a span into 1-based (line, col) into `source`, or (None, None)
+/// when the span is synthetic (no source position).
+fn line_col_of_span(
+    source: &str,
+    span: &fleen_compiler::lexer::Span,
+) -> (Option<u32>, Option<u32>) {
+    if span.is_synthetic() {
+        return (None, None);
+    }
+    let (l, c) = fleen_compiler::diag::line_col(source, span.start);
+    (Some(l), Some(c))
+}
+
+/// Build the structured diagnostics for a compile-stage error list.
+fn diags_for_lex_errors(
+    errors: &[fleen_compiler::lexer::LexError],
+    source: &str,
+) -> Vec<Diagnostics> {
+    errors
+        .iter()
+        .map(|e| {
+            let (l, c) = line_col_of_span(source, &e.span);
+            Diagnostics::new("lex", format!("lex: {e}"), l, c)
+        })
+        .collect()
+}
+
+fn diags_for_parse_err(e: &fleen_compiler::parser::ParseError, source: &str) -> Vec<Diagnostics> {
+    let (l, c) = line_col_of_span(source, &e.span);
+    vec![Diagnostics::new("parse", format!("parse: {e}"), l, c)]
+}
+
+fn diags_for_resolve_errors(
+    errors: &[fleen_compiler::resolver::error::ResolveError],
+    source: &str,
+) -> Vec<Diagnostics> {
+    errors
+        .iter()
+        .map(|e| {
+            let (l, c) = line_col_of_span(source, &e.span);
+            Diagnostics::new("resolve", format!("resolve: {e}"), l, c)
+        })
+        .collect()
+}
+
+fn diags_for_typeck_errors(
+    errors: &[fleen_compiler::typeck::error::TypeckError],
+    source: &str,
+) -> Vec<Diagnostics> {
+    errors
+        .iter()
+        .map(|e| {
+            let (l, c) = line_col_of_span(source, &e.span);
+            Diagnostics::new("typeck", format!("typeck: {e}"), l, c)
+        })
+        .collect()
+}
+
+fn diags_for_lower_err(e: &fleen_compiler::lower::LowerError, source: &str) -> Vec<Diagnostics> {
+    let (l, c) = line_col_of_span(source, &e.span);
+    vec![Diagnostics::new("lower", format!("lower: {e}"), l, c)]
+}
+
+/// For a `CompileError` from `fleen_compiler::compile`, build the structured
+/// diagnostics (spans point into the user file).
+fn summarize_compile_err(e: &fleen_compiler::CompileError, source: &str) -> Vec<Diagnostics> {
+    match e {
+        fleen_compiler::CompileError::Lex(errors) => diags_for_lex_errors(errors, source),
+        fleen_compiler::CompileError::Parse(err) => diags_for_parse_err(err, source),
+        fleen_compiler::CompileError::Resolve(errors) => diags_for_resolve_errors(errors, source),
+        fleen_compiler::CompileError::Typeck(errors) => diags_for_typeck_errors(errors, source),
+        fleen_compiler::CompileError::Lower(err) => diags_for_lower_err(err, source),
+        fleen_compiler::CompileError::Codegen(err) => vec![Diagnostics::new(
+            "codegen",
+            format!("codegen: {err}"),
+            None,
+            None,
+        )],
+        fleen_compiler::CompileError::StdResolve(err) => vec![Diagnostics::new(
+            "std",
+            format!("std resolve: {err}"),
+            None,
+            None,
+        )],
     }
 }
 
@@ -103,22 +292,32 @@ mod tests {
         assert_eq!(out.exit_code(), 0);
         assert_eq!(out.stdout(), "hello\n");
         assert_eq!(out.stderr(), "");
+        assert!(out.diagnostics().is_empty());
     }
 
     #[test]
-    fn run_compile_error() {
+    fn run_compile_error_has_parse_diagnostic() {
         let out = run("func main() {");
         assert_eq!(out.exit_code(), 1);
         assert!(out.stderr().contains("Compile error"));
+        let diags = out.diagnostics();
+        assert!(!diags.is_empty());
+        assert_eq!(diags[0].stage(), "parse");
+        assert!(diags[0].message().contains("parse"));
+        assert!(diags[0].line().is_some());
+        assert!(diags[0].col().is_some());
     }
 
     #[test]
-    fn run_runtime_error() {
+    fn run_runtime_error_has_runtime_diagnostic() {
         let out = run("func main() { x = 1 / 0; print(x as string) }");
         assert_eq!(out.exit_code(), 1);
         assert!(
             out.stderr().contains("division by zero") || out.stderr().contains("runtime error")
         );
+        let diags = out.diagnostics();
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].stage(), "runtime");
     }
 
     #[test]
@@ -128,15 +327,23 @@ mod tests {
         );
         assert_eq!(out.exit_code(), 0);
         assert_eq!(out.stdout(), "55\n");
+        assert!(out.diagnostics().is_empty());
     }
 
     #[test]
-    fn run_while_true_acceptance_smoke() {
-        // T16 acceptance: "while true {}" must be terminable by the 2s worker
-        // timeout. The Rust run() itself is synchronous and would loop forever;
-        // this test only verifies the timeout case is a valid, compilable program
-        // by compiling+verifying (not executing). The worker terminate path is
-        // enforced by the browser P1 and static checks.
+    fn run_typeck_error_has_typeck_diagnostic() {
+        let out = run("func main() { print(1 + \"x\") }");
+        assert_eq!(out.exit_code(), 1);
+        let diags = out.diagnostics();
+        assert!(!diags.is_empty());
+        assert_eq!(diags[0].stage(), "typeck");
+        assert!(diags[0].line().is_some());
+    }
+
+    #[test]
+    fn while_true_is_a_valid_program() {
+        // T16 acceptance: `while true {}` is a valid, compilable program
+        // (the worker's 2s hard timeout is what stops it, not the compiler).
         let src = "func main() {\n    while true { }\n}\n";
         let module = fleen_compiler::compile(src).expect("while true compiles");
         fleen_verify::verify(&module).expect("while true verifies");

@@ -1,7 +1,9 @@
 ---
-// T16 (D7, D8, P1): in-browser playground — fixed snippets, run -> see output,
-// no editor. Code executes in a Web Worker; 2s hard timeout terminates and
-// recreates the worker so `while true {}` cannot wedge the page.
+// T16 (D7, D8, P1) + T17 (D8, P2): in-browser playground.
+// P1: fixed snippets, run -> see output.
+// P2 (T17): full editor + run + preset examples + structured diagnostics
+//   (line/col/message) rendered below the editor. Single-file scope only;
+//   `import` shows a clear hint rather than silently failing.
 import { HOME } from '../config/homepage.js';
 import PlaygroundRunControls from './PlaygroundRunControls.astro';
 
@@ -15,25 +17,87 @@ const playgroundScript = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/playgro
 
 const T = zh
   ? {
-      intro: '浏览器内演练场（P1）：固定片段，点击运行查看输出。代码在浏览器本地执行，不离开设备。',
-      noEditor: '当前为 P1：无编辑器。完整编辑器、诊断与预置示例属于 T17/P2。',
+      intro: '浏览器内演练场：编辑、运行、查看输出与诊断。代码在浏览器本地执行，不离开设备。',
+      p1: 'P1 固定片段',
+      p2: 'P2 编辑器',
       run: '运行',
       running: '运行中…',
       output: '输出',
       timeoutTitle: '超时验收',
       timeoutNote: '“while true {}” 必须在 2 秒内被终止，且页面仍可再次运行其它片段（T16 验收）。',
       snippetsTitle: '固定片段',
+      presetLabel: '预置示例',
+      presetsTitle: '预置示例',
+      editorPlaceholder: '在此输入 Fleen 代码…',
+      diagTitle: '诊断',
+      diagEmpty: '无诊断。',
+      importHint: '提示：演练场仅支持单文件。`import` 语句将在运行时报错（模块导入属于 P3 多文件演练场，D8）。',
+      localNote: '代码在浏览器内本地执行，不离开设备。',
+      localNoteZh: '代码在浏览器内本地执行，不离开设备。',
     }
   : {
-      intro: 'In-browser playground (P1): fixed snippets, run to see output. Code runs locally in your browser and never leaves your device.',
-      noEditor: 'This is P1: no editor. Full editor, diagnostics, and presets are T17/P2.',
+      intro: 'In-browser playground: edit, run, and inspect output and diagnostics. Code runs locally in your browser and never leaves your device.',
+      p1: 'P1 fixed snippets',
+      p2: 'P2 editor',
       run: 'Run',
       running: 'Running…',
       output: 'Output',
       timeoutTitle: 'Timeout acceptance',
       timeoutNote: '"while true {}" must be terminated within 2s, and the page must remain able to run other snippets (T16 acceptance).',
       snippetsTitle: 'Fixed snippets',
+      presetLabel: 'Preset examples',
+      presetsTitle: 'Preset examples',
+      editorPlaceholder: 'Type Fleen code here…',
+      diagTitle: 'Diagnostics',
+      diagEmpty: 'No diagnostics.',
+      importHint: 'Note: the playground is single-file only. `import` statements will fail at runtime (module imports are P3, D8).',
+      localNote: 'Code runs locally in your browser and never leaves your device.',
+      localNoteZh: 'Code runs locally in your browser and never leaves your device.',
     };
+
+// T17 P2 preset examples: single-file only (D8). Each has a label, source,
+// and optional expectedNote describing what the user should see.
+// The `error` preset is intentionally broken to demonstrate diagnostics.
+const P2_PRESETS = [
+  {
+    key: 'hello',
+    label: zh ? 'Hello' : 'Hello',
+    source: `func main() {\n    print("Hello, Fleen!")\n}\n`,
+  },
+  {
+    key: 'fib',
+    label: 'fib',
+    source: `func fib(n: int): int {\n    if n < 2 { n }\n    elif n == 2 { 1 }\n    else { fib(n - 1) + fib(n - 2) }\n}\n\nfunc main() {\n    print(fib(10) as string)\n}\n`,
+  },
+  {
+    key: 'chooseExhaustive',
+    label: zh ? 'choose 穷尽匹配' : 'choose exhaustive',
+    source: `enum Shape {\n    Point,\n    Circle(float),\n}\n\nfunc area(s: Shape): float {\n    choose move s {\n        when Point { 0.0 }\n        when Circle(r) { 3.14159 * r * r }\n    }\n}\n\nfunc main() {\n    print(area(Shape.Circle(2.0)) as string)\n}\n`,
+  },
+  {
+    key: 'ownership',
+    label: zh ? 'move/clone 所有权' : 'move/clone ownership',
+    source: `func main() {\n    owner = "vm"\n    keeper = move owner\n    twin = clone keeper\n    print("moved: ", keeper, " / cloned: ", twin)\n}\n`,
+  },
+  {
+    key: 'async',
+    label: zh ? 'async 双任务' : 'async two tasks',
+    source: `import std.async\nimport std.io\n\nasync func task(name: string, n: int): int {\n    std.io.println(name, " starts at ", n as string)\n    std.io.sleep(1)\n    std.io.println(name, " finishes at ", n as string)\n    n\n}\n\nfunc main() {\n    r1 = task("A", 1)\n    r2 = task("B", 2)\n    std.async.run([r1, r2])\n    std.io.println("done")\n}\n`,
+  },
+  {
+    key: 'mapStd',
+    label: 'std.map',
+    source: `import std.map\n\nfunc main() {\n    m = map { 1 -> "one", 2 -> "two", 3 -> "three" }\n    print("len:", std.map.len(m) as string)\n    r = m[2]\n    choose move r {\n        when Ok(v) { print("m[2] =", v) }\n        when Err(e) { print("m[2] err:", e) }\n    }\n}\n`,
+  },
+  {
+    key: 'error',
+    label: zh ? '故意报错' : 'intentional error',
+    source: `func main() {\n    x = 1 + "two"\n    print(x)\n}\n`,
+    note: zh
+      ? '类型错误：int 不能与 string 相加。诊断面板会显示行列号。'
+      : 'Type error: int cannot be added to string. The diagnostics panel shows the line and column.',
+  },
+];
 
 const snippets = [
   HOME.playground.hero,
@@ -44,10 +108,49 @@ const snippets = [
 ];
 const timeoutCase = HOME.playground.infiniteLoop;
 ---
-<div class="t16-play" data-locale={locale}>
-  <p class="t16-play-intro">{T.intro}</p>
-  <p class="t16-play-note">{T.noEditor}</p>
+<div class="t17-play" data-t17-play data-locale={locale}>
+  <p class="t17-intro">{T.intro}</p>
+  <p class="t17-local-note" data-t17-local-note>🔒 {T.localNote}</p>
 
+  <!-- T17 P2: full editor + run + presets + diagnostics -->
+  <h2>{T.p2}</h2>
+  <div class="t17-p2-grid">
+    <div class="t17-editor-col">
+      <label class="t17-preset-label" for="t17-preset-select">{T.presetLabel}</label>
+      <select id="t17-preset-select" class="t17-preset-select" data-t17-presets>
+        {P2_PRESETS.map((p) => (
+          <option
+            value={p.key}
+            data-source={p.source}
+            selected={p.key === 'hello'}
+          >{p.label}{p.note ? ` — ${p.note}` : ''}</option>
+        ))}
+      </select>
+      <textarea
+        id="t17-editor"
+        class="t17-editor"
+        data-t17-editor
+        placeholder={T.editorPlaceholder}
+        spellcheck={false}
+        rows={14}
+      >
+{P2_PRESETS[0].source}
+      </textarea>
+      <p class="t17-import-hint" data-t17-import-hint hidden>{T.importHint}</p>
+    </div>
+    <div class="t17-output-col">
+      <button type="button" class="t09-btn t09-btn-primary t17-run" data-t17-run>
+        ▶ {T.run}
+      </button>
+      <pre class="t17-output" data-t17-output data-running-text={T.running} aria-live="polite">
+{zh ? '运行后输出显示在此处。' : 'Output will appear here after running.'}
+      </pre>
+      <h3 class="t17-diag-title">{T.diagTitle}</h3>
+      <div class="t17-diags" data-t17-diags aria-live="polite"></div>
+    </div>
+  </div>
+
+  <!-- P1: fixed snippets (unchanged from T16) -->
   <h2>{T.snippetsTitle}</h2>
   <div class="t16-play-grid">
     {snippets.map((s) => (
@@ -79,3 +182,161 @@ const timeoutCase = HOME.playground.infiniteLoop;
 </div>
 
 <script is:inline src={playgroundScript}></script>
+
+<style>
+  /* T17 P2 styles */
+  .t17-play { box-sizing: border-box; }
+  .t17-intro { color: var(--sl-color-gray-3); margin-block: 0.25rem 1rem; }
+  .t17-local-note {
+    font-size: 0.85rem;
+    color: var(--sl-color-gray-3);
+    background: var(--sl-color-gray-6, rgba(127,127,127,0.08));
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.375rem;
+    padding: 0.5rem 0.75rem;
+    margin-block: 0.5rem 1.5rem;
+  }
+  .t17-p2-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+    align-items: start;
+    margin-block: 1rem 2rem;
+  }
+  @media (min-width: 56rem) {
+    .t17-p2-grid { grid-template-columns: 1fr 1fr; }
+  }
+  .t17-editor-col, .t17-output-col { min-width: 0; }
+  .t17-preset-label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-block-end: 0.375rem;
+  }
+  .t17-preset-select {
+    width: 100%;
+    margin-block-end: 0.75rem;
+    font-size: 0.9rem;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.375rem;
+    background: var(--sl-color-gray-6, rgba(127,127,127,0.08));
+    color: inherit;
+  }
+  .t17-editor {
+    width: 100%;
+    min-height: 14rem;
+    font-family: var(--sl-font-mono, monospace);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    padding: 0.75rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.375rem;
+    background: var(--sl-color-gray-6, rgba(127,127,127,0.08));
+    color: inherit;
+    resize: vertical;
+    box-sizing: border-box;
+  }
+  .t17-import-hint {
+    font-size: 0.8rem;
+    color: var(--sl-color-accent, #2dd4bf);
+    margin-block-start: 0.5rem;
+  }
+  .t17-run { margin-block-end: 0.75rem; }
+  .t17-output {
+    font-family: var(--sl-font-mono, monospace);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    padding: 0.75rem;
+    min-height: 4rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.375rem;
+    background: var(--sl-color-gray-6, rgba(127,127,127,0.08));
+    white-space: pre-wrap;
+    overflow-x: auto;
+  }
+  .t17-output[data-state="ok"] { border-color: var(--sl-color-success, #22c55e); }
+  .t17-output[data-state="error"] { border-color: var(--sl-color-danger, #ef4444); }
+  .t17-diag-title {
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin-block: 0.75rem 0.25rem;
+  }
+  .t17-diags {
+    font-family: var(--sl-font-mono, monospace);
+    font-size: 0.8rem;
+    line-height: 1.4;
+    min-height: 1.5rem;
+  }
+  .t17-diag {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem;
+    margin-block: 0.15rem;
+    background: rgba(239, 68, 68, 0.1);
+    border-left: 3px solid var(--sl-color-danger, #ef4444);
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+  .t17-diag:hover { background: rgba(239, 68, 68, 0.2); }
+  .t17-diag-loc {
+    color: var(--sl-color-danger, #ef4444);
+    font-weight: 600;
+    min-width: 3.5rem;
+    flex-shrink: 0;
+  }
+  .t17-diag-msg { color: inherit; }
+
+  /* P1 styles (carried over from T16) */
+  .t16-play-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    margin-block: 1rem 1.5rem;
+  }
+  @media (min-width: 40rem) {
+    .t16-play-grid { grid-template-columns: 1fr 1fr; }
+  }
+  .t16-play-card {
+    background: var(--sl-color-gray-6, rgba(127,127,127,0.08));
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.5rem;
+    padding: 1rem;
+  }
+  .t16-play-card-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin-block: 0 0.5rem;
+  }
+  .t16-play-note {
+    color: var(--sl-color-gray-3);
+    font-size: 0.85rem;
+  }
+  .t16-run-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-block: 0.5rem;
+  }
+  .t16-run-hint {
+    font-size: 0.8rem;
+    color: var(--sl-color-gray-3);
+  }
+  .t16-output {
+    font-family: var(--sl-font-mono, monospace);
+    font-size: 0.8rem;
+    line-height: 1.5;
+    padding: 0.5rem 0.75rem;
+    min-height: 2.5rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.375rem;
+    background: var(--sl-color-gray-6, rgba(127,127,127,0.08));
+    white-space: pre-wrap;
+    overflow-x: auto;
+    margin-block: 0;
+  }
+  .t16-output[data-state="ok"] { border-color: var(--sl-color-success, #22c55e); }
+  .t16-output[data-state="error"] { border-color: var(--sl-color-danger, #ef4444); }
+  .t09-code { margin-block: 0; }
+  .t09-code-sm { font-size: 0.8rem; }
+</style>

@@ -863,6 +863,32 @@ await assertNoHorizontalScrollAt375();
   if (!workerJs.includes('fleen_wasm')) fail('T16: worker missing wasm import');
   if (!workerJs.includes("postMessage")) fail('T16: worker missing postMessage');
   console.log('T16: playground P1 pages, worker, wasm artifacts, and timeout guard verified');
+
+  // ---- T17 — /play P2: editor + diagnostics + presets ----
+  const t17Play = ['play/index.html', 'zh/play/index.html'].map((rel) =>
+    readFileSync(join(dist, rel), 'utf8'),
+  );
+  for (const html of t17Play) {
+    if (!html.includes('data-t17-play')) fail('T17: /play missing data-t17-play container');
+    if (!html.includes('data-t17-editor')) fail('T17: /play missing editor textarea');
+    if (!html.includes('data-t17-run')) fail('T17: /play missing run button');
+    if (!html.includes('data-t17-output')) fail('T17: /play missing output area');
+    if (!html.includes('data-t17-diags')) fail('T17: /play missing diagnostics panel');
+    if (!html.includes('data-t17-presets')) fail('T17: /play missing preset examples dropdown');
+    if (!html.includes('data-t17-import-hint')) fail('T17: /play missing import hint');
+    if (!html.includes('data-t17-local-note')) fail('T17: /play missing "local only" notice');
+  }
+  const t17Js = readFileSync(join(dist, 'playground/playground.js'), 'utf8');
+  if (!t17Js.includes('data-t17-editor')) fail('T17: playground.js missing editor wiring');
+  if (!t17Js.includes('diagnostics')) fail('T17: playground.js missing diagnostics field');
+  if (!t17Js.includes('renderDiagnostics')) fail('T17: playground.js missing renderDiagnostics');
+  if (!t17Js.includes('#code=')) fail('T17: playground.js missing URL hash code sharing');
+  const t17Worker = readFileSync(join(dist, 'playground/worker.js'), 'utf8');
+  if (!t17Worker.includes('diagnostics')) fail('T17: worker.js missing diagnostics passthrough');
+  // wasm RunOutput type definition must expose diagnostics
+  const t17Dts = readFileSync(join(dist, 'playground/pkg/fleen_wasm.d.ts'), 'utf8');
+  if (!t17Dts.includes('diagnostics')) fail('T17: fleen_wasm.d.ts missing diagnostics accessor');
+  console.log('T17: /play P2 editor, diagnostics, presets, and worker verified');
 }
 
 // ---- T14 — 标准库参考 /docs/std（PLAN §7.3, D2）----

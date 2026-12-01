@@ -1,10 +1,11 @@
 ---
-// T16 (D7, D8, P1): in-browser playground — fixed snippets, run -> see output.
-// No editor (P2). Execution in Web Worker with 2s hard timeout.
+// T16 (D7, D8, P1) + T17 (D8, P2): in-browser playground — editor + run +
+// structured diagnostics + preset examples + URL-hash code sharing.
+// Single-file scope only; `import` shows a clear hint (D8).
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import PlaygroundP1 from '../components/PlaygroundP1.astro';
 ---
 
-<StarlightPage frontmatter={{ title: 'Playground', description: 'Run Fleen snippets in your browser. Code executes locally in a Web Worker with a 2s timeout.' }}>
+<StarlightPage frontmatter={{ title: 'Playground', description: 'Edit, run, and inspect Fleen code in your browser with structured error diagnostics. Code runs locally in a Web Worker and never leaves your device.' }}>
   <PlaygroundP1 locale="en" />
 </StarlightPage>
