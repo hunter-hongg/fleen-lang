@@ -3,9 +3,9 @@
 // 结构化诊断 + 预置示例 + URL 哈希代码分享。
 // 仅支持单文件；`import` 给出明确提示（D8）。
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import PlaygroundP1 from '../../components/PlaygroundP1.astro';
+import Playground from '../../components/Playground.astro';
 ---
 
 <StarlightPage frontmatter={{ title: '演练场', description: '在浏览器中编辑、运行 Fleen 代码，并查看结构化错误诊断。代码在 Web Worker 中本地执行，不离开设备。' }}>
-  <PlaygroundP1 locale="zh" />
+  <Playground locale="zh" />
 </StarlightPage>

@@ -3,9 +3,9 @@
 // structured diagnostics + preset examples + URL-hash code sharing.
 // Single-file scope only; `import` shows a clear hint (D8).
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import PlaygroundP1 from '../components/PlaygroundP1.astro';
+import Playground from '../components/Playground.astro';
 ---
 
 <StarlightPage frontmatter={{ title: 'Playground', description: 'Edit, run, and inspect Fleen code in your browser with structured error diagnostics. Code runs locally in a Web Worker and never leaves your device.' }}>
-  <PlaygroundP1 locale="en" />
+  <Playground locale="en" />
 </StarlightPage>

@@ -35,12 +35,7 @@
       }
       if (msg.type === 'init-error') {
         state.initError = String(msg.error || 'init failed');
-        if (state.current) finishCurrent({
-          stdout: '',
-          stderr: `playground init failed: ${state.initError}`,
-          exit_code: 1,
-          diagnostics: [],
-        });
+        if (state.current) finishCurrent(failResult(`playground init failed: ${state.initError}`));
         return;
       }
       if (msg.type === 'result' && state.current && msg.id === state.current.id) {
@@ -56,8 +51,13 @@
     w.onerror = (err) => {
       const message = err && err.message ? err.message : 'worker error';
       state.initError = message;
-      if (state.current) finishCurrent({ stdout: '', stderr: message, exit_code: 1, diagnostics: [] });
+      if (state.current) finishCurrent(failResult(message));
     };
+  }
+
+  function failResult(stderr, exit_code) {
+    exit_code = exit_code ?? 1;
+    return { stdout: '', stderr: String(stderr), exit_code, diagnostics: [] };
   }
 
   function finishCurrent(result) {
@@ -80,24 +80,14 @@
       const timer = setTimeout(() => {
         // D7: hard timeout — terminate and recreate, page stays usable.
         newWorker();
-        finishCurrent({
-          stdout: '',
-          stderr: `Timed out after ${TIMEOUT_MS / 1000}s (worker terminated).`,
-          exit_code: 124,
-          diagnostics: [],
-        });
+        finishCurrent(failResult(`Timed out after ${TIMEOUT_MS / 1000}s (worker terminated).`, 124));
       }, TIMEOUT_MS);
       state.current = { resolve, timer, id };
       try {
         state.worker.postMessage({ type: 'run', id, source: String(source) });
       } catch (err) {
         newWorker();
-        finishCurrent({
-          stdout: '',
-          stderr: String(err && err.message ? err.message : err),
-          exit_code: 1,
-          diagnostics: [],
-        });
+        finishCurrent(failResult(String(err && err.message ? err.message : err)));
       }
     });
   }
@@ -122,13 +112,20 @@
       if (parts.length) parts.push('');
       parts.push(result.stderr.replace(/\n$/, ''));
     }
-    if (!parts.length) parts.push(result.exit_code === 0 ? '(no output)' : `(exit ${result.exit_code})`);
+    // T17 spec: exit code is always visible when non-zero; show "(no output)"
+    // only when both stdout and stderr are empty and exit_code is 0.
+    if (result.exit_code !== 0) {
+      if (parts.length) parts.push('');
+      parts.push(`(exit ${result.exit_code})`);
+    } else if (!parts.length) {
+      parts.push('(no output)');
+    }
     el.textContent = parts.join('\n');
   }
 
   // T17: render structured diagnostics into a container. Each entry is
-  // `{ stage, message, line, col }`. Lines that carry a diagnostic get a
-  // gutter marker; the full list is shown below the editor.
+  // `{ stage, message, line, col }`; clicking an entry with a line/col
+  // location scrolls and selects the offending line in the editor.
   function renderDiagnostics(container, diagnostics) {
     if (!container) return;
     container.innerHTML = '';
@@ -241,14 +238,7 @@
       if (diagEl) diagEl.innerHTML = '';
       try {
         const result = await enqueue(source);
-        if (outEl) {
-          const parts = [];
-          if (result.stdout) parts.push(result.stdout.replace(/\n$/, ''));
-          if (result.stderr) { if (parts.length) parts.push(''); parts.push(result.stderr.replace(/\n$/, '')); }
-          if (!parts.length) parts.push(result.exit_code === 0 ? '(no output)' : `(exit ${result.exit_code})`);
-          outEl.textContent = parts.join('\n');
-          outEl.dataset.state = result.exit_code === 0 ? 'ok' : 'error';
-        }
+        setOutput(outEl, result, false);
         if (diagEl) renderDiagnostics(diagEl, result.diagnostics || []);
       } finally {
         runBtn.disabled = false;

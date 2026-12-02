@@ -21,13 +21,16 @@ const initPromise = init()
 // T17: normalize a wasm Diagnostics array to plain objects. Each entry is
 // `{ stage, message, line, col }` where line/col are 1-based numbers or
 // null. Empty when the run succeeded.
+// T17: pass through the wasm Diagnostics array. wasm-bindgen guarantees the
+// shape: each entry is `{ stage: string, message: string, line: number|null,
+// col: number|null }`. Empty when the run succeeded.
 function normalizeDiagnostics(raw) {
   if (!Array.isArray(raw) || raw.length === 0) return [];
   return raw.map((d) => ({
-    stage: String(d && d.stage ? d.stage : ''),
-    message: String(d && d.message ? d.message : ''),
-    line: d && d.line != null ? Number(d.line) : null,
-    col: d && d.col != null ? Number(d.col) : null,
+    stage: d.stage,
+    message: d.message,
+    line: d.line,
+    col: d.col,
   }));
 }
 

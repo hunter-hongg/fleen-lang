@@ -729,6 +729,15 @@ T12 同源 + 源文件提取），`src/components/RoadmapContent.astro` +
 > - 构建校验：`astro build` 421 页全绿；`static-output.mjs` 新增 T17 断言段
 >   通过。`website/public/playground/pkg/` 由 `build-playground.js`（wasm-pack）
 >   重新生成，gitignored。
+>
+> **Review 修复（2026-12-02, commit 见 git log）**
+> - Standards：`Diagnostics` 结构体改名为 `Diagnostic`（单数）；五个近同体的
+>   `diags_for_*` 函数收敛为 `StagedError` trait + `diags_for_stage` / `diag_for_stage`；
+>   JS 侧四处手工拼的失败结果收敛为 `failResult` helper；`normalizeDiagnostics` 去掉
+>   对 wasm-bindgen 已保证字段的防御性 null 检查；`PlaygroundP1.astro` 改名为
+>   `Playground.astro`；`renderDiagnostics` 陈旧注释（gutter marker）已删。
+> - Spec：退出码在非零时**始终**渲染（`setOutput` 统一）；`import` 提示改为
+>   "`import std.*` 可用；导入本地模块将在运行时报错"；移除规格外 `hello` 预置。
 
 ---
 

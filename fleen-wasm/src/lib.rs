@@ -17,12 +17,12 @@ use fleen_vm::diag::render_runtime_error_colored;
 use fleen_vm::value::Value;
 use fleen_vm::vm::Vm;
 
-/// One structured diagnostic: a stage name, a human-readable message, and a
+/// A structured diagnostic: a stage name, a human-readable message, and a
 /// 1-based line/col location into the source (None when the stage has no
 /// location, e.g. synthetic spans or codegen/verify stages).
 #[wasm_bindgen]
 #[derive(Clone)]
-pub struct Diagnostics {
+pub struct Diagnostic {
     /// The failing stage: "lex", "parse", "resolve", "typeck", "lower",
     /// "codegen", "verify", or "runtime".
     stage: String,
@@ -34,7 +34,7 @@ pub struct Diagnostics {
     col: Option<u32>,
 }
 
-impl Diagnostics {
+impl Diagnostic {
     fn new(
         stage: impl Into<String>,
         message: impl Into<String>,
@@ -51,7 +51,7 @@ impl Diagnostics {
 }
 
 #[wasm_bindgen]
-impl Diagnostics {
+impl Diagnostic {
     #[wasm_bindgen(getter)]
     pub fn stage(&self) -> String {
         self.stage.clone()
@@ -79,7 +79,7 @@ pub struct RunOutput {
     stdout: String,
     stderr: String,
     exit_code: i32,
-    diagnostics: Vec<Diagnostics>,
+    diagnostics: Vec<Diagnostic>,
 }
 
 #[wasm_bindgen]
@@ -106,12 +106,12 @@ impl RunOutput {
     /// entry when it failed). P1 callers that only need `stdout`/`stderr`/
     /// `exit_code` are unaffected.
     #[wasm_bindgen(getter)]
-    pub fn diagnostics(&self) -> Vec<Diagnostics> {
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
         self.diagnostics.clone()
     }
 }
 
-fn err_output(stderr: String, stdout: String, diagnostics: Vec<Diagnostics>) -> RunOutput {
+fn err_output(stderr: String, stdout: String, diagnostics: Vec<Diagnostic>) -> RunOutput {
     RunOutput {
         stdout,
         stderr,
@@ -144,7 +144,7 @@ fn run_after_codegen(module: fleen_compiler::codegen::Bytecode, source: &str) ->
         return err_output(
             format!("verify: FAIL: {e}"),
             String::new(),
-            vec![Diagnostics::new(
+            vec![Diagnostic::new(
                 "verify",
                 format!("verify: FAIL: {e}"),
                 None,
@@ -181,14 +181,9 @@ fn run_after_codegen(module: fleen_compiler::codegen::Bytecode, source: &str) ->
             let diags = match e.span {
                 Some((start, _end)) => {
                     let (l, c) = fleen_compiler::diag::line_col(source, start);
-                    vec![Diagnostics::new(
-                        "runtime",
-                        stderr.clone(),
-                        Some(l),
-                        Some(c),
-                    )]
+                    vec![Diagnostic::new("runtime", stderr.clone(), Some(l), Some(c))]
                 }
-                None => vec![Diagnostics::new("runtime", stderr.clone(), None, None)],
+                None => vec![Diagnostic::new("runtime", stderr.clone(), None, None)],
             };
             err_output(stderr, stdout, diags)
         }
@@ -208,72 +203,110 @@ fn line_col_of_span(
     (Some(l), Some(c))
 }
 
-/// Build the structured diagnostics for a compile-stage error list.
-fn diags_for_lex_errors(
-    errors: &[fleen_compiler::lexer::LexError],
-    source: &str,
-) -> Vec<Diagnostics> {
+/// A compile-stage error that carries a source span and a message. The
+/// `span` is the user file's location; the stage prefix is added to the
+/// message so the rendered diagnostic reads `lex: …` / `parse: …` / …
+trait StagedError {
+    fn stage() -> &'static str;
+    fn span(&self) -> &fleen_compiler::lexer::Span;
+    fn staged_message(&self) -> String;
+}
+
+impl StagedError for fleen_compiler::lexer::LexError {
+    fn stage() -> &'static str {
+        "lex"
+    }
+    fn span(&self) -> &fleen_compiler::lexer::Span {
+        &self.span
+    }
+    fn staged_message(&self) -> String {
+        format!("lex: {self}")
+    }
+}
+
+impl StagedError for fleen_compiler::parser::ParseError {
+    fn stage() -> &'static str {
+        "parse"
+    }
+    fn span(&self) -> &fleen_compiler::lexer::Span {
+        &self.span
+    }
+    fn staged_message(&self) -> String {
+        format!("parse: {self}")
+    }
+}
+
+impl StagedError for fleen_compiler::resolver::error::ResolveError {
+    fn stage() -> &'static str {
+        "resolve"
+    }
+    fn span(&self) -> &fleen_compiler::lexer::Span {
+        &self.span
+    }
+    fn staged_message(&self) -> String {
+        format!("resolve: {self}")
+    }
+}
+
+impl StagedError for fleen_compiler::typeck::error::TypeckError {
+    fn stage() -> &'static str {
+        "typeck"
+    }
+    fn span(&self) -> &fleen_compiler::lexer::Span {
+        &self.span
+    }
+    fn staged_message(&self) -> String {
+        format!("typeck: {self}")
+    }
+}
+
+impl StagedError for fleen_compiler::lower::LowerError {
+    fn stage() -> &'static str {
+        "lower"
+    }
+    fn span(&self) -> &fleen_compiler::lexer::Span {
+        &self.span
+    }
+    fn staged_message(&self) -> String {
+        format!("lower: {self}")
+    }
+}
+
+/// Build structured diagnostics from a list of same-type stage errors.
+fn diags_for_stage<T: StagedError>(errors: &[T], source: &str) -> Vec<Diagnostic> {
     errors
         .iter()
         .map(|e| {
-            let (l, c) = line_col_of_span(source, &e.span);
-            Diagnostics::new("lex", format!("lex: {e}"), l, c)
+            let (l, c) = line_col_of_span(source, e.span());
+            let stage = T::stage();
+            Diagnostic::new(stage, e.staged_message(), l, c)
         })
         .collect()
 }
 
-fn diags_for_parse_err(e: &fleen_compiler::parser::ParseError, source: &str) -> Vec<Diagnostics> {
-    let (l, c) = line_col_of_span(source, &e.span);
-    vec![Diagnostics::new("parse", format!("parse: {e}"), l, c)]
-}
-
-fn diags_for_resolve_errors(
-    errors: &[fleen_compiler::resolver::error::ResolveError],
-    source: &str,
-) -> Vec<Diagnostics> {
-    errors
-        .iter()
-        .map(|e| {
-            let (l, c) = line_col_of_span(source, &e.span);
-            Diagnostics::new("resolve", format!("resolve: {e}"), l, c)
-        })
-        .collect()
-}
-
-fn diags_for_typeck_errors(
-    errors: &[fleen_compiler::typeck::error::TypeckError],
-    source: &str,
-) -> Vec<Diagnostics> {
-    errors
-        .iter()
-        .map(|e| {
-            let (l, c) = line_col_of_span(source, &e.span);
-            Diagnostics::new("typeck", format!("typeck: {e}"), l, c)
-        })
-        .collect()
-}
-
-fn diags_for_lower_err(e: &fleen_compiler::lower::LowerError, source: &str) -> Vec<Diagnostics> {
-    let (l, c) = line_col_of_span(source, &e.span);
-    vec![Diagnostics::new("lower", format!("lower: {e}"), l, c)]
+/// Build a single diagnostic for a lone stage error.
+fn diag_for_stage<T: StagedError>(e: &T, source: &str) -> Vec<Diagnostic> {
+    let (l, c) = line_col_of_span(source, e.span());
+    let stage = T::stage();
+    vec![Diagnostic::new(stage, e.staged_message(), l, c)]
 }
 
 /// For a `CompileError` from `fleen_compiler::compile`, build the structured
 /// diagnostics (spans point into the user file).
-fn summarize_compile_err(e: &fleen_compiler::CompileError, source: &str) -> Vec<Diagnostics> {
+fn summarize_compile_err(e: &fleen_compiler::CompileError, source: &str) -> Vec<Diagnostic> {
     match e {
-        fleen_compiler::CompileError::Lex(errors) => diags_for_lex_errors(errors, source),
-        fleen_compiler::CompileError::Parse(err) => diags_for_parse_err(err, source),
-        fleen_compiler::CompileError::Resolve(errors) => diags_for_resolve_errors(errors, source),
-        fleen_compiler::CompileError::Typeck(errors) => diags_for_typeck_errors(errors, source),
-        fleen_compiler::CompileError::Lower(err) => diags_for_lower_err(err, source),
-        fleen_compiler::CompileError::Codegen(err) => vec![Diagnostics::new(
+        fleen_compiler::CompileError::Lex(errors) => diags_for_stage(errors, source),
+        fleen_compiler::CompileError::Parse(err) => diag_for_stage(err, source),
+        fleen_compiler::CompileError::Resolve(errors) => diags_for_stage(errors, source),
+        fleen_compiler::CompileError::Typeck(errors) => diags_for_stage(errors, source),
+        fleen_compiler::CompileError::Lower(err) => diag_for_stage(err, source),
+        fleen_compiler::CompileError::Codegen(err) => vec![Diagnostic::new(
             "codegen",
             format!("codegen: {err}"),
             None,
             None,
         )],
-        fleen_compiler::CompileError::StdResolve(err) => vec![Diagnostics::new(
+        fleen_compiler::CompileError::StdResolve(err) => vec![Diagnostic::new(
             "std",
             format!("std resolve: {err}"),
             None,

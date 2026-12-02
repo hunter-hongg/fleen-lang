@@ -31,9 +31,8 @@ const T = zh
       editorPlaceholder: '在此输入 Fleen 代码…',
       diagTitle: '诊断',
       diagEmpty: '无诊断。',
-      importHint: '提示：演练场仅支持单文件。`import` 语句将在运行时报错（模块导入属于 P3 多文件演练场，D8）。',
+      importHint: '提示：演练场仅支持单文件。`import std.*` 可用；导入本地模块（非 std）将在运行时报错（模块导入属于 P3 多文件演练场，D8）。',
       localNote: '代码在浏览器内本地执行，不离开设备。',
-      localNoteZh: '代码在浏览器内本地执行，不离开设备。',
     }
   : {
       intro: 'In-browser playground: edit, run, and inspect output and diagnostics. Code runs locally in your browser and never leaves your device.',
@@ -50,20 +49,14 @@ const T = zh
       editorPlaceholder: 'Type Fleen code here…',
       diagTitle: 'Diagnostics',
       diagEmpty: 'No diagnostics.',
-      importHint: 'Note: the playground is single-file only. `import` statements will fail at runtime (module imports are P3, D8).',
+      importHint: 'Note: the playground is single-file only. `import std.*` works; importing local (non-std) modules will fail at runtime (module imports are P3, D8).',
       localNote: 'Code runs locally in your browser and never leaves your device.',
-      localNoteZh: 'Code runs locally in your browser and never leaves your device.',
     };
 
 // T17 P2 preset examples: single-file only (D8). Each has a label, source,
 // and optional expectedNote describing what the user should see.
 // The `error` preset is intentionally broken to demonstrate diagnostics.
 const P2_PRESETS = [
-  {
-    key: 'hello',
-    label: zh ? 'Hello' : 'Hello',
-    source: `func main() {\n    print("Hello, Fleen!")\n}\n`,
-  },
   {
     key: 'fib',
     label: 'fib',
@@ -122,7 +115,7 @@ const timeoutCase = HOME.playground.infiniteLoop;
           <option
             value={p.key}
             data-source={p.source}
-            selected={p.key === 'hello'}
+            selected={p.key === 'fib'}
           >{p.label}{p.note ? ` — ${p.note}` : ''}</option>
         ))}
       </select>
