@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T17 done. T18–T19 not started.** T04–T08 deliver a static
+> **Status: T01–T18 done. T19 not started.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -32,8 +32,8 @@
 | M0 内容盘点 | T01, T02, T03 |
 | M1 骨架 | T04, T05, T06, T07, T08, T09 |
 | M2 内容页 | T10, T11, T12, T13, T14 ✅, T15 ✅ |
-| M3 演练场 | T16 ✅, T17 |
-| M4 打磨 | T18, T19 |
+| M3 演练场 | T16 ✅, T17 ✅ |
+| M4 打磨 | T18 ✅, T19 |
 
 ---
 
@@ -743,14 +743,38 @@ T12 同源 + 源文件提取），`src/components/RoadmapContent.astro` +
 
 ## T18 — 演练场 P3：多文件与分享 (D8)
 
-- [ ] 虚拟文件系统（VFS）：内存中的多文件项目，路径与 `import` 规则一致。
-- [ ] 编译入口切换到项目模式，与 `flint`/`--project` 的解析顺序保持同一语义。
-- [ ] URL 编码源码分享：`#` 片段或压缩查询参数，长度上限与降级策略需在
+- [x] 虚拟文件系统（VFS）：内存中的多文件项目，路径与 `import` 规则一致。
+- [x] 编译入口切换到项目模式，与 `flint`/`--project` 的解析顺序保持同一语义。
+- [x] URL 编码源码分享：`#` 片段或压缩查询参数，长度上限与降级策略需在
       本票据 note 中记录。
-- [ ] 明确不实现：`flint.toml` 的 git 依赖解析、`FLINT_HOME` 缓存、跨项目导入。
+- [x] 明确不实现：`flint.toml` 的 git 依赖解析、`FLINT_HOME` 缓存、跨项目导入。
 
 **Depends on**: T17。
 **Refs**: PLAN §1 D8, §9.2 P3, §9.3。
+
+> **Note（2026-12-02 实现落地）**
+> - Rust 侧：`fleen-wasm` 新增 `run_project(files_json)`，JSON 形如
+>   `[{"path": "...", "source": "..."}]`（手写最小解析器，仅覆盖
+>   `JSON.stringify` 的这个封闭形状，不含嵌套/数字/null）。根文件判定与
+>   `flint build_project` 同规则（`src/main.fln` 或 `main.fln`）；`std.*`
+>   导入由 `Session::compile_project` 自动挂载，无外部 std 解析。
+>   编译诊断新增 `file` 字段（经 source map 解析到具体文件，1-based 行列）；
+>   运行期错误不携带 file（字节码 span map 无文件上下文，T18 已知限制）。
+>   `cargo fmt` / `clippy` / `test`（13 用例）全绿。
+> - 前端侧：`worker.js` 按 `msg.type` 分发 `run` / `run_project`；
+>   `playground.js` 新增 `wirePlayP3` 文件栏（tab 切换、加文件、删文件——
+>   根文件不可删），运行始终走项目模式；诊断行显示 `file:line:col`，点击
+>   先切到对应文件再定位行列；预置示例新增"多文件项目"（main 导入 util）。
+> - **分享格式与降级策略**（本卡要求记录）：单根文件沿用 `#code=`（T13
+>   "Open in playground" 格式）；多文件用 `#p=` + `encodeURIComponent`
+>   后的 JSON 文件列表。**长度上限 30000 字符**（编码后），超过则不再写入
+>   hash（分享功能降级为不可用，页面运行不受影响）。压缩查询参数未做——
+>   30000 字符对演练场规模的源码足够，引入压缩会为分享链接增加解码复杂度。
+> - 明确不实现（按卡片）：`flint.toml` git 依赖、`FLINT_HOME` 缓存、
+>   跨项目导入。
+> - 构建校验：`astro build` 421 页全绿；`tests/static-output.mjs` 新增
+>   T18 断言段通过。`website/public/playground/pkg/` 由 wasm-pack 重新生成
+>   （gitignored）。
 
 ---
 

@@ -31,7 +31,8 @@ const T = zh
       editorPlaceholder: '在此输入 Fleen 代码…',
       diagTitle: '诊断',
       diagEmpty: '无诊断。',
-      importHint: '提示：演练场仅支持单文件。`import std.*` 可用；导入本地模块（非 std）将在运行时报错（模块导入属于 P3 多文件演练场，D8）。',
+      importHint: '提示：`import std.*` 可用；本地模块按文件栏中的虚拟文件解析（如 `import util;` 配合 `src/util.fln`）。git 依赖与 `flint.toml` 不支持（D8 范围）。',
+      addFile: '添加文件',
       localNote: '代码在浏览器内本地执行，不离开设备。',
     }
   : {
@@ -49,7 +50,8 @@ const T = zh
       editorPlaceholder: 'Type Fleen code here…',
       diagTitle: 'Diagnostics',
       diagEmpty: 'No diagnostics.',
-      importHint: 'Note: the playground is single-file only. `import std.*` works; importing local (non-std) modules will fail at runtime (module imports are P3, D8).',
+      importHint: 'Note: `import std.*` works; local modules resolve against the virtual files in the file bar (e.g. `import util;` with `src/util.fln`). Git dependencies and `flint.toml` are out of scope (D8).',
+      addFile: 'Add file',
       localNote: 'Code runs locally in your browser and never leaves your device.',
     };
 
@@ -90,6 +92,22 @@ const P2_PRESETS = [
       ? '类型错误：int 不能与 string 相加。诊断面板会显示行列号。'
       : 'Type error: int cannot be added to string. The diagnostics panel shows the line and column.',
   },
+  // T18 P3: multi-file project preset — main imports a local module.
+  {
+    key: 'project',
+    label: zh ? '多文件项目' : 'multi-file project',
+    files: [
+      {
+        path: 'src/main.fln',
+        source: `import util;\n\nfunc main() {\n    print(util.square(6) as string)\n}\n`,
+      },
+      {
+        path: 'src/util.fln',
+        source: `pub func square(n: int): int = n * n\n`,
+      },
+    ],
+    note: zh ? '两个文件：main 导入 util 模块。' : 'Two files: main imports the util module.',
+  },
 ];
 
 const snippets = [
@@ -115,10 +133,16 @@ const timeoutCase = HOME.playground.infiniteLoop;
           <option
             value={p.key}
             data-source={p.source}
+            data-files={p.files ? JSON.stringify(p.files) : undefined}
             selected={p.key === 'fib'}
           >{p.label}{p.note ? ` — ${p.note}` : ''}</option>
         ))}
       </select>
+      <!-- T18 P3: file bar (in-memory VFS). Tabs are rendered by playground.js. -->
+      <div class="t18-filebar" data-t18-filebar>
+        <div class="t18-tabs" data-t18-tabs role="tablist" aria-label={zh ? '项目文件' : 'Project files'}></div>
+        <button type="button" class="t18-add" data-t18-add>+ {T.addFile}</button>
+      </div>
       <textarea
         id="t17-editor"
         class="t17-editor"
@@ -279,6 +303,56 @@ const timeoutCase = HOME.playground.infiniteLoop;
     flex-shrink: 0;
   }
   .t17-diag-msg { color: inherit; }
+
+  /* T18 P3 file bar styles */
+  .t18-filebar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-block-end: 0.5rem;
+  }
+  .t18-tabs {
+    display: flex;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .t18-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.375rem;
+    background: var(--sl-color-gray-6, rgba(127,127,127,0.08));
+    font-family: var(--sl-font-mono, monospace);
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+  .t18-tab-active {
+    border-color: var(--sl-color-accent, #2dd4bf);
+    color: var(--sl-color-accent, #2dd4bf);
+  }
+  .t18-tab-close {
+    border: none;
+    background: none;
+    color: inherit;
+    font-size: 0.8rem;
+    line-height: 1;
+    padding: 0;
+    cursor: pointer;
+  }
+  .t18-add {
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.375rem;
+    background: none;
+    color: inherit;
+    font-size: 0.75rem;
+    padding: 0.25rem 0.5rem;
+    cursor: pointer;
+  }
+  .t18-add:hover, .t18-tab:hover { border-color: var(--sl-color-accent, #2dd4bf); }
 
   /* P1 styles (carried over from T16) */
   .t16-play-grid {

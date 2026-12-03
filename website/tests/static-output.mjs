@@ -889,6 +889,20 @@ await assertNoHorizontalScrollAt375();
   const t17Dts = readFileSync(join(dist, 'playground/pkg/fleen_wasm.d.ts'), 'utf8');
   if (!t17Dts.includes('diagnostics')) fail('T17: fleen_wasm.d.ts missing diagnostics accessor');
   console.log('T17: /play P2 editor, diagnostics, presets, and worker verified');
+
+  // ---- T18 — /play P3: multi-file project + share hash ----
+  for (const html of t17Play) {
+    if (!html.includes('data-t18-filebar')) fail('T18: /play missing file bar');
+    if (!html.includes('data-t18-tabs')) fail('T18: /play missing file tabs container');
+    if (!html.includes('data-t18-add')) fail('T18: /play missing add-file button');
+    if (!html.includes('data-files=')) fail('T18: /play missing multi-file preset');
+  }
+  if (!t17Js.includes('run_project')) fail('T18: playground.js missing run_project dispatch');
+  if (!t17Js.includes('wirePlayP3')) fail('T18: playground.js missing file-manager wiring');
+  if (!t17Js.includes('#p=')) fail('T18: playground.js missing project share hash');
+  if (!t17Worker.includes('run_project')) fail('T18: worker.js missing run_project dispatch');
+  if (!t17Dts.includes('run_project')) fail('T18: fleen_wasm.d.ts missing run_project');
+  console.log('T18: multi-file project UI, share hash, and worker verified');
 }
 
 // ---- T14 — 标准库参考 /docs/std（PLAN §7.3, D2）----
