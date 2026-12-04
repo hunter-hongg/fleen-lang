@@ -1,11 +1,11 @@
 ---
 /**
- * T14 — 标准库参考 /docs/std（PLAN §7.3, D2）。
- * 每模块一个页面：std.io / std.str / std.num / std.arr / std.collection /
- * std.os / std.time / std.async / std.concurrent / std.map。
- * 签名从 std/*.fln 源码解析生成，intrinsic 标记取自 "VM intrinsic" 注释字样，
- * "新增于 0.0.x" 取自 CHANGELOG.md。版本事实由 scripts/std.js 校验
- * （Cargo.toml ≡ std/VERSION，即 T01 断言）。
+ * T14 — standard library reference /docs/std (PLAN §7.3, D2).
+ * One page per module: std.io / std.str / std.num / std.arr / std.collection /
+ * std.os / std.time / std.async / std.concurrent / std.map.
+ * Signatures are parsed from the std/*.fln sources; the intrinsic marker comes from the "VM intrinsic" comment token;
+ * "new in 0.0.x" comes from CHANGELOG.md. Version facts are validated by scripts/std.js
+ * (Cargo.toml ≡ std/VERSION, the T01 assertion).
  */
 import { STD } from '../config/std.js';
 
@@ -42,7 +42,7 @@ const T = zh
       exports: 'Exports',
     };
 
-/** 把签名 `([T], [T]) -> [T]` 拆成参数部分和返回部分。 */
+/** Split a signature like `([T], [T]) -> [T]` into its parameter part and its return part. */
 function splitSignature(sig) {
   const arrowIdx = sig.indexOf('->');
   if (arrowIdx < 0) return { params: sig, ret: '' };

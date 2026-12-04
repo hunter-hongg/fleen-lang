@@ -1,6 +1,6 @@
 ---
-// T12 — 发布记录详情 /releases/<version>（PLAN §7.6 / D2）。
-// 正文渲染 release/<version>/RELEASE_NOTES.md；末尾追加结构化字段。
+// T12 — release notes detail /releases/<version> (PLAN §7.6 / D2).
+// The body renders release/<version>/RELEASE_NOTES.md; structured fields are appended at the end.
 import type { RELEASES } from '../config/releases.js';
 
 type Release = (typeof RELEASES)['releases'][number];

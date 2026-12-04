@@ -1,7 +1,7 @@
 ---
-// T09 — 首页七段结构（PLAN §6 / D2）。所有代码块与版本事实均来自构建期注入的
-// `src/config/homepage.js`（scripts/homepage.js 从 examples/ / README.md /
-// release/<version>/ 逐字抽取）；本模板不含任何字面量版本号。
+// T09 — the homepage's seven-section structure (PLAN §6 / D2). All code blocks and version facts come from the
+// build-time-injected `src/config/homepage.js` (scripts/homepage.js extracts them verbatim from
+// examples/ / README.md / release/<version>/); this template contains no literal version numbers.
 import { HOME } from '../config/homepage.js';
 import PlaygroundRunControls from './PlaygroundRunControls.astro';
 
@@ -10,11 +10,11 @@ interface Props {
 }
 const { locale = 'en' } = Astro.props as Props;
 const zh = locale === 'zh';
-const lp = zh ? '/zh' : ''; // 语言前缀，保留当前语言（D4）
+const lp = zh ? '/zh' : ''; // locale prefix, keep the current language (D4)
 const docs = `${lp}/docs`;
 const playgroundScript = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/playground/playground.js`;
 
-// ---- 双语文案（代码/事实不双语，D2）----
+// ---- bilingual copy (code/facts are not bilingual, D2) ----
 const T = zh
   ? {
       tagline:
@@ -142,7 +142,7 @@ const cards = [
 
 const repoUrl = HOME.repoUrl;
 
-// 极简行内 Markdown：转义 HTML 后把 `code` 渲染为 <code>。我们完全控制这些静态字符串。
+// Minimal inline Markdown: after escaping HTML, render `code` as <code>. These static strings are fully under our control.
 function mdInline(s: string): string {
   const esc = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return esc.replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -177,7 +177,7 @@ function mdInline(s: string): string {
     </div>
   </section>
 
-  <!-- 2. 语言一览 -->
+  <!-- 2. Language at a glance -->
   <section class="t09-section" data-t09-section="glance" aria-label={T.sectionGlance}>
     <h2>{T.glanceTitle}</h2>
     <p class="t09-sub">{T.glanceSub}</p>
@@ -202,7 +202,7 @@ function mdInline(s: string): string {
     </div>
   </section>
 
-  <!-- 3. 工具链流水线 -->
+  <!-- 3. Toolchain pipeline -->
   <section class="t09-section" data-t09-section="toolchain" aria-label={T.sectionToolchain}>
     <h2>{T.toolchainTitle}</h2>
     <p class="t09-sub">{T.toolchainSub}</p>
@@ -225,7 +225,7 @@ function mdInline(s: string): string {
     </p>
   </section>
 
-  <!-- 4. 五分钟上手 -->
+  <!-- 4. Five minutes to start -->
   <section class="t09-section" data-t09-section="quickstart" aria-label={T.sectionQuickstart}>
     <h2>{T.quickstartTitle}</h2>
     <p class="t09-sub">{T.quickstartSub}</p>
@@ -250,7 +250,7 @@ function mdInline(s: string): string {
     </div>
   </section>
 
-  <!-- 5. 版本带 -->
+  <!-- 5. Version strip -->
   <section class="t09-section" data-t09-section="versions" aria-label={T.sectionVersions}>
     <h2>{T.versionsTitle}</h2>
     <div class="t09-versions">
@@ -289,14 +289,14 @@ function mdInline(s: string): string {
     <p class="t09-all-releases"><a href={`${lp}/releases`}>{T.allReleases} →</a></p>
   </section>
 
-  <!-- 6. 诚实的现状 -->
+  <!-- 6. Honest status -->
   <section class="t09-section" data-t09-section="status" aria-label={T.sectionStatus}>
     <h2>{T.statusTitle}</h2>
     <p set:html={mdInline(T.statusBody)} />
     <p><a href={`${lp}/roadmap`}>{T.roadmapLink} →</a></p>
   </section>
 
-  <!-- 7. 页脚 -->
+  <!-- 7. Footer -->
   <section class="t09-section t09-footer-section" data-t09-section="footer" aria-label={T.sectionFooter}>
     <h2 class="t09-visually-hidden">{T.footerTitle}</h2>
     <nav class="t09-footer" aria-label={T.footerTitle}>
@@ -310,7 +310,7 @@ function mdInline(s: string): string {
   </section>
 </div>
 
-<!-- T09: 复制按钮。无 JS 时仍可手动选中复制；不引入任何第三方脚本。 -->
+<!-- T09: copy button. With no JS it can still be copied by manual selection; no third-party script is introduced. -->
 <script>
   document.addEventListener('click', (ev) => {
     const btn = (ev.target as HTMLElement | null)?.closest('.t09-copy');

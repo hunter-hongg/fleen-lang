@@ -1,8 +1,8 @@
 ---
-// T15 — 路线图 /roadmap 内容组件（PLAN §7.8, D2）。
-// 数据层 scripts/roadmap.js → src/config/roadmap.js（构建期生成）：
-// 时间线事实全部来自 release/<version>/（meta.json / RELEASE_NOTES.md），
-// 本页只渲染导读文案，不写死任何版本号或日期。
+// T15 — the /roadmap content component (PLAN §7.8, D2).
+// Data layer scripts/roadmap.js → src/config/roadmap.js (generated at build time):
+// timeline facts all come from release/<version>/ (meta.json / RELEASE_NOTES.md);
+// this page only renders lead-in copy; no version number or date is hard-coded.
 import { ROADMAP } from '../config/roadmap.js';
 import { RELEASES } from '../config/releases.js';
 
@@ -73,12 +73,12 @@ const T = zh
 const docBase = zh ? '/zh/docs' : '/docs';
 const lp = zh ? '/zh' : '';
 
-// 0.0.x 时代串（数据层已算好）与 latest 串。
+// The 0.0.x era string (already computed by the data layer) and the latest string.
 const eraLabel = T.eraLabel(ROADMAP.era);
 
-// 时间线表格：旧 → 新（数据层顺序）。节点状态恒为 released（数据层保证：release/ 目录 +
-// RELEASE_NOTES.md 即已发布；meta.json 的 status 枚举亦全部 released）。
-// T15 review：'releasing' 分支无生产者，删除。
+// Timeline table: old → new (data-layer order). Node status is always released (guaranteed by the data layer:
+// a release/ directory + RELEASE_NOTES.md means released; the status enum in meta.json is all released too).
+// T15 review: the 'releasing' branch has no producer; removed.
 const statusLabel = T.statusReleased;
 const rowHtml = ROADMAP.nodes.map((n) => {
   const breaking = n.has_breaking_changes ? (
@@ -168,7 +168,7 @@ const rowHtml = ROADMAP.nodes.map((n) => {
 
   <style>
     :global(.t15-content) {
-      /* Starlight 的 <main> 内渲染；宽度由 Starlight 控制，这里只调节奏 */
+      /* rendered inside Starlight's <main>; the width is controlled by Starlight, this only tunes the rhythm */
     }
     .t15-lede {
       font-size: 1.1rem;
@@ -187,7 +187,7 @@ const rowHtml = ROADMAP.nodes.map((n) => {
       font-size: 0.95rem;
     }
     .t15-tablewrap {
-      overflow-x: auto; /* 375px 不横滚：表格内部滚动（T09 断言的是 body 级横滚） */
+      overflow-x: auto; /* no horizontal scroll at 375px: the table scrolls internally (T09 asserts body-level horizontal scroll) */
       max-width: 100%;
     }
     .t15-table {

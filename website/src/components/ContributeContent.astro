@@ -1,10 +1,12 @@
 ---
-// T15 — 贡献页内容组件（PLAN §7.10, D2, D9）。
-// en /zh 两个页面共用本组件，保证双语内容等价（T07 配对模式；T15 review 修正：
-// 之前的两份手写页曾漂移 —— zh 缺 CI 入口、en 的 sourceNoteTitle 未定义渲染出空 <h2>）。
-// 仓库 URL 来自构建期数据层 src/config/repo.js（Cargo.toml repository，非字面量）。
-// 入口 href 指向 GitHub blob/tree（静态站点不服务仓库根文件）；文件在盘上的存在性
-// 由 scripts/roadmap.js 构建期校验（D9），链接可达性由 T19 的仓库链接门兜底。
+// T15 — contribute-page content component (PLAN §7.10, D2, D9).
+// The en /zh pages share this component, keeping the bilingual content equivalent (T07 pairing
+// pattern; T15 review fix: the two earlier hand-written pages had drifted — zh was missing the
+// CI entry, en's sourceNoteTitle was undefined and rendered an empty <h2>).
+// The repo URL comes from the build-time data layer src/config/repo.js (Cargo.toml repository, not a literal).
+// Entry hrefs point at GitHub blob/tree (the static site does not serve repo root files); the on-disk
+// existence of the files is validated at build time by scripts/roadmap.js (D9), and link reachability
+// is backstopped by T19's repo link gate.
 import { REPO } from '../config/repo.js';
 
 const locale = Astro.props.locale ?? 'en';

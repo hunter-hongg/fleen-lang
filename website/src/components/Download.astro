@@ -1,7 +1,7 @@
 ---
-// T11 — 下载页 /download（PLAN §7.7 / D2）。
-// 文件名、大小、SHA256 均由 scripts/download.js 在构建期从 release/<version>/ 扫描计算，
-// 模板不含任何字面量版本号。
+// T11 — the /download page (PLAN §7.7 / D2).
+// File names, sizes, and SHA256 are all scanned and computed at build time by
+// scripts/download.js from release/<version>/; the template contains no literal version numbers.
 import { DOWNLOAD } from '../config/download.js';
 
 interface Props {
