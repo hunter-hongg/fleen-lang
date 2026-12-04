@@ -2,6 +2,8 @@
 
 ## 10.1 `async func`
 
+<!-- decision: 0.0.4 D1 -->
+
 `async` 把函数标记为异步函数：
 
 ```fleen

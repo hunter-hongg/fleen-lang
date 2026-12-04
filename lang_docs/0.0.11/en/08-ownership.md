@@ -24,6 +24,8 @@ remove the keyword).
 
 ## 8.2 Owned values and `move`
 
+<!-- decision: 0.0.2 D1 -->
+
 `string`, arrays, `map[K, V]` (0.0.11 — always owned, the array posture), `box<T>`, structs with an owned field, `Result` with an
 owned component, `Future<T>`, and `channel<T>` are **owned** values: each has
 exactly one owner at any time.

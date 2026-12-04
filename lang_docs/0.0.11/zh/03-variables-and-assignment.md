@@ -23,6 +23,8 @@ empty: [int] = []
 
 ## 3.2 `const` 绑定
 
+<!-- decision: 0.0.2 D3 -->
+
 在名字前加 `const` 使绑定不可变：
 
 ```fleen

@@ -132,6 +132,8 @@ A block in statement position containing only bindings is legal on its own:
 
 ## 2.5 Value-discarding rules
 
+<!-- decision: 0.0.2 D8 -->
+
 - An expression statement discards its value (except for `Result` values,
   which may not be discarded — chapter 09 §9.5).
 - A control-flow expression (`if`, `while`, `choose`) used as a statement

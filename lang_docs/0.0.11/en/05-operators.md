@@ -79,6 +79,8 @@ m = -(3 + 4);           // -7
 
 ## 5.5 `as` — type conversion
 
+<!-- decision: 0.0.2 D4 -->
+
 `e as string` converts a scalar to its string form. The supported
 conversions are exactly:
 

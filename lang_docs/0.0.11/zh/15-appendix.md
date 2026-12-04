@@ -2,6 +2,8 @@
 
 ## 15.1 保留字
 
+<!-- decision: 0.0.6 D6 -->
+
 ```
 func  const  struct  enum  if  elif  else  while  for  in  choose
 when  otherwise  return  import  pub  unsafe  trusted

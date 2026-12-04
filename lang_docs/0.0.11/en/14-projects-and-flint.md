@@ -50,6 +50,8 @@ cargo fln --project myproj           # a project tree
 
 ## 14.4 Dependencies
 
+<!-- decision: 0.0.3 D9 -->
+
 Dependencies are declared in `flint.toml` and fetched from git. A dependency
 is imported by its crate name:
 

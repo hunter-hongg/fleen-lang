@@ -2,6 +2,8 @@
 
 ## 10.1 `async func`
 
+<!-- decision: 0.0.4 D1 -->
+
 `async` marks a function as asynchronous:
 
 ```fleen

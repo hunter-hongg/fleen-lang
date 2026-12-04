@@ -7,6 +7,8 @@ import) are `print` and, since 0.0.10, the **Result trio** `Result` / `Ok` /
 
 ## 13.1 std.io — console and input
 
+<!-- decision: 0.0.3 D8 -->
+
 ```fleen
 import std.io;
 ```

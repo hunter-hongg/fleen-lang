@@ -17,6 +17,8 @@ func main() {
 
 ## 13.1 `std.io`
 
+<!-- decision: 0.0.3 D8 -->
+
 ```fleen
 import std.io;
 ```

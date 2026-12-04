@@ -2,6 +2,8 @@
 
 ## 9.1 `Result<T, E>`
 
+<!-- decision: 0.0.2 D6 -->
+
 `Result<T, E>` is the type of an operation that may fail. It has two
 variants:
 

@@ -69,6 +69,9 @@ jobs:
         run: |
           node tests/static-output.mjs
           node tests/t15-static.mjs dist
+          node --test tests/link-anchors.mjs
+          # T19: a11y + performance budget (needs chromium; ubuntu runner has it)
+          node --test tests/a11y-budget.mjs
       - name: Record dist size baseline
         working-directory: website
         run: |

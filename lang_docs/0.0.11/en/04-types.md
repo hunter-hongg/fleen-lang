@@ -141,6 +141,8 @@ Use `pub` for cross-module visibility (chapter 12).
 
 ## 4.6 Enum and type parameters (`enum`, 0.0.6 / 0.0.7)
 
+<!-- decision: 0.0.7 D1 -->
+
 An `enum` is a tagged union with ordered variants and typed payloads (zero or more). From 0.0.7 the enum head may also declare **type parameters**, making it a type constructor:
 
 ```fleen

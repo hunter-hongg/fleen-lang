@@ -87,6 +87,8 @@ for i in range_from(0, 3) {
 
 ## 6.4 choose
 
+<!-- decision: 0.0.2 D7 -->
+
 `choose` matches a value against a series of patterns:
 
 ```fleen

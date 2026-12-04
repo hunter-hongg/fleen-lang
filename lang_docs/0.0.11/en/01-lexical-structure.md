@@ -26,6 +26,8 @@ An identifier is a sequence of letters, digits, and underscores that does not st
 
 ## 1.3 Reserved words
 
+<!-- decision: 0.0.11 D1 -->
+
 The following words cannot be used as identifiers:
 
 ```

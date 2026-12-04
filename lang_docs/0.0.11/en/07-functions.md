@@ -2,6 +2,8 @@
 
 ## 7.1 Declaration
 
+<!-- decision: 0.0.8 D2 -->
+
 A function is declared with `func`. A declaration takes **no** trailing
 semicolon.
 

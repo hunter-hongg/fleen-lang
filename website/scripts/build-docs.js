@@ -29,6 +29,8 @@ const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
 import { VERSION_RE, semverDesc } from './lib/repo.js';
+import { buildDecisions, parseDecisionMarker } from './decisions.js';
+import { readRepoUrl as readRepoUrlShared } from './lib/repo.js';
 
 const QUICKSTART_HEADING = { en: 'Running a Fleen program', zh: '运行 Fleen 程序' };
 const CHAPTER_COUNT = 16;
@@ -76,6 +78,32 @@ function rewriteLinks(md, { version = '', locale = 'en' } = {}) {
     /]\((\d\d-[^)]*?)\.md(#.*)?\)/g,
     (_m, file, anchor = '') => `](${prefix}/${file}${anchor || ''})`,
   );
+}
+
+// T19 — 决策交叉链接：把语言参考里的 `<!-- decision: 0.0.7 D1 -->` 标记重写为指向
+// docs/<版本>/PLAN.md 对应决策的 GitHub 锚点链接。标记是 HTML 注释，不进可见文案（D2：
+// 读仓库 Markdown，不改写文字内容）；链接以 `↗ D<n>` 形式就地渲染。
+// 目标不在注册表（版本无 PLAN / 决策号越界）即抛错（D9：坏链即构建失败）。
+function rewriteDecisionMarkers(md, { decisions, source }) {
+  if (!decisions) return md;
+  const html = md.replace(/<!--[\s\S]*?-->/g, (comment) => {
+    const parsed = parseDecisionMarker(comment);
+    if (!parsed) return comment; // 普通注释，原样保留
+    const links = [];
+    for (const key of parsed.keys) {
+      const dec = decisions.flat.get(key);
+      if (!dec) {
+        const [v, dn] = key.split(':'); // dn is already "D1"
+        throw new Error(
+          `T19: ${source} references unknown decision ${v} ${dn} — add it to docs/${v}/PLAN.md`,
+        );
+      }
+      const url = `${decisions.repoUrl}/blob/master/docs/${dec.version}/PLAN.md#${dec.anchor}`;
+      links.push(`[↗ D${dec.d}](${url})`);
+    }
+    return links.join(' ');
+  });
+  return html;
 }
 
 // D9(a)：改写后的互链必须指向真实生成的章节。返回失效目标列表（空 = 全部可解析）。
@@ -218,7 +246,7 @@ function sidebarLink(...segments) {
 }
 
 // 为单个 (版本, 语种) 生成所有页面，返回 { files, items }。
-function generateVersion(locale, versionDir, outDir, version, latestVersion, isLatest) {
+function generateVersion(locale, versionDir, outDir, version, latestVersion, isLatest, decisions) {
   const readme = readUtf8(join(versionDir, locale, 'README.md'));
   const title = firstH1(readme, `${locale}/README.md`);
 
@@ -229,7 +257,10 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
   const items = []; // { label, link, zhLabel }
 
   // README 作为文档首页（/docs/<版本>/ 或 /docs/）。
-  const readmeLinked = rewriteLinks(readme, { version, locale });
+  const readmeLinked = rewriteDecisionMarkers(rewriteLinks(readme, { version, locale }), {
+    decisions,
+    source: `${locale}/README.md`,
+  });
   // T08: pinned-latest duplicate is excluded from Pagefind (root-latest is indexed);
   // old-version pages carry a version filter for partitioned search.
   const pagefindDisable = isLatest ? '\npagefind: false' : '';
@@ -262,7 +293,10 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
     const f = chaps[i];
     const md = readUtf8(join(versionDir, locale, f));
     const chapTitle = firstH1(md, f);
-    const linked = rewriteLinks(md, { version, locale });
+    const linked = rewriteDecisionMarkers(rewriteLinks(md, { version, locale }), {
+      decisions,
+      source: `${locale}/${f}`,
+    });
     const chapSlug = f.replace(/\.md$/, '');
     const chapExtra = versionedExtra(
       isOld,
@@ -326,14 +360,17 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
 
 // 最新版同时发布到根路由（/docs/<章>、/zh/docs/<章>）。
 // D3：/docs/<章> 自身 canonical 指向自己；根路由首页同理。
-function publishLatestRoot(locale, versionDir, rootOutDir, latestVersion) {
+function publishLatestRoot(locale, versionDir, rootOutDir, latestVersion, decisions) {
   const readme = readUtf8(join(versionDir, locale, 'README.md'));
   const localeDir = locale === 'zh' ? 'zh/' : '';
   const files = [];
   // T08: root-latest pages are the indexed canonical copy for the latest version.
   const filterPrefix = versionFilterSpan(latestVersion);
 
-  const readmeLinked = rewriteLinks(readme, { locale });
+  const readmeLinked = rewriteDecisionMarkers(rewriteLinks(readme, { locale }), {
+    decisions,
+    source: `${locale}/README.md (root)`,
+  });
   const indexBody = `${filterPrefix}${readmeLinked}`;
   emitPage(
     join(rootOutDir, 'index.md'),
@@ -352,7 +389,10 @@ function publishLatestRoot(locale, versionDir, rootOutDir, latestVersion) {
   for (let i = 0; i < chaps.length; i += 1) {
     const f = chaps[i];
     const md = readUtf8(join(versionDir, locale, f));
-    const chapLinked = rewriteLinks(md, { locale });
+    const chapLinked = rewriteDecisionMarkers(rewriteLinks(md, { locale }), {
+      decisions,
+      source: `${locale}/${f} (root)`,
+    });
     const chapSlug = f.replace(/\.md$/, '');
     const chapBody = `${filterPrefix}${chapLinked}`;
     emitPage(
@@ -416,6 +456,11 @@ export function run(paths = {}) {
   const versions = versionsIn(langDocsDir);
   const latestVersion = versions[0];
 
+  // T19 — 决策交叉链接：构建期解析 docs/<版本>/PLAN.md 的决策标题表（D2 只读，
+  // 不手抄决策标题；目标不存在即构建失败，D9）。
+  const decisions = buildDecisions({ root: paths.root ?? ROOT });
+  decisions.repoUrl = readRepoUrlShared(paths.root ?? ROOT, 'T19');
+
   cleanGenerated(contentDir);
 
   const allFiles = []; // { name, body } 用于 D9(a)
@@ -431,8 +476,8 @@ export function run(paths = {}) {
     mkdirSync(enOut, { recursive: true });
     mkdirSync(zhOut, { recursive: true });
 
-    const enResult = generateVersion('en', versionDir, enOut, version, latestVersion, isLatest);
-    const zhResult = generateVersion('zh', versionDir, zhOut, version, latestVersion, isLatest);
+    const enResult = generateVersion('en', versionDir, enOut, version, latestVersion, isLatest, decisions);
+    const zhResult = generateVersion('zh', versionDir, zhOut, version, latestVersion, isLatest, decisions);
 
     versionSidebar[version] = { en: enResult.items, zh: zhResult.items };
     allFiles.push(...enResult.files, ...zhResult.files);
@@ -442,8 +487,8 @@ export function run(paths = {}) {
       const zhRootOut = join(contentDir, 'zh', 'docs');
       mkdirSync(enRootOut, { recursive: true });
       mkdirSync(zhRootOut, { recursive: true });
-      allFiles.push(...publishLatestRoot('en', versionDir, enRootOut, latestVersion));
-      allFiles.push(...publishLatestRoot('zh', versionDir, zhRootOut, latestVersion));
+      allFiles.push(...publishLatestRoot('en', versionDir, enRootOut, latestVersion, decisions));
+      allFiles.push(...publishLatestRoot('zh', versionDir, zhRootOut, latestVersion, decisions));
     }
   }
 

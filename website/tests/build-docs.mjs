@@ -13,6 +13,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brokenCrossLinks, extractQuickstart, run } from '../scripts/build-docs.js';
+import { githubAnchor, parseDecisionMarker } from '../scripts/decisions.js';
 
 const README_BODY = `# Fleen 0.0.0 · Test
 
@@ -90,6 +91,20 @@ function writeVersion(versionDir, { dropChapter16 = false, dropQuickstart = fals
 function makeFakeRepo(opts = {}) {
   const root = mkdtempSync(join(tmpdir(), 'fleen-docsgen-'));
   writeVersion(join(root, 'lang_docs', '0.0.0'), opts);
+  return { root };
+}
+
+// 决策测试用的完整假仓库：lang_docs + docs/PLAN.md + Cargo.toml（供 decisions.repoUrl）。
+function makeDecisionRepo() {
+  const root = mkdtempSync(join(tmpdir(), 'fleen-decgen-'));
+  writeVersion(join(root, 'lang_docs', '0.0.0'), {});
+  mkdirSync(join(root, 'docs', '0.0.0'), { recursive: true });
+  writeFileSync(join(root, 'docs', '0.0.0', 'PLAN.md'), '### D1 — Some decision title here\n\nbody\n');
+  mkdirSync(root, { recursive: true });
+  writeFileSync(
+    join(root, 'Cargo.toml'),
+    '[workspace.package]\nrepository = "https://github.com/hunter-hongg/fleen-lang"\n',
+  );
   return { root };
 }
 
@@ -242,5 +257,60 @@ test('run() emits old-version banner, canonical to latest, and latest link (T06)
   assert.doesNotMatch(latestEn, /banner:/);
   assert.match(latestEn, /rel: "canonical", href: "https:\/\/fleen-lang\.github\.io\/docs\/01-c\/"/);
 
+  rmSync(root, { recursive: true, force: true });
+});
+
+// ── T19 decision cross-links (markers rewritten to GitHub PLAN anchors) ──────────────
+
+test('githubAnchor lowercases, strips punctuation, and drops em-dashes', () => {
+  assert.equal(githubAnchor('D1 — `map` is reserved'), 'd1--map-is-reserved');
+  assert.equal(githubAnchor('D6: main returning `Result`'), 'd6-main-returning-result');
+  assert.equal(githubAnchor('D9: flint scope — git deps, CLI'), 'd9-flint-scope--git-deps-cli');
+});
+
+test('parseDecisionMarker extracts version:D<n> keys from a decision comment', () => {
+  assert.deepEqual(parseDecisionMarker('<!-- decision: 0.0.7 D1 -->'), { keys: ['0.0.7:D1'] });
+  // 多目标：一条标记可指向同版本/跨版本的多个决策。
+  assert.deepEqual(parseDecisionMarker('<!-- decision: 0.0.2 D6, 0.0.9 D2 -->').keys, [
+    '0.0.2:D6',
+    '0.0.9:D2',
+  ]);
+  assert.equal(parseDecisionMarker('<!-- plain note -->'), null);
+  assert.equal(parseDecisionMarker('<!-- decision: nope -->'), null);
+});
+
+test('run() rewrites decision markers in generated chapter to a PLAN anchor link', () => {
+  const { root } = makeDecisionRepo();
+  const langDocs = join(root, 'lang_docs');
+  const contentDir = join(root, 'content');
+  // Write a PLAN.md for 0.0.0 with a decision the chapter marker points at.
+  mkdirSync(join(root, 'docs', '0.0.0'), { recursive: true });
+  writeFileSync(
+    join(root, 'docs', '0.0.0', 'PLAN.md'),
+    '### D1 — Some decision title here\n\nbody\n',
+  );
+  // Inject a decision marker into one chapter (en + zh).
+  for (const loc of ['en', 'zh']) {
+    const p = join(langDocs, '0.0.0', loc, '01-c.md');
+    writeFileSync(p, readFileSync(p, 'utf8') + '\n\n<!-- decision: 0.0.0 D1 -->\n');
+  }
+  run({ root, langDocsDir: langDocs, contentDir, sidebarPath: join(root, 'sidebar.js') });
+
+  const repo = 'https://github.com/hunter-hongg/fleen-lang';
+  const en = readFileSync(join(contentDir, 'docs', '01-c.md'), 'utf8');
+  assert.match(en, /\[↗ D1\]\(https:\/\/github\.com\/hunter-hongg\/fleen-lang\/blob\/master\/docs\/0\.0\.0\/PLAN\.md#d1-some-decision-title-here\)/);
+  const zh = readFileSync(join(contentDir, 'zh', 'docs', '01-c.md'), 'utf8');
+  assert.match(zh, /blob\/master\/docs\/0\.0\.0\/PLAN\.md#d1-some-decision-title-here/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('run() fails loudly when a decision marker names an unknown version/decision (D9)', () => {
+  const { root } = makeDecisionRepo();
+  const langDocs = join(root, 'lang_docs');
+  const contentDir = join(root, 'content');
+  // no such decision in the PLAN (makeDecisionRepo only defines D1) → unknown decision
+  const p = join(langDocs, '0.0.0', 'en', '01-c.md');
+  writeFileSync(p, readFileSync(p, 'utf8') + '\n\n<!-- decision: 0.0.0 D99 -->\n');
+  assert.throws(() => run({ root, langDocsDir: langDocs, contentDir, sidebarPath: join(root, 'sidebar.js') }), /unknown decision/);
   rmSync(root, { recursive: true, force: true });
 });

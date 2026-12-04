@@ -2,6 +2,8 @@
 
 ## 11.1 Creating a channel
 
+<!-- decision: 0.0.4 D3 -->
+
 `channel<T>(cap)` creates a channel carrying values of type `T` with a
 buffer capacity of `cap`:
 

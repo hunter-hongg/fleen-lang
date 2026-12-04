@@ -2,6 +2,8 @@
 
 ## 12.1 Files and modules
 
+<!-- decision: 0.0.3 D6 -->
+
 Every `.fln` file is a module. A project is a tree of modules under a source
 directory (by convention `src/`):
 

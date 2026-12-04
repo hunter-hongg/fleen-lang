@@ -49,6 +49,8 @@ cargo fln --project myproj           # 工程树
 
 ## 14.4 依赖
 
+<!-- decision: 0.0.3 D9 -->
+
 依赖在 `flint.toml` 中声明，从 git 拉取。依赖以 crate 名导入：
 
 ```fleen

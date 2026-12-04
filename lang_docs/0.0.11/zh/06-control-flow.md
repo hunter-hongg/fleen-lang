@@ -63,6 +63,8 @@ for i in range_from(0, 10) {   // 0..9，不含 10
 
 ## 6.4 `choose` 表达式
 
+<!-- decision: 0.0.2 D7 -->
+
 `choose` 对一个值执行模式匹配。
 
 ```fleen

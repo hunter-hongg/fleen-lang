@@ -24,6 +24,8 @@ A binding requires a value; `x;` alone is not a binding.
 
 ## 3.2 `const` bindings
 
+<!-- decision: 0.0.2 D3 -->
+
 Prefixing the name with `const` makes the binding immutable:
 
 ```fleen

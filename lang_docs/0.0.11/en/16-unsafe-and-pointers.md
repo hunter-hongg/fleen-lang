@@ -21,6 +21,8 @@ trusted func safe_wrapper(x: int): int = raw_op(x)
 
 ## 16.2 The `ptr<T>` type
 
+<!-- decision: 0.0.5 D1 -->
+
 `ptr<T>` is a raw pointer to `T`.
 
 ```fleen

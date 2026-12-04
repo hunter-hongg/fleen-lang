@@ -21,6 +21,8 @@ trusted func safe_wrapper(x: int): int = raw_op(x)
 
 ## 16.2 `ptr<T>` 类型
 
+<!-- decision: 0.0.5 D1 -->
+
 `ptr<T>` 是指向 `T` 的原始指针类型。
 
 ```fleen
