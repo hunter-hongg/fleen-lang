@@ -34,6 +34,7 @@ const T = zh
       importHint: '提示：`import std.*` 可用；本地模块按文件栏中的虚拟文件解析（如 `import util;` 配合 `src/util.fln`）。git 依赖与 `flint.toml` 不支持（D8 范围）。',
       addFile: '添加文件',
       localNote: '代码在浏览器内本地执行，不离开设备。',
+      outputEmpty: '运行后，输出会显示在这里。',
     }
   : {
       intro: 'In-browser playground: edit, run, and inspect output and diagnostics. Code runs locally in your browser and never leaves your device.',
@@ -53,6 +54,7 @@ const T = zh
       importHint: 'Note: `import std.*` works; local modules resolve against the virtual files in the file bar (e.g. `import util;` with `src/util.fln`). Git dependencies and `flint.toml` are out of scope (D8).',
       addFile: 'Add file',
       localNote: 'Code runs locally in your browser and never leaves your device.',
+      outputEmpty: 'Output will appear here after you run.',
     };
 
 // T17 P2 preset examples: single-file only (D8). Each has a label, source,
@@ -160,7 +162,7 @@ const timeoutCase = HOME.playground.infiniteLoop;
         ▶ {T.run}
       </button>
       <pre class="t17-output" data-t17-output data-running-text={T.running} aria-live="polite">
-{zh ? '运行后输出显示在此处。' : 'Output will appear here after running.'}
+{T.outputEmpty}
       </pre>
       <h3 class="t17-diag-title">{T.diagTitle}</h3>
       <div class="t17-diags" data-t17-diags aria-live="polite"></div>

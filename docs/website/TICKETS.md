@@ -738,6 +738,11 @@ T12 同源 + 源文件提取），`src/components/RoadmapContent.astro` +
 >   `Playground.astro`；`renderDiagnostics` 陈旧注释（gutter marker）已删。
 > - Spec：退出码在非零时**始终**渲染（`setOutput` 统一）；`import` 提示改为
 >   "`import std.*` 可用；导入本地模块将在运行时报错"；移除规格外 `hello` 预置。
+>
+> **Review 后续（2026-12-04，用户反馈：网页上不该出现中文）**
+> - `/play` 页（en 与 zh）的 P2 输出框默认文案之前写死为中文
+>   （`运行后输出显示在此处。`），英文页也显示中文；现移入组件的
+>   双语 `T` 文案表（`outputEmpty`），各语言页只显示自身语言。
 
 ---
 
