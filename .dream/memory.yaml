@@ -13,3 +13,35 @@
   source_case: cases/2026-12-01-website-t16-playground-review.md
   last_verified_at: 2026-12-01
   hit_count: 0
+
+- id: mem-site-tests-need-http-not-file
+  rule: "Browser-level checks (contrast / scrollWidth / a11y) on the Astro+Starlight site must serve dist/ over a local HTTP server, never file:// — site-root-absolute /_astro/*.css URLs 404 under file://, the page renders unstyled, and every measurement is garbage."
+  tags: [reusable-pattern, env-fact, website, testing, astro]
+  confidence: high
+  source_case: cases/2026-12-04-website-t19-quality-gates.md
+  last_verified_at: 2026-12-04
+  hit_count: 0
+
+- id: mem-css-contrast-via-canvas
+  rule: "When measuring Starlight theme contrast, getComputedStyle returns oklch() which rgb regexes cannot parse (0 pairs); convert colors in-page via canvas fillStyle + getImageData before computing WCAG contrast."
+  tags: [reusable-pattern, env-fact, website, css, a11y]
+  confidence: high
+  source_case: cases/2026-12-04-website-t19-quality-gates.md
+  last_verified_at: 2026-12-04
+  hit_count: 0
+
+- id: mem-chrome-path-discovery
+  rule: "Test scripts must not hardcode a chrome executable path; discover via CHROME_BIN then PATH candidates (GitHub ubuntu runners guarantee google-chrome-stable only); reuse the findChrome() pattern from website/tests/static-output.mjs."
+  tags: [reusable-pattern, env-fact, testing, ci, website]
+  confidence: high
+  source_case: cases/2026-12-04-website-t19-quality-gates.md
+  last_verified_at: 2026-12-04
+  hit_count: 0
+
+- id: mem-astro-ec-config-hash-mismatch
+  rule: "Do not add expressiveCode config just to enable the copy button (it is on by default); if built HTML references an EC css/js hash that is missing from dist/_astro, check recent EC/theme config changes and rm -rf dist before rebuilding."
+  tags: [reusable-pattern, env-fact, website, astro, expressive-code]
+  confidence: high
+  source_case: cases/2026-12-04-website-t19-quality-gates.md
+  last_verified_at: 2026-12-04
+  hit_count: 0

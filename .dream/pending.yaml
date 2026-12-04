@@ -15,3 +15,21 @@
   last_verified_at: null
   hit_count: 0
   expires_after: 2026-12-31
+
+- id: pend-ec-config-hash-mismatch-mechanism
+  rule: "Root-cause the EC hash mismatch: in Astro 7.4.13 / Starlight 0.43.2 / EC 0.44.4, changing expressiveCode.themes with the chained npm run build deterministically produces HTML refs to stale EC css hashes while bare astro build does not — suspected content-layer/incremental cache interaction with a chained script. Next time EC config changes: rm -rf dist, rebuild, and record whether mismatch reappears."
+  tags: [uncertain, website, astro, expressive-code]
+  confidence: medium
+  source_case: cases/2026-12-04-website-t19-quality-gates.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2027-03-31
+
+- id: pend-a11y-suite-ci-runner-smoke
+  rule: "The a11y suite's findChrome() falls back to google-chrome-stable which GitHub ubuntu runners guarantee; treat the first green run of website/tests/a11y-budget.mjs in site.yml CI as the verification signal for the chrome-discovery rule (hanging it on CI is not the same as it passing there — T15 lesson)."
+  tags: [uncertain, testing, ci, website]
+  confidence: medium
+  source_case: cases/2026-12-04-website-t19-quality-gates.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2027-01-31

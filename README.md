@@ -164,6 +164,8 @@ cargo doc --no-deps
 
 ## Documentation
 
+- **Official website: <https://fleen-lang.github.io>** — versioned language reference
+  (English / Chinese), downloads, examples, roadmap, and an in-browser playground
 - [SPEC.md](SPEC.md) — project and code standards, language quick reference
 - [docs/DESIGN.md](docs/DESIGN.md) — language design draft
 - [docs/SYNTAX.ebnf](docs/SYNTAX.ebnf) — EBNF grammar

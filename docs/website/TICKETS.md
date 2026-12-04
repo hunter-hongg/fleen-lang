@@ -5,7 +5,7 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T18 done. T19 not started.** T04–T08 deliver a static
+> **Status: T01–T19 done.** T04–T08 deliver a static
 > Astro + Starlight site under `website/`: `lang_docs`-generated versioned
 > docs (en `/docs/...`, zh `/zh/docs/...`), hreflang + canonical, and
 > Pagefind search partitioned by version with latest as default. Nothing
@@ -33,7 +33,7 @@
 | M1 骨架 | T04, T05, T06, T07, T08, T09 |
 | M2 内容页 | T10, T11, T12, T13, T14 ✅, T15 ✅ |
 | M3 演练场 | T16 ✅, T17 ✅ |
-| M4 打磨 | T18 ✅, T19 |
+| M4 打磨 | T18 ✅, T19 ✅ |
 
 ---
 
@@ -778,17 +778,59 @@ T12 同源 + 源文件提取），`src/components/RoadmapContent.astro` +
 
 ---
 
-## T19 — 质量门收尾：a11y、性能预算与决策交叉链接 (D9)
+## T19 — 质量门收尾：a11y、性能预算与决策交叉链接 (D9) — **done**
 
-- [ ] 链接与锚点检查（含 `/zh/` 镜像与旧版本路径）接入 CI，坏链接即失败。
-- [ ] 视觉与 a11y：暗/亮主题对比度 ≥ 4.5:1、跳过导航链接、代码块键盘可复制；
+- [x] 链接与锚点检查（含 `/zh/` 镜像与旧版本路径）接入 CI，坏链接即失败。
+- [x] 视觉与 a11y：暗/亮主题对比度 ≥ 4.5:1、跳过导航链接、代码块键盘可复制；
       窄屏（375px）无横向滚动。
-- [ ] 性能：文档页 JS ≤ 100KB（gzip）；演练场独立代码分割，不进入文档页。
+- [x] 性能：文档页 JS ≤ 100KB（gzip）；演练场独立代码分割，不进入文档页。
       **记录实测值**，不以"应该达标"代替测量。
-- [ ] 决策交叉链接：支持 Markdown 中的 `<!-- decision: D3 -->` 标记，渲染为
+- [x] 决策交叉链接：支持 Markdown 中的 `<!-- decision: D3 -->` 标记，渲染为
       指向 `docs/<版本>/PLAN.md` 对应决策的链接；至少为语言参考中每章的
       非平凡规则接入一次。
-- [ ] 四大 Lighthouse 项 ≥ 95，结果记入本票据 note（性能/a11y/最佳实践/SEO）。
+- [x] 四大 Lighthouse 项 ≥ 95，结果记入本票据 note（性能/a11y/最佳实践/SEO）。
+
+> **Note（实测值，2026-12-04 落地时测量，构建于本机 chromium）**
+>
+> - **决策交叉链接**：`website/scripts/decisions.js` 从 `docs/<version>/PLAN.md`
+>   解析决策注册表（86 项 / 10 个版本），GitHub 锚点推导（`D1 — map` →
+>   `#d1--map`）带单测；`build-docs.js` 在构建期把 `<!-- decision: <ver> D<n> -->`
+>   注释改写为 `[↗ D<n>]` 链接（指向 GitHub 上的 PLAN.md blob 锚点）。16 章
+>   × en/zh 全部接入（ch01→0.0.11 D1、ch02→0.0.2 D8、ch03→0.0.2 D3、ch04→0.0.7 D1、
+>   ch05→0.0.2 D4、ch06→0.0.2 D7、ch07→0.0.8 D2、ch08→0.0.2 D1、ch09→0.0.2 D6、
+>   ch10→0.0.4 D1、ch11→0.0.4 D3、ch12→0.0.3 D6、ch13→0.0.3 D8、ch14→0.0.3 D9、
+>   ch15→0.0.6 D6、ch16→0.0.5 D1）。未知决策引用 = 构建失败（D9）。标记是
+>   HTML 注释，渲染正文逐字节不变（D2）。锚点全页检查器
+>   `tests/link-anchors.mjs`（覆盖 /zh/ 镜像、旧版本路径、每个 href/src +
+>   #fragment 对目标页 id 校验）已接入 `test-static` 与 CI。
+> - **a11y 实测**（`tests/a11y-budget.mjs`，接入 CI；headless chromium +
+>   playwright-core，本地 HTTP 服务 dist——file:// 会解析不了站点根绝对路径
+>   `/_astro/*.css`，页面半裸奔，测出的对比度/滚动值全部失真）：
+>   - 跳过导航链接：Starlight `a.sl-skip-link → #_top` 存在且锚点可达。
+>   - 代码块复制：Expressive Code 渲染真实 `<button title="Copy to clipboard">`，
+>     键盘可聚焦（`btn.focus()` 后 `document.activeElement` 为 BUTTON）。
+>   - 对比度：dark / light 两主题下 main 内 p/h1–h3/li/td/th/code/a 共 100+
+>     前景/背景对全部 ≥ 4.5:1（颜色经 canvas fillStyle 换算，兼容 oklch()）。
+>   - 375px 无横向滚动：`/docs/04-types/` 与首页 `/` 的
+>     `document.documentElement.scrollWidth ≤ 375`。
+> - **性能实测**：文档页首屏 JS gzip 合计 **4390B**
+>     （page 1116B + Search 1685B + MobileTOC 369B + TOC 56B + ec.js 1164B），
+>     预算 100KB —— 余量 95.7%。演练场 chunk（`/playground/`、wasm）不出现在
+>     文档页的任何 src/href 引用中（断言覆盖）。首页 375px 断言在 T09
+>     （`static-output.mjs`）已建，本卡补齐文档页。
+> - **Lighthouse 实测**（`tests/lighthouse.mjs`，Lighthouse 13.7 + 本机
+>   chromium，localhost 静态服务，两页 × 四类）：
+>   - `/docs/04-types/`：performance **98**，accessibility **100**，
+>     best-practices **100**，seo **100**。
+>   - `/`：performance **99**，accessibility **100**，best-practices **100**，
+>     seo **100**。
+>   - 剩余扣分项（均非阻断）：未用 CSS ~45KiB（Starlight 全量主题）、
+>     未用 JS ~25KiB、render-blocking ~700ms——按 D10 与"静态优先"取舍，
+>     不为此引入额外构建复杂度。
+>   - Lighthouse 不进 CI 门禁（依赖体积 + 每次数分钟的运行成本，且分数受
+>     机器负载抖动），按卡片口径"结果记入本票据 note"以本地实测为准；
+>     a11y 断言（对比度/滚动/跳转链接/复制按钮）与预算断言（JS gzip /
+>     演练场隔离）进 CI，构建即检查（D9）。
 
 **Depends on**: T05–T18 全部。
 **Refs**: PLAN §1 D9, §11, §12 M4。

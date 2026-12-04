@@ -65,6 +65,11 @@ fleen/
 │   ├── Cargo.toml
 │   └── src/
 │       └── lib.rs          # wasm-bindgen `run(source) -> RunOutput { stdout, stderr, exit_code }`
+├── website/                # official site (docs/website/PLAN.md): Astro + Starlight, deploys to fleen-lang.github.io
+│   ├── scripts/            # build-time generators (docs from lang_docs, decisions, grammar, releases, examples, std)
+│   ├── src/                # Astro/Starlight pages + components (en + zh-CN)
+│   ├── tests/              # static assertions, link/anchor checker, a11y + perf budget, Lighthouse runner
+│   └── public/             # static assets (playground wasm bundle, download artifacts metadata)
 ├── std/                    # the standard library, written in Fleen (embedded at compile time)
 └── tests/
     ├── std/                # std library e2e tests (run by `cargo test`)
@@ -98,6 +103,7 @@ fleen/
 | `fleen-verify` | static analysis / verification tooling |
 | `flint-cli` | package manager: `flint.toml`/`Flint.lock`, git dependencies, `new`/`build`/`run`/`test`/`check` |
 | `fleen-wasm` | browser playground wasm entry (T16, D7/D8): `run(source) -> { stdout, stderr, exit_code }`; execution runs in a Web Worker on the website |
+| `website/` | the official site (not a crate): static Astro + Starlight build over repo Markdown, deployed to fleen-lang.github.io (`docs/website/PLAN.md`) |
 
 ---
 

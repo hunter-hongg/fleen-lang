@@ -12,11 +12,12 @@
 > playground. The site is therefore a **presentation layer over existing
 > Markdown**, not a second content base.
 >
-> **Status**: in progress. Decisions D1–D10 below are settled at planning level;
-> each names the alternative it rejected and what the choice locks. The work
-> breakdown lives in `docs/website/TICKETS.md` (T01–T19; T01–T16 done, T17–T19
-> not started). They may be revised only by a new entry here, not silently in a
-> ticket card.
+> **Status**: implemented (T01–T19 done; release publication of the site is the
+> standing GitHub Pages deployment, not a doc milestone). Decisions D1–D10 below
+> are settled at planning level; each names the alternative it rejected and what
+> the choice locks. The work breakdown lives in `docs/website/TICKETS.md`
+> (T01–T19, all done). They may be revised only by a new entry here, not
+> silently in a ticket card.
 >
 > **Correction (2026-11-28)**: the content gaps named in §2 (conclusion 3)
 > are closed — `lang_docs/0.0.11/` (17 files per language) now exists and
