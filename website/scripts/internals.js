@@ -1,12 +1,14 @@
-// T15 — 实现内幕 /internals 三页的构建期数据层（PLAN §7.9, D2, D9）。
+// T15 — build-time data layer for the three /internals pages (PLAN §7.9, D2, D9).
 //
-// D2: 内容以 docs/DESIGN.md、docs/BYTECODE.md、SPEC.md 为源，不手抄第二份。
-// 本脚本只抽取“结构化骨架”（八阶段表、字节码版本表），正文全部构建期渲染
-// 自仓库 Markdown 原文；模板里的叙述文案是本页唯一的本地内容（与 T09 同口径）。
-// D9: 表格解析失败（列数/内容漂移）即构建失败。
+// D2: content is sourced from docs/DESIGN.md, docs/BYTECODE.md, and SPEC.md; nothing
+// is hand-copied a second time. This script extracts only the "structured skeleton"
+// (the eight-phase table, the bytecode version table); all body prose is rendered at
+// build time from the repository Markdown itself; the narrative copy in the templates
+// is the only local content on the page (same posture as T09).
+// D9: a table parse failure (column count / content drift) fails the build.
 //
-// 输出 `src/config/internals.js`（生成物，gitignore）。零第三方依赖
-// （Markdown 渲染用已依赖的 @astrojs/markdown-remark）。
+// Outputs `src/config/internals.js` (generated, gitignored). Zero third-party deps
+// (Markdown rendering uses the already-depended-on @astrojs/markdown-remark).
 import { dirname, join, resolve } from 'node:path';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +19,7 @@ const LABEL = 'T15';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WEBSITE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-// 解析 Markdown 表格（| a | b | 行 + 表头分隔行），返回行数组（不含分隔行）。
+// Parse a Markdown table (| a | b | lines + the header separator row); returns the rows without the separator.
 function parseTable(md, headerMarker) {
   const lines = md.split('\n');
   const start = lines.findIndex((l) => l.includes(headerMarker));
@@ -34,8 +36,8 @@ function parseTable(md, headerMarker) {
   return rows; // rows[0] = header
 }
 
-// SPEC.md §6 的 Phase Naming 表：8 个编译阶段（Lex..Execute），列 Phase/Input/Output/Responsibility。
-// fleen-verify 是独立环节（SPEC §1 的九段流水线里单独一环），不计入编译阶段表。
+// The Phase Naming table in SPEC.md §6: the 8 compile phases (Lex..Execute), columns Phase/Input/Output/Responsibility.
+// fleen-verify is a separate stage (its own link in the SPEC §1 nine-stage pipeline) and is not counted in the compile-phase table.
 export function extractPhasesTable(opts = {}) {
   const root = opts.root ?? ROOT;
   const spec = readUtf8Shared(join(root, 'SPEC.md'), LABEL);
@@ -55,7 +57,7 @@ export function extractPhasesTable(opts = {}) {
   };
 }
 
-// docs/BYTECODE.md §10 的 Versioning 表：v1..v9，列 Bytecode version / Language version / Contents。
+// The Versioning table in docs/BYTECODE.md §10: v1..v9, columns Bytecode version / Language version / Contents.
 export function extractBytecodeVersionTable(opts = {}) {
   const root = opts.root ?? ROOT;
   const bc = readUtf8Shared(join(root, 'docs', 'BYTECODE.md'), LABEL);
@@ -67,8 +69,8 @@ export function extractBytecodeVersionTable(opts = {}) {
       throw new Error(`${LABEL}: BYTECODE.md versioning table not sequential: ${versions.join(', ')}`);
     }
   }
-  // 内容驱动规则的行（v8/v9）必须提到 content-driven（大小写不敏感：BYTECODE.md 里是
-  // 加粗的 "**content-driven**"，规则不能静默消失）。
+  // The content-driven rule rows (v8/v9) must mention content-driven (case-insensitive: BYTECODE.md
+  // uses the bold "**content-driven**"; the rule may not silently disappear).
   const contentDriven = rows.slice(1).filter((r) => r[2] && r[2].toLowerCase().includes('content-driven'));
   if (contentDriven.length < 2) {
     throw new Error(`${LABEL}: BYTECODE.md versioning table lost the content-driven rows (v8/v9)`);
@@ -76,7 +78,7 @@ export function extractBytecodeVersionTable(opts = {}) {
   return rows.slice(1).map((r) => ({ version: Number(r[0]), language: r[1], contents: r[2] }));
 }
 
-// 从 Markdown 文本里切出一个章节标题行（## 或 ###，按精确标题文本匹配）到下一个同级或更高级标题。
+// Slice a section out of Markdown text: from a heading line (## or ###, matched on the exact heading text) to the next same-or-higher-level heading.
 export function extractSection(md, sectionTitle, opts = {}) {
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`^(##|###)\\s+${esc(sectionTitle)}\\s*$`, 'm');
@@ -85,7 +87,7 @@ export function extractSection(md, sectionTitle, opts = {}) {
   const level = m[1].length; // 2 = ##, 3 = ###
   const start = m.index + m[0].length;
   const rest = md.slice(start);
-  // 下一章节：同级别（## 对 ##，### 对 ###）或更高级标题。
+  // Next section: a heading of the same level (## vs ##, ### vs ###) or a higher one.
   const nextRe = level === 3 ? /\n###\s+|\n##\s+/ : /\n##\s+/;
   const nm = rest.search(nextRe);
   return rest.slice(0, nm < 0 ? undefined : nm);
@@ -97,7 +99,7 @@ async function renderMarkdown(md) {
   return String(result.code ?? '');
 }
 
-// 渲染三页的正文：每页 = 若干“仓库章节切片 + 本地导读”的 HTML 块。
+// Render the bodies of the three pages: each page = several HTML blocks of "repo section slice + local lead-in".
 export async function buildInternals(opts = {}) {
   const root = opts.root ?? ROOT;
   const websiteDir = opts.websiteDir ?? WEBSITE_DIR;
@@ -112,8 +114,8 @@ export async function buildInternals(opts = {}) {
   const pages = [
     {
       slug: 'pipeline',
-      // 编译流水线：八个编译阶段的输入输出（SPEC §6）+ 独立静态校验/执行环节（fleen-verify、fleen-vm）
-      // + “为什么不在解析期做类型检查”（SPEC §6 规则 + DESIGN §1）。
+      // Compile pipeline: the eight compile phases' inputs/outputs (SPEC §6) + the separate static-verification/
+      // execution stages (fleen-verify, fleen-vm) + "why type-checking is not done during parsing" (SPEC §6 rule + DESIGN §1).
       sections: [
         {
           title: 'Eight compiler phases (SPEC.md §6 Phase Naming, verbatim columns)',
@@ -144,7 +146,7 @@ export async function buildInternals(opts = {}) {
     },
     {
       slug: 'bytecode',
-      // 字节码与校验器：v1→v9 演进表（数据层抽取）+ 内容驱动版本规则（§10 原文渲染）。
+      // Bytecode & verifier: the v1→v9 evolution table (extracted by the data layer) + the content-driven version rule (§10 rendered verbatim).
       sections: [
         {
           title: 'v1 → v9 evolution (from docs/BYTECODE.md §10)',
@@ -163,7 +165,7 @@ export async function buildInternals(opts = {}) {
           html: await renderMarkdown(extractSection(bytecode, '8. Responsibilities of fleen-verify')),
         },
         {
-          // 页面导读承诺了 .flnc 文件布局（T15 review）：正文必须真的渲染 §9。
+          // The page lead-in promises the .flnc file layout (T15 review): the body must actually render §9.
           title: 'The .flnc binary layout (BYTECODE.md §9, verbatim)',
           html: await renderMarkdown(extractSection(bytecode, '9. Binary Serialization (`.flnc`)')),
         },
@@ -176,7 +178,7 @@ export async function buildInternals(opts = {}) {
     },
     {
       slug: 'vm',
-      // 虚拟机：栈式执行 + 帧布局 + 错误携带行列号（BYTECODE §3 原文渲染）。
+      // VM: stack-based execution + frame layout + errors carrying line/column numbers (BYTECODE §3 rendered verbatim).
       sections: [
         {
           title: 'Stack machine, frames, and values (BYTECODE.md §3.1–§3.2, verbatim)',
@@ -185,7 +187,7 @@ export async function buildInternals(opts = {}) {
           ),
         },
         {
-          // 页面导读与 PLAN §7.9 都点名“帧布局”（T15 review）：调用约定/帧布局在 §3.3。
+          // Both the page lead-in and PLAN §7.9 name-check "frame layout" (T15 review): the calling convention/frame layout lives in §3.3.
           title: 'Frames and the calling convention (BYTECODE.md §3.3, verbatim)',
           html: await renderMarkdown(extractSection(bytecode, '3.3 Calling Convention')),
         },

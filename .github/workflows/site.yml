@@ -64,8 +64,8 @@ jobs:
         run: npm run build
       - name: Assert static output and local links
         working-directory: website
-        # T15 的 build-after 断言与全局静态断言一起跑（D9：构建即检查 —— T15 review：
-        # 之前只挂在本机 test-static script，CI 上从未执行）。
+        # T15's build-after assertions run together with the global static assertions (D9: the build is the check — T15 review:
+        # they previously only ran in the local test-static script and were never executed in CI).
         run: |
           node tests/static-output.mjs
           node tests/t15-static.mjs dist

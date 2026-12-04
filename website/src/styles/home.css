@@ -1,5 +1,5 @@
-/* T09 — 首页七段结构样式（PLAN §4：teal 强调 + 暗色为主、亮色为辅；不用插图；
-   窄屏 375px 无横向滚动；代码块可键盘聚焦 + 内部滚动不撑破页面宽度）。 */
+/* T09 — seven-section homepage styles (PLAN §4: teal accent + dark-first, light-second; no illustrations;
+   no horizontal scroll at 375px narrow; code blocks are keyboard-focusable and scroll internally without breaking the page width). */
 
 .t09-home {
   --t09-accent: var(--sl-color-accent, #2dd4bf);
@@ -8,7 +8,7 @@
   --t09-border: var(--sl-color-hairline, rgba(127, 127, 127, 0.25));
   box-sizing: border-box;
   max-width: 100%;
-  overflow-x: clip; /* 保险：任何溢出都不产生页面级横向滚动 */
+  overflow-x: clip; /* safety net: no overflow ever produces page-level horizontal scrolling */
 }
 
 .t09-section {
@@ -55,7 +55,7 @@
   border-color: transparent;
 }
 
-/* 安装命令：单行可复制；长命令在盒内横向滚动，不撑破页面 */
+/* install command: copyable single line; long commands scroll horizontally inside the box without breaking the page */
 .t09-install {
   display: flex;
   align-items: stretch;
@@ -77,7 +77,7 @@
   align-self: center;
 }
 
-/* ---- 代码块 ---- */
+/* ---- code blocks ---- */
 .t09-code {
   margin: 0;
   padding: 0.85rem 1rem;
@@ -89,7 +89,7 @@
   font-size: 0.82rem;
   line-height: 1.5;
   max-width: 100%;
-  overflow-x: auto; /* 代码块内部滚动，不产生页面级横向滚动 */
+  overflow-x: auto; /* code blocks scroll internally, no page-level horizontal scrolling */
   white-space: pre;
   tab-size: 4;
 }
@@ -97,7 +97,7 @@
 .t09-code code { background: none; padding: 0; max-width: none; }
 .t09-code-sm { font-size: 0.76rem; }
 
-/* 复制按钮 */
+/* copy button */
 .t09-copy {
   flex: 0 0 auto;
   align-self: center;
@@ -111,7 +111,7 @@
 }
 .t09-copy:hover { border-color: var(--t09-accent); }
 
-/* ---- 2. 语言一览 ---- */
+/* ---- 2. Language at a glance ---- */
 .t09-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -135,13 +135,13 @@
 .t09-card h3 { font-size: 1.02rem; margin: 0; overflow-wrap: break-word; }
 .t09-card-blurb { font-size: 0.86rem; color: var(--sl-color-gray-3, #9ca3af); margin: 0.35rem 0 0.75rem; }
 
-/* ---- 3. 工具链流水线（纯 HTML/CSS + 内联 SVG，不引入图表库）---- */
+/* ---- 3. Toolchain pipeline (pure HTML/CSS + inline SVG, no chart library) ---- */
 .t09-pipeline {
   list-style: none;
   padding: 0;
   margin: 1.25rem 0 0;
   display: flex;
-  flex-wrap: wrap; /* 窄屏换行，不产生页面级横向滚动 */
+  flex-wrap: wrap; /* wraps on narrow screens, no page-level horizontal scrolling */
   gap: 0.5rem;
   align-items: stretch;
   counter-reset: stage;
@@ -174,7 +174,7 @@
 .t09-tool-flint { margin-right: 0.5rem; }
 .t09-note { color: var(--sl-color-gray-3, #9ca3af); font-size: 0.86rem; margin-top: 1rem; }
 
-/* ---- 4. 五分钟上手 ---- */
+/* ---- 4. Five minutes to start ---- */
 .t09-quickstart {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -226,7 +226,7 @@
 }
 .t09-out-label { color: var(--sl-color-gray-3, #9ca3af); }
 
-/* ---- 5. 版本带 ---- */
+/* ---- 5. Version strip ---- */
 .t09-versions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 1.25rem; }
 @media (min-width: 48rem) { .t09-versions { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } }
 .t09-version-card {
@@ -249,18 +249,18 @@
 .t09-breaking { font-size: 0.82rem; margin-top: 0.6rem; overflow-wrap: break-word; }
 .t09-all-releases { margin-top: 1rem; }
 
-/* ---- 7. 页脚 ---- */
+/* ---- 7. Footer ---- */
 .t09-footer-section { border-top: 1px solid var(--t09-border); padding-top: 1.5rem; }
 .t09-footer { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; font-size: 0.9rem; }
 .t09-footer a { overflow-wrap: anywhere; }
 
-/* ---- 无障碍 ---- */
+/* ---- accessibility ---- */
 .t09-visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
 
-/* 全局保险：长串（链接/路径）不撑破 375px 视口；可滚动盒内部除外 */
+/* global safety net: long strings (links/paths) never break the 375px viewport; scrollable boxes' interiors excepted */
 .t09-home * { box-sizing: border-box; }
 .t09-home a { overflow-wrap: anywhere; }
 .t09-home :not(pre) > code { overflow-wrap: anywhere; }

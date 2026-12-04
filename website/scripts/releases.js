@@ -1,18 +1,20 @@
-// T12 — 发布记录页 /releases 与 /releases/<version> 的构建期数据层。
+// T12 — build-time data layer for the /releases and /releases/<version> pages.
 //
-// D2: 仓库 Markdown 是唯一内容源；手写数据只允许 meta.json。列表字段来自
-// release/<version>/meta.json，详情正文渲染 release/<version>/RELEASE_NOTES.md。
-// D9: 版本/事实来自仓库，构建即校验——缺字段、形状不符、版本目录异常均抛错。
+// D2: repository Markdown is the only content source; the only hand-written data
+// allowed is meta.json. List fields come from release/<version>/meta.json; the
+// detail body renders release/<version>/RELEASE_NOTES.md.
+// D9: versions/facts come from the repo and the build is the check — a missing
+// field, a shape mismatch, or an anomalous version directory all throw.
 //
-// 输出 `src/config/releases.js`（生成物，勿手改，见 website/.gitignore）。
-// 零第三方依赖（markdown 渲染用已依赖的 @astrojs/markdown-remark）。
+// Outputs `src/config/releases.js` (generated, do not hand-edit, see website/.gitignore).
+// Zero third-party deps (markdown rendering uses the already-depended-on @astrojs/markdown-remark).
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
+const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen repo root
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
 import { VERSION_RE, semverDesc, readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, listReleaseVersionDirs } from './lib/repo.js';

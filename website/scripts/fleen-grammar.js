@@ -363,7 +363,7 @@ export function buildGrammar(keywords) {
 /**
  * Extract the keyword set from a generated fleen tmLanguage grammar.
  *
- * D9 assertion 4: "生成的语法文件关键字集 == lexer 关键字表".
+ * D9 assertion 4: "generated grammar file keyword set == lexer keyword table".
  * We define the grammar's keyword set as the union of all alternations in
  * `repository.keywords.patterns[*].match` (the keyword-classification section
  * that this script generates). This is the "keyword section" the ticket says

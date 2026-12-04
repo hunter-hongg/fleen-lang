@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// T05: 侧栏由 scripts/build-docs.js 在构建期从 lang_docs 生成。
+// T05: the sidebar is generated from lang_docs at build time by scripts/build-docs.js.
 import { docsSidebar } from './src/config/sidebar';
 
-// D2: 仓库 URL 从 Cargo.toml 读取，不手抄第二份。
+// D2: the repo URL is read from Cargo.toml, never hand-copied twice.
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const cargoToml = readFileSync(resolve(REPO_ROOT, 'Cargo.toml'), 'utf8');
 const repoMatch = cargoToml.match(/\[workspace\.package\][\s\S]*?\nrepository\s*=\s*"([^"]+)"/);

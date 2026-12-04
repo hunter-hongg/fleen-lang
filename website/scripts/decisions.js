@@ -1,16 +1,19 @@
-// T19 — 决策交叉链接的数据层（PLAN §11/§12 M4, D2, D9）。
+// T19 — data layer for decision cross-links (PLAN §11/§12 M4, D2, D9).
 //
-// 解析 docs/<版本>/PLAN.md 里的决策标题 `### D<n> — <title>`，为每条决策派生
-// 它在 GitHub 上渲染后的锚点，建成一张注册表。语言参考章节里的
-// `<!-- decision: <版本> D<n> -->` 标记（T19 在 build-docs.js 里重写为链接）按
-// 这张注册表解析目标 URL；目标不存在即构建失败（D9）。
+// Parses the decision headings `### D<n> — <title>` in docs/<version>/PLAN.md, derives
+// each decision's rendered GitHub anchor, and builds a registry. The
+// `<!-- decision: <version> D<n> -->` markers in the language-reference chapters
+// (rewritten into links by T19 in build-docs.js) resolve their target URLs through
+// this registry; a missing target fails the build (D9).
 //
-// 为什么目标是 GitHub blob：docs/<版本>/PLAN.md 不由站点渲染（站点只渲染
-// lang_docs/，D2），因此决策正文的“真身”是仓库里的 PLAN.md。链到 GitHub blob
-// 锚点既满足“指向对应决策”，又不引入第二份内容基线（与 T15 贡献页同一口径）。
-// 锚点由标题在盘上派生并对照 PLAN.md 原文校验，避免手抄锚点漂移。
+// Why the target is a GitHub blob: docs/<version>/PLAN.md is not rendered by the site
+// (the site renders lang_docs/ only, D2), so the decision bodies' "real home" is the
+// PLAN.md in the repo. A GitHub blob anchor both satisfies "point to the corresponding
+// decision" and introduces no second content baseline (same posture as the T15 contribute page).
+// Anchors are derived from the on-disk headings and validated against the PLAN.md source
+// to avoid hand-copied anchor drift.
 //
-// D2：只读 docs/<版本>/PLAN.md，不改写文案。零第三方依赖。
+// D2: read-only on docs/<version>/PLAN.md; no copy is rewritten. Zero third-party deps.
 import { readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,27 +23,29 @@ import { readUtf8, VERSION_RE, semverDesc } from './lib/repo.js';
 const LABEL = 'T19';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-// GitHub 自动锚点算法：小写；去掉**非词字符**（保留 unicode 字母/数字/标记 + 下划线 + 连字符 +
-// 空格），空格 → 连字符。关键：`—` / `…` / `?` 这类是**标点/符号**，即使非 ASCII 也被删
-// （所以 `D1 — …` → `d1--…`，em-dash 两侧各一个空格各成一个连字符）；而 CJK 是字母，被保留。
-// 决策标题常含 `**bold**` / 反引号，先剥离行内 Markdown 标记。
+// GitHub's automatic anchor algorithm: lowercase; strip **non-word characters** (keep unicode
+// letters/digits/markers + underscore + hyphen + space); spaces become hyphens. Key point:
+// symbols like `—` / `…` / `?` are **punctuation** and are removed even when non-ASCII
+// (so `D1 — …` → `d1--…`: each space around the em-dash becomes one hyphen); CJK characters
+// are letters and are kept.
+// Decision headings often contain `**bold**` / backticks; inline Markdown markers are stripped first.
 export function githubAnchor(heading) {
   const text = heading
-    .replace(/`/g, '') // 行内代码
-    .replace(/\*\*/g, '') // 粗体
-    .replace(/\*/g, '') // 斜体
+    .replace(/`/g, '') // inline code
+    .replace(/\*\*/g, '') // bold
+    .replace(/\*/g, '') // italic
     .trim()
     .toLowerCase();
   return text
     .split('')
-    .filter((ch) => /[\p{L}\p{N}\p{M}_ -]/u.test(ch)) // unicode 字母/数字/标记 + 下划线 + 空格 + 连字符
+    .filter((ch) => /[\p{L}\p{N}\p{M}_ -]/u.test(ch)) // unicode letters/digits/markers + underscore + space + hyphen
     .join('')
     .replace(/ /g, '-');
 }
 
-// 解析单个 PLAN.md 的决策标题，返回 [{ d, title, anchor }]。
-// 两种历史标题格式都接受：新版 `### D<n> — Title`（em-dash）与旧版
-// `### D<n>: Title` / `### D<n> — Title?`（冒号）。两者锚点都由 `D<n> Title` 派生。
+// Parse one PLAN.md's decision headings; returns [{ d, title, anchor }].
+// Both historical heading formats are accepted: the new `### D<n> — Title` (em-dash) and the old
+// `### D<n>: Title` / `### D<n> — Title?` (colon). Both anchors derive from `D<n> Title`.
 export function decisionsInPlan(planMd, version, label = LABEL) {
   const out = [];
   const re = /^###\s+D(\d+)\s*[—:\-]\s*(.+)$/gm;
@@ -55,10 +60,11 @@ export function decisionsInPlan(planMd, version, label = LABEL) {
   return out;
 }
 
-// 构建整张注册表：{ versions: { <version>: { decisions: [...], planPath, planAnchorBase } },
-//                    flat: Map key "<version>:D<n>" -> decision }。
-// 锚点在盘上校验：把派生锚点与同 PLAN 里其它标题的锚点比对，重名即失败（GitHub 遇重名会加 -1 后缀，
-// 这里直接拒绝重名，保证链接唯一可点）。
+// Build the whole registry: { versions: { <version>: { decisions: [...], planPath, planAnchorBase } },
+//                    flat: Map key "<version>:D<n>" -> decision }.
+// Anchors are validated on disk: the derived anchor is compared against the other headings' anchors in
+// the same PLAN; a duplicate fails (GitHub appends a -1 suffix on collision; we simply reject
+// duplicates to keep links uniquely clickable).
 export function buildDecisions(opts = {}) {
   const root = opts.root ?? ROOT;
   const docsDir = join(root, 'docs');
@@ -77,7 +83,7 @@ export function buildDecisions(opts = {}) {
     const planPath = join(docsDir, version, 'PLAN.md');
     const planMd = readUtf8(planPath, LABEL);
     const decisions = decisionsInPlan(planMd, version);
-    // 唯一性：同一版本内锚点不得重名（否则 GitHub 会加 -1，链接会指偏）。
+    // Uniqueness: within one version, anchors must not collide (otherwise GitHub appends -1 and links point astray).
     const seen = new Set();
     for (const dec of decisions) {
       if (seen.has(dec.anchor)) {
@@ -95,8 +101,8 @@ export function buildDecisions(opts = {}) {
   return { byVersion, flat, versions };
 }
 
-// 解析语言参考里的 decision 标记 `<!-- decision: 0.0.7 D1 -->`（或 `D1 D2` 多条）。
-// 返回 { keys: ["0.0.7:D1", ...], raw: "<!-- decision: 0.0.7 D1 -->" } 或 null。
+// Parse the decision markers in the language reference `<!-- decision: 0.0.7 D1 -->` (or several like `D1 D2`).
+// Returns { keys: ["0.0.7:D1", ...], raw: "<!-- decision: 0.0.7 D1 -->" } or null.
 export function parseDecisionMarker(comment) {
   const m = comment.match(/decision:\s*(.+?)\s*-->/);
   if (!m) return null;

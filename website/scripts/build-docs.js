@@ -1,31 +1,32 @@
-// T06+T07 — 构建期：把 lang_docs/<每个版本>/{en,zh} 的 16 章 + README 生成为
-// Starlight docs 集合。路由布局（slug→locale 由 slug 第一个路径段决定；文档一律放在
-// docs/ 子目录下以匹配 PLAN D3/D4 的 /docs/... 路由）：
+// T06+T07 — build-time: generate the 16 chapters + README of lang_docs/<each-version>/{en,zh}
+// as a Starlight docs collection. Routing layout (slug→locale is decided by the first path
+// segment of the slug; docs always live under the docs/ subdirectory to match the /docs/...
+// routes of PLAN D3/D4):
 //
-//   英文（root locale）：src/content/docs/docs/<版本>/*.md → /docs/<版本>/<章>
-//                                 src/content/docs/docs/*.md        → /docs/<章>        （仅最新版，D3）
-//   中文（zh locale）：  src/content/docs/zh/docs/<版本>/*.md → /zh/docs/<版本>/<章>
-//                                 src/content/docs/zh/docs/*.md     → /zh/docs/<章>     （仅最新版）
+//   English (root locale): src/content/docs/docs/<version>/*.md → /docs/<version>/<chapter>
+//                                 src/content/docs/docs/*.md        → /docs/<chapter>        (latest only, D3)
+//   Chinese (zh locale):   src/content/docs/zh/docs/<version>/*.md → /zh/docs/<version>/<chapter>
+//                                 src/content/docs/zh/docs/*.md     → /zh/docs/<chapter>     (latest only)
 //
-// 旧版本页面注入 frontmatter（PLAN §8.1）：
-//   banner： “你正在查看 0.0.9 版的文档，最新版为 0.0.11”（双语）
-//   head：   <link rel="canonical" href="<最新版等价页面 /docs/... URL>">（SEO）
+// Old-version pages get frontmatter injected (PLAN §8.1):
+//   banner: "You are viewing version 0.0.9 of the docs; the latest is 0.0.11" (bilingual)
+//   head:   <link rel="canonical" href="<latest-version equivalent /docs/... URL>"> (SEO)
 //
-// 最新版同时出现在根路由（/docs/<章>）与 pinned 路由（/docs/<最新版>/<章>）。
+// The latest version appears on both the root route (/docs/<chapter>) and the pinned route (/docs/<latest>/<chapter>).
 //
-// 零第三方依赖；缺章节、语种不一致、章节互链失效时立即退出非零（构建失败）。
-// 只读 lang_docs，不改写文案（仅把章节互链改写成带版本前缀的 Starlight slug 路径）。
-// 本脚本只清掉它自己生成的文件，绝不触碰 src/content/docs/ 下手写且已提交的页面。
+// Zero third-party deps; a missing chapter, locale mismatch, or broken cross-link exits non-zero immediately (build failure).
+// Read-only on lang_docs; no copy is rewritten (only chapter cross-links are rewritten to version-prefixed Starlight slug paths).
+// This script only removes files it generated itself; it never touches hand-written, committed pages under src/content/docs/.
 //
-// 断言（PLAN D9）：
-//   (a) 生成的章节互链都指向真实存在的章节 slug（坏链即失败）；
-//   (c) en / zh 章节数一致且逐章序号对齐；每个版本章节数 == CHAPTER_COUNT。
+// Assertions (PLAN D9):
+//   (a) generated chapter cross-links all point to real chapter slugs (a bad link fails);
+//   (c) en / zh chapter counts agree and chapter numbers align one-for-one; per-version chapter count == CHAPTER_COUNT.
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
+const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen repo root
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
 import { VERSION_RE, semverDesc } from './lib/repo.js';
@@ -60,18 +61,18 @@ function chapterFiles(dir) {
     .sort((a, b) => a.localeCompare(b));
 }
 
-// 章节标题取自 Markdown 一级标题。缺 H1 即失败，不静默回退成 “Untitled”。
+// The chapter title comes from the Markdown H1. A missing H1 fails; no silent fallback to "Untitled".
 function firstH1(md, source) {
   const m = md.match(/^#\s+(.+)/m);
   if (!m) throw new Error(`T06: ${source} has no H1 heading; cannot derive its sidebar title`);
   return m[1].trim();
 }
 
-// 把章节内部互链 "01-xxx.md" -> "/docs/<版本>/01-xxx"（Starlight slug 路径），保留锚点。
-// 当 version 为空字符串时（最新版发布到根路由），目标为 "/docs/01-xxx"。
-// 当 locale 为 'zh' 时，目标为 "/zh/docs/<版本>/<章>" 或 "/zh/docs/<章>"。
-// slug→locale 由 slug 第一个路径段决定；文档放在 docs/ 子目录下，故 slug 为 docs/...
-// 只改写链接目标，不改动任何文字内容（D2：读仓库 Markdown，不改写文案）。
+// Rewrite intra-chapter cross-links "01-xxx.md" -> "/docs/<version>/01-xxx" (Starlight slug paths), preserving anchors.
+// When version is the empty string (the latest version is published on the root route), the target is "/docs/01-xxx".
+// When locale is 'zh', the target is "/zh/docs/<version>/<chapter>" or "/zh/docs/<chapter>".
+// slug→locale is decided by the first path segment of the slug; docs live under the docs/ subdirectory, so slugs are docs/...
+// Only link targets are rewritten; no textual content is changed (D2: read repo Markdown, do not rewrite copy).
 function rewriteLinks(md, { version = '', locale = 'en' } = {}) {
   const prefix = (locale === 'zh' ? '/zh' : '') + '/docs' + (version ? `/${version}` : '');
   return md.replace(
@@ -80,15 +81,16 @@ function rewriteLinks(md, { version = '', locale = 'en' } = {}) {
   );
 }
 
-// T19 — 决策交叉链接：把语言参考里的 `<!-- decision: 0.0.7 D1 -->` 标记重写为指向
-// docs/<版本>/PLAN.md 对应决策的 GitHub 锚点链接。标记是 HTML 注释，不进可见文案（D2：
-// 读仓库 Markdown，不改写文字内容）；链接以 `↗ D<n>` 形式就地渲染。
-// 目标不在注册表（版本无 PLAN / 决策号越界）即抛错（D9：坏链即构建失败）。
+// T19 — decision cross-links: rewrite the `<!-- decision: 0.0.7 D1 -->` markers in the language
+// reference into GitHub anchor links to the corresponding decision in docs/<version>/PLAN.md.
+// The marker is an HTML comment and never enters visible copy (D2: read repo Markdown, do not
+// rewrite text); the link renders in place as `↗ D<n>`.
+// A target missing from the registry (version without PLAN / decision number out of range) throws (D9: a bad link fails the build).
 function rewriteDecisionMarkers(md, { decisions, source }) {
   if (!decisions) return md;
   const html = md.replace(/<!--[\s\S]*?-->/g, (comment) => {
     const parsed = parseDecisionMarker(comment);
-    if (!parsed) return comment; // 普通注释，原样保留
+    if (!parsed) return comment; // plain comment, keep as-is
     const links = [];
     for (const key of parsed.keys) {
       const dec = decisions.flat.get(key);
@@ -106,20 +108,21 @@ function rewriteDecisionMarkers(md, { decisions, source }) {
   return html;
 }
 
-// D9(a)：改写后的互链必须指向真实生成的章节。返回失效目标列表（空 = 全部可解析）。
-// files: [{ name, body }]；name 是内容根下的相对路径
-//   例如 "docs/0.0.11/01-c.md"、"zh/docs/0.0.11/01-c.md"、"docs/01-c.md"。
+// D9(a): rewritten cross-links must point at really generated chapters. Returns the list of
+// unresolvable targets (empty = all resolve).
+// files: [{ name, body }]; name is the path relative to the content root,
+//   e.g. "docs/0.0.11/01-c.md", "zh/docs/0.0.11/01-c.md", "docs/01-c.md".
 export function brokenCrossLinks(files) {
   const norm = (s) => s.replace(/\/+$/, '') || '/';
   const slugs = new Set(files.map((f) => norm(`/${f.name.replace(/\.md$/, '')}`)));
-  // 根路由 / docs 入口 / quickstart（最新版发布在 /docs/...）。
+  // Root routes / docs index / quickstart (the latest version is published under /docs/...).
   for (const s of ['/', '/docs', '/zh', '/zh/docs', '/docs/quickstart', '/zh/docs/quickstart']) {
     slugs.add(norm(s));
   }
   const broken = [];
-  // 匹配章节互链：可带 /zh 语种前缀，/docs 固定根，可带 /<版本>/，后跟章节号
-  //   /docs/02-b            最新页
-  //   /zh/docs/02-b         最新中文页
+  // Match chapter cross-links: optional /zh locale prefix, fixed /docs root, optional /<version>/, then a chapter number
+  //   /docs/02-b            latest page
+  //   /zh/docs/02-b         latest Chinese page
   //   /docs/0.0.11/02-b     版本页
   //   /zh/docs/0.0.11/02-b  版本中文页
   const linkRe = /\]\(((?:\/zh)?\/docs\/(?:\d+\.\d+\.\d+\/)?\d\d-[^)#]*)(#[^)]*)?\)/g;
@@ -131,7 +134,7 @@ export function brokenCrossLinks(files) {
   return broken;
 }
 
-// 从 README 抽取 quickstart 段落正文（不含该级标题本身）。缺失即返回 null。
+// Extract the quickstart section body from the README (not including the heading itself). Returns null when missing.
 export function extractQuickstart(readme, heading = QUICKSTART_HEADING.en) {
   const headingRe = /^##\s+(.+)$/gm;
   let start = -1;
@@ -157,11 +160,13 @@ function isGeneratedDocFile(name) {
   return name === 'index.md' || name === 'quickstart.md' || /^\d\d-.*\.md$/.test(name);
 }
 
-// 清理“上一轮生成的同名文件”，只删生成物本身；手写页面（introduction.md 等，已提交）
-// 保持原样不受影响 —— 绝不整目录 rmSync。
-// 清理范围：contentDir/docs/（en）、contentDir/zh/docs/（zh）下的生成文件与版本子目录，
-// 以及 contentDir/zh/ 下的旧版生成文件（迁移兼容）。zh/ 目录本身不整体删除，避免误删
-// 手写的 zh 页面（Standards Finding 3）。
+// Clean up "files generated by the previous round with the same names": only the generated
+// artifacts are removed; hand-written pages (introduction.md etc., already committed) are
+// left untouched — never rmSync a whole directory.
+// Cleanup scope: generated files and version subdirectories under contentDir/docs/ (en)
+// and contentDir/zh/docs/ (zh), plus old generated files under contentDir/zh/ (migration
+// compatibility). The zh/ directory itself is never deleted wholesale, to avoid wiping
+// hand-written zh pages (Standards Finding 3).
 function cleanGenerated(contentDir) {
   const cleanDir = (dir) => {
     if (!existsSync(dir)) return;
@@ -175,12 +180,12 @@ function cleanGenerated(contentDir) {
     }
   };
 
-  // 迁移兼容：旧结构把生成文件放在 contentDir 根与 zh/ 根。
+  // Migration compatibility: the old structure placed generated files at the contentDir root and the zh/ root.
   cleanDir(contentDir);
   const zhDir = join(contentDir, 'zh');
   cleanDir(zhDir);
 
-  // 新结构：生成文件放在 docs/ 子目录下。
+  // New structure: generated files live under the docs/ subdirectory.
   cleanDir(join(contentDir, 'docs'));
   cleanDir(join(zhDir, 'docs'));
 
@@ -188,7 +193,7 @@ function cleanGenerated(contentDir) {
   mkdirSync(join(zhDir, 'docs'), { recursive: true });
 }
 
-// 旧版本横幅文本（PLAN §8.1）。
+// Old-version banner text (PLAN §8.1).
 function bannerText(locale, version, latestVersion) {
   if (locale === 'zh') {
     return `你正在查看 ${version} 版的文档，最新版为 ${latestVersion}。`;
@@ -224,7 +229,7 @@ function versionedExtra(isOld, isLatest, canonical, pagefindDisable, banner) {
   return pagefindDisable;
 }
 
-// 最新版等价页面的 canonical URL（/docs/... 根路由，不带版本前缀，D3）。
+// Canonical URL of the latest-version equivalent page (/docs/... root route, no version prefix, D3).
 function canonicalUrl(locale, chapterSlug) {
   const base = (locale === 'zh' ? '/zh' : '') + '/docs';
   const slug = chapterSlug ? chapterSlug.replace(/^\/+|\/+$/g, '') : '';
@@ -245,7 +250,7 @@ function sidebarLink(...segments) {
   return `${DOCS_BASE}/${seg ? seg : ''}`.replace(/\/+/g, '/');
 }
 
-// 为单个 (版本, 语种) 生成所有页面，返回 { files, items }。
+// Generate all pages for a single (version, locale), returning { files, items }.
 function generateVersion(locale, versionDir, outDir, version, latestVersion, isLatest, decisions) {
   const readme = readUtf8(join(versionDir, locale, 'README.md'));
   const title = firstH1(readme, `${locale}/README.md`);
@@ -256,7 +261,7 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
   const files = [];
   const items = []; // { label, link, zhLabel }
 
-  // README 作为文档首页（/docs/<版本>/ 或 /docs/）。
+  // The README serves as the docs index page (/docs/<version>/ or /docs/).
   const readmeLinked = rewriteDecisionMarkers(rewriteLinks(readme, { version, locale }), {
     decisions,
     source: `${locale}/README.md`,
@@ -319,7 +324,7 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
     });
   }
 
-  // /docs/<版本>/quickstart
+  // /docs/<version>/quickstart
   const qs = extractQuickstart(readme, QUICKSTART_HEADING[locale]);
   if (!qs) {
     throw new Error(
@@ -346,7 +351,7 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
     zhLabel: '快速开始',
   });
 
-  // T14: 标准库参考（/docs/std，仅最新版渲染；旧版不单独生成 std 页）。
+  // T14: standard library reference (/docs/std, rendered for the latest version only; old versions get no standalone std pages).
   if (isLatest) {
     items.push({
       label: 'Standard Library Reference',
@@ -358,8 +363,8 @@ function generateVersion(locale, versionDir, outDir, version, latestVersion, isL
   return { files, items };
 }
 
-// 最新版同时发布到根路由（/docs/<章>、/zh/docs/<章>）。
-// D3：/docs/<章> 自身 canonical 指向自己；根路由首页同理。
+// The latest version is also published to the root routes (/docs/<chapter>, /zh/docs/<chapter>).
+// D3: /docs/<chapter>'s own canonical points at itself; the same for the root-route index page.
 function publishLatestRoot(locale, versionDir, rootOutDir, latestVersion, decisions) {
   const readme = readUtf8(join(versionDir, locale, 'README.md'));
   const localeDir = locale === 'zh' ? 'zh/' : '';
@@ -445,8 +450,8 @@ function assertVersionChapters(versionDir, version) {
   }
 }
 
-// 主流程，返回统计供测试断言；不依赖 process.exit。
-// paths 覆盖默认目录，供测试注入临时 lang_docs / 输出目录。
+// Main flow; returns stats for test assertions; does not rely on process.exit.
+// `paths` overrides the default directories so tests can inject a temporary lang_docs / output dir.
 export function run(paths = {}) {
   const websiteDir = paths.websiteDir ?? WEBSITE_DIR;
   const langDocsDir = paths.langDocsDir ?? join(paths.root ?? ROOT, 'lang_docs');
@@ -456,14 +461,14 @@ export function run(paths = {}) {
   const versions = versionsIn(langDocsDir);
   const latestVersion = versions[0];
 
-  // T19 — 决策交叉链接：构建期解析 docs/<版本>/PLAN.md 的决策标题表（D2 只读，
-  // 不手抄决策标题；目标不存在即构建失败，D9）。
+  // T19 — decision cross-links: at build time, parse the decision heading table in docs/<version>/PLAN.md
+  // (D2 read-only; decision titles are never hand-copied; a missing target fails the build, D9).
   const decisions = buildDecisions({ root: paths.root ?? ROOT });
   decisions.repoUrl = readRepoUrlShared(paths.root ?? ROOT, 'T19');
 
   cleanGenerated(contentDir);
 
-  const allFiles = []; // { name, body } 用于 D9(a)
+  const allFiles = []; // { name, body } used for D9(a)
   const versionSidebar = {}; // version -> { en: items, zh: items }
 
   for (const version of versions) {
@@ -492,7 +497,7 @@ export function run(paths = {}) {
     }
   }
 
-  // 生成侧栏配置：首个条目为“版本”分组（列出所有真实存在的版本），随后是最新版章节。
+  // Generate the sidebar config: the first entry is the "Versions" group (listing every version that really exists), followed by the latest version's chapters.
   const lines = [
     '// Auto-generated by scripts/build-docs.js (T06/T07). Do not edit by hand.',
     'export const docsSidebar = [',
@@ -545,7 +550,7 @@ export function run(paths = {}) {
     );
   }
 
-  // D9(a)：章节互链必须都能解析到真实章节，否则构建失败。
+  // D9(a): every chapter cross-link must resolve to a real chapter, or the build fails.
   const broken = brokenCrossLinks(allFiles);
   if (broken.length > 0) {
     throw new Error(`T06: ${broken.length} broken chapter cross-link(s):\n  ${broken.join('\n  ')}`);
@@ -559,7 +564,7 @@ export function run(paths = {}) {
   };
 }
 
-// 仅在作为脚本直接执行时运行（测试通过 import { run } 复用，避免副作用）。
+// Only runs when executed directly as a script (tests reuse it via import { run } to avoid side effects).
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { version, versions, chapters, sidebarEntries } = run();
   console.log(

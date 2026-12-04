@@ -94,7 +94,7 @@ function makeFakeRepo(opts = {}) {
   return { root };
 }
 
-// 决策测试用的完整假仓库：lang_docs + docs/PLAN.md + Cargo.toml（供 decisions.repoUrl）。
+// A complete fake repo for the decision tests: lang_docs + docs/PLAN.md + Cargo.toml (for decisions.repoUrl).
 function makeDecisionRepo() {
   const root = mkdtempSync(join(tmpdir(), 'fleen-decgen-'));
   writeVersion(join(root, 'lang_docs', '0.0.0'), {});
@@ -270,7 +270,7 @@ test('githubAnchor lowercases, strips punctuation, and drops em-dashes', () => {
 
 test('parseDecisionMarker extracts version:D<n> keys from a decision comment', () => {
   assert.deepEqual(parseDecisionMarker('<!-- decision: 0.0.7 D1 -->'), { keys: ['0.0.7:D1'] });
-  // 多目标：一条标记可指向同版本/跨版本的多个决策。
+  // Multiple targets: one marker can point at several decisions in the same or across versions.
   assert.deepEqual(parseDecisionMarker('<!-- decision: 0.0.2 D6, 0.0.9 D2 -->').keys, [
     '0.0.2:D6',
     '0.0.9:D2',

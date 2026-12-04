@@ -1,11 +1,11 @@
-// T15 — 路线图数据层的测试（PLAN §7.8, D2, D9）：
-//  - release/ 目录全集 = meta.json 的 T12 口径（0.0.4+）+ 0.0.1–0.0.3 的
-//    RELEASE_NOTES.md H1 约定节点，缺一即失败（D9 build-is-the-check）；
-//  - post010 三件套（Generics / Operator overloading / FFI）不带日期（T09 口径）；
-//  - latest = 最新版本，等于 std/VERSION（T01 版本五处的第二处）；
-//  - repoUrl 来自 Cargo.toml 的 [workspace.package] repository（构建期读，非字面量）；
-//  - BREAKING 摘要里保留 "BREAKING" 字样（T12 的 breaking 语义不变）；
-//  - docs/ 下的 PLAN.md 存在性检查是诚实标注（plan_exists），缺失不失败（D2 源事实）。
+// T15 — tests for the roadmap data layer (PLAN §7.8, D2, D9):
+//  - the full set of release/ directories = meta.json's T12 scope (0.0.4+) + the
+//    RELEASE_NOTES.md H1 convention nodes for 0.0.1–0.0.3; a missing one fails (D9 build-is-the-check);
+//  - the post010 trio (Generics / Operator overloading / FFI) carries no dates (the T09 posture);
+//  - latest = the newest version, equal to std/VERSION (the second of T01's five version places);
+//  - repoUrl comes from Cargo.toml's [workspace.package] repository (read at build time, not a literal);
+//  - BREAKING summaries keep the "BREAKING" token (T12's breaking semantics unchanged);
+//  - the PLAN.md existence check under docs/ is an honest label (plan_exists); a miss does not fail (D2 source facts).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-// 从 scripts/ 里拿数据层（src/config/roadmap.js 是生成物，测试直接驱动脚本，避免依赖生成时序）。
+// Drive the data layer from scripts/ (src/config/roadmap.js is generated; the tests run the script directly, avoiding dependency on generation timing).
 const { readRoadmap, buildRoadmap, POST_010 } = await import('../scripts/roadmap.js');
 const { readRepoUrl, listReleaseVersionDirs } = await import('../scripts/lib/repo.js');
 const { extractPhasesTable, extractBytecodeVersionTable, extractSection, buildInternals } =
@@ -52,8 +52,8 @@ test('readRoadmap: release/ 全集 = meta.json 节点 ∪ 0.0.1–0.0.3 的 RELE
       ['0.0.4', 'Cooperative Concurrency'],
     ]) {
       mkdirSync(join(dir, 'release', v), { recursive: true });
-      // 每个 release 目录都要 RELEASE_NOTES.md（roadmap.js 的 T12 同源约定）；
-      // 0.0.4+ 另有 meta.json（事实优先取 meta.json，H1 仍须存在）。
+      // every release directory needs a RELEASE_NOTES.md (roadmap.js's shared-source convention with T12);
+      // 0.0.4+ additionally has meta.json (facts prefer meta.json; the H1 must still exist).
       writeFileSync(join(dir, 'release', v, 'RELEASE_NOTES.md'), notes(v, c));
       if (v >= '0.0.4') writeFileSync(join(dir, 'release', v, 'meta.json'), meta(v, c, v === '0.0.2'));
     }
@@ -100,8 +100,8 @@ test('readRoadmap: 时间线按 semver 旧 → 新排序', () => {
       writeFileSync(join(dir, 'release', v, 'meta.json'), meta(v, 'X'));
     }
     const data = readRoadmap({ root: dir });
-// 0.0.1–0.0.3 的 H1 约定节点只在 release/ 目录存在时产出（listReleaseVersionDirs 只扫
-// release/）；本测试的 release/ 里只有 0.0.4/0.0.9/0.0.11，故升序 = 这三者。
+// The H1-convention nodes for 0.0.1–0.0.3 are only produced when the release/ directory exists (listReleaseVersionDirs scans
+// release/ only); this test's release/ has only 0.0.4/0.0.9/0.0.11, so ascending order = those three.
     const got = data.map((n) => n.version);
     assert.deepEqual(got, ['0.0.4', '0.0.9', '0.0.11']);
   } finally {
@@ -138,7 +138,7 @@ test('buildRoadmap: repoUrl 来自 Cargo.toml [workspace.package] repository + t
     mkdirSync(join(dir, 'release', '0.0.9'), { recursive: true });
     writeFileSync(join(dir, 'release', '0.0.9', 'RELEASE_NOTES.md'), '## 0.0.9 — Small Repairs (2026-06-20)\n\nrepairs\n');
     writeFileSync(join(dir, 'release', '0.0.9', 'meta.json'), meta('0.0.9', 'Small Repairs'));
-    // 贡献页入口文件在盘上（buildRoadmap 的 D9 断言要求）。
+    // the contribute-page entry files exist on disk (buildRoadmap's D9 assertion requires it).
     mkdirSync(join(dir, 'docs', '0.0.9'), { recursive: true });
     writeFileSync(join(dir, 'docs', '0.0.9', 'TICKETS.md'), '# tickets\n');
     writeFileSync(join(dir, 'LESSON.md'), '# lessons\n');
@@ -161,9 +161,9 @@ test('buildRoadmap: 入口文件缺失即构建失败（D9 —— 贡献页链�
     mkdirSync(join(dir, 'release', '0.0.9'), { recursive: true });
     writeFileSync(join(dir, 'release', '0.0.9', 'RELEASE_NOTES.md'), '## 0.0.9 — Small Repairs (2026-06-20)\n\nrepairs\n');
     writeFileSync(join(dir, 'release', '0.0.9', 'meta.json'), meta('0.0.9', 'Small Repairs'));
-    // docs/0.0.9/TICKETS.md 缺失 → buildRoadmap 抛错。
+    // docs/0.0.9/TICKETS.md missing → buildRoadmap throws.
     assert.throws(() => buildRoadmap({ root: dir, outPath: join(dir, 'out.js'), repoOutPath: join(dir, 'repo.js') }), /entry-point file missing/);
-    // 补上 TICKETS.md 但缺 LESSON.md → 仍抛错。
+    // add TICKETS.md but LESSON.md is missing → still throws.
     mkdirSync(join(dir, 'docs', '0.0.9'), { recursive: true });
     writeFileSync(join(dir, 'docs', '0.0.9', 'TICKETS.md'), '# tickets\n');
     assert.throws(() => buildRoadmap({ root: dir, outPath: join(dir, 'out.js'), repoOutPath: join(dir, 'repo.js') }), /entry-point file missing: LESSON\.md/);
@@ -172,7 +172,7 @@ test('buildRoadmap: 入口文件缺失即构建失败（D9 —— 贡献页链�
   }
 });
 
-// ---- internals 数据层 ----
+// ---- internals data layer ----
 
 test('extractPhasesTable: SPEC.md §6 八阶段表（名称逐行断言）', () => {
   const table = extractPhasesTable({ root: ROOT });
@@ -205,7 +205,7 @@ test('extractSection: 切出 ## 章节到下一同级标题；### 子章节到�
 test('buildInternals: 三页各节非空（D2）+ 字节码页含内容驱动规则行', { timeout: 30000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 't15-internals-'));
   try {
-    // 最小 SPEC.md：§6 的 Phase Naming 表（八行）。
+    // minimal SPEC.md: the §6 Phase Naming table (eight rows).
     writeFileSync(
       join(dir, 'SPEC.md'),
       [
@@ -221,7 +221,7 @@ test('buildInternals: 三页各节非空（D2）+ 字节码页含内容驱动规
         '',
       ].join('\n'),
     );
-    // 最小 docs/BYTECODE.md：§3.1/§3.2/§3.4/§8/§10 + 版本表（v1..v9，v8/v9 内容驱动行）。
+    // minimal docs/BYTECODE.md: §3.1/§3.2/§3.4/§8/§10 + the version table (v1..v9, v8/v9 content-driven rows).
     mkdirSync(join(dir, 'docs'), { recursive: true });
     const bc = [
       '## 3. Runtime Model (VM)',
@@ -291,7 +291,7 @@ test('buildInternals: 版本表漂移（缺 v8 行）失败（D9）', async () =
         '\n',
     );
     mkdirSync(join(dir, 'docs'), { recursive: true });
-    // 漂移表：v1..v5 顺序但缺内容驱动行 → D9 构建失败。
+    // drifted table: v1..v5 in order but the content-driven rows are missing → D9 build failure.
     writeFileSync(
       join(dir, 'docs', 'BYTECODE.md'),
       [

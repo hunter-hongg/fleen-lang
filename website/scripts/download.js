@@ -1,22 +1,23 @@
-// T11 — 下载页 /download 的构建期数据层。
+// T11 — build-time data layer for the /download page.
 //
-// **D2 硬规则：文件名与哈希不手写。** 构建期扫描 `release/<最新版本>/` 目录，
-// 逐文件计算 SHA256 与字节大小，生成六目标表；任一目标缺失则构建失败（D9）。
+// **D2 hard rule: file names and hashes are never hand-written.** At build time the
+// `release/<latest-version>/` directory is scanned, SHA256 and byte size are computed
+// per file, and the six-target table is generated; a missing target fails the build (D9).
 //
-// 输出 `src/config/download.js`（生成物，勿手改，见 website/.gitignore）。
-// 零第三方依赖；任何源缺失/形状不符 → 抛错，构建失败（D9 build-is-the-check）。
+// Outputs `src/config/download.js` (generated, do not hand-edit, see website/.gitignore).
+// Zero third-party deps; any missing source / shape mismatch → throw, build fails (D9 build-is-the-check).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
+const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen repo root
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
 import { readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, readVersionFacts as readVersionFactsShared, listReleaseVersionDirs } from './lib/repo.js';
 
-// T11/D9: 六目标齐全；缺任一目标则构建失败。顺序即页面展示顺序。
+// T11/D9: all six targets present; a missing one fails the build. The order is the page display order.
 export const TARGETS = [
   { id: 'x86_64-linux-gnu', label: 'Linux x86_64 (glibc)', ext: 'tar.gz' },
   { id: 'x86_64-linux-musl', label: 'Linux x86_64 (musl)', ext: 'tar.gz' },

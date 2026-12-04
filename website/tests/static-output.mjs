@@ -97,7 +97,7 @@ for (const file of htmlFiles) {
   }
 
   // T07 (D4): every localized page must declare reciprocal hreflang for both locales.
-  // Strategy choice for en/zh mismatch (T07 checklist, "缺一侧时...策略二选一"):
+  // Strategy choice for en/zh mismatch (T07 checklist, "when one side is missing... pick one of the two strategies"):
   //   we chose "fail the build" over "hide the language switcher", because
   //   PLAN D4 requires both language versions to exist for a page, and a
   //   silently-hidden switcher would mask a content gap. D9(c) in
@@ -225,28 +225,28 @@ if (totalGzipKb > 100) {
 }
 console.log(`T08: pagefind indexed, version filter default=${LATEST_DOCS_VERSION}, docs JS ${totalGzipKb.toFixed(1)}KB gzip`);
 
-// ---- T09 — 首页七段结构 (PLAN §6; D2 no second content base; D9 no literal version) ----
+// ---- T09 — homepage seven-section structure (PLAN §6; D2 no second content base; D9 no literal version) ----
 const T09_SECTIONS = ['hero', 'glance', 'toolchain', 'quickstart', 'versions', 'status', 'footer'];
 const homepages = [join(dist, 'index.html'), join(dist, 'zh', 'index.html')];
 for (const file of homepages) {
   if (!existsSync(file)) { fail(`T09: missing homepage ${file}`); continue; }
   const html = readFileSync(file, 'utf8');
-  // 七段齐全且恰好七个标记
+  // all seven sections present with exactly seven markers
   const marks = [...html.matchAll(/data-t09-section="([^"]+)"/g)].map((m) => m[1]);
   for (const s of T09_SECTIONS) if (!marks.includes(s)) fail(`T09: ${file} missing section ${s}`);
   if (marks.length !== T09_SECTIONS.length) fail(`T09: ${file} has ${marks.length} sections, expected 7`);
-  // 版本带：当前 + 上一个 + 全部发布记录 + 状态/字节码
+  // version strip: current + previous + all releases + status/bytecode
   if (!html.includes(`>${LATEST_DOCS_VERSION}<`)) fail(`T09: ${file} version band missing injected version`);
   if (!html.includes('data-t09-version="current"')) fail(`T09: ${file} missing current version card`);
   if (!html.includes('data-t09-version="previous"')) fail(`T09: ${file} missing previous version card`);
   if (!html.includes('/releases')) fail(`T09: ${file} missing all-releases link`);
-  // 安装命令由构建期版本注入（不是字面量版本），且可复制
+  // the install command is injected from the build-time version (not a literal), and is copyable
   const installMatch = html.match(/data-t09-install[\s\S]*?<code class="t09-install-cmd">([^<]+)<\/code>/);
   if (!installMatch) fail(`T09: ${file} missing copyable install command`);
   else if (!installMatch[1].includes(`v${LATEST_DOCS_VERSION}`)) fail(`T09: ${file} install command missing injected v${LATEST_DOCS_VERSION}: ${installMatch[1]}`);
-  // 三行命令
+  // three-line commands
   if (!html.includes('data-t09-commands')) fail(`T09: ${file} missing quickstart commands`);
-  // 工具链：九阶段 + 四个独立可执行工具 + 内联 SVG（不引入图表库）
+  // toolchain: nine phases + four standalone executables + inline SVG (no chart library)
   for (const stage of ['Lex', 'ASI', 'Parse', 'Resolve', 'Typeck', 'Lower', 'Codegen', 'Verify', 'Execute']) {
     if (!html.includes(`data-stage="${stage}"`)) fail(`T09: ${file} pipeline missing stage ${stage}`);
   }
@@ -254,13 +254,13 @@ for (const file of homepages) {
     if (!html.includes(`data-tool="${tool}"`)) fail(`T09: ${file} pipeline missing tool ${tool}`);
   }
   if (!/data-t09-pipeline[\s\S]*?<svg[\s\S]*?<\/svg>/.test(html)) fail(`T09: ${file} pipeline missing inline SVG`);
-  // 代码块存在（来自构建期注入）
+  // code blocks exist (from build-time injection)
   if (!html.includes('func fib')) fail(`T09: ${file} hero snippet (fib) missing`);
   if (!html.includes('data-t09-hero-code')) fail(`T09: ${file} hero code block missing`);
-  // 页脚六项
+  // six footer items
   for (const label of ['CHANGELOG', 'License']) if (!html.includes(label)) fail(`T09: ${file} footer missing ${label}`);
 }
-// D9/T09：模板本身不出现字面量版本号（0.0.x）；覆盖首页与 T09 新增模板。
+// D9/T09: no literal version numbers (0.0.x) appear in the templates themselves; covers the homepage and the new T09 templates.
 const t09SourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const t09Sources = [
   resolve(t09SourceRoot, 'components', 'Home.astro'),
@@ -278,7 +278,7 @@ for (const src of t09Sources) {
 }
 console.log(`T09: homepage seven-section structure verified on ${homepages.length} locales`);
 
-// ---- T09: 375px 窄屏无横向滚动（构建期断言，D9 build-is-the-check）----
+// ---- T09: no horizontal scroll at 375px narrow (build-time assertion, D9 build-is-the-check) ----
 const VIEWPORT_PAGES = [
   { name: 'home-en', path: '/' },
   { name: 'home-zh', path: '/zh/' },
@@ -439,7 +439,7 @@ async function cdpSession(wsUrl) {
   console.log(`T10: grammar validated against lexer; ${highlightedFleenBlocks}/${fleenBlocks} fleen blocks highlighted`);
 }
 
-// ---- T11 — 下载页 /download (D2, D9) ----
+// ---- T11 — download page /download (D2, D9) ----
 {
   const t11FailuresBefore = failures;
   const downloadPages = [
@@ -481,7 +481,7 @@ async function cdpSession(wsUrl) {
     for (const target of expectedTargets) {
       if (!html.includes(`data-t11-target="${target}"`)) fail(`T11: ${pg.path} missing target ${target}`);
     }
-    // 文件名、大小、SHA256、可复制的下载/校验命令（D2：均来自扫描，不手写）
+    // file names, sizes, SHA256, copyable download/verify commands (D2: all from the scan, never hand-written)
     for (const a of DOWNLOAD?.artifacts ?? []) {
       if (!html.includes(a.file)) fail(`T11: ${pg.path} missing artifact filename ${a.file}`);
       if (!html.includes(a.sha256)) fail(`T11: ${pg.path} missing sha256 for ${a.file}`);
@@ -490,7 +490,7 @@ async function cdpSession(wsUrl) {
       if (!includesRawOrEsc(html, a.downloadCommand)) fail(`T11: ${pg.path} missing download command for ${a.file}`);
       if (!includesRawOrEsc(html, a.verifyCommand)) fail(`T11: ${pg.path} missing verify command for ${a.file}`);
     }
-    // std 解析顺序说明 + 版本不匹配是硬错误（D2/§7.7）
+    // std resolution-order notes + a version mismatch is a hard error (D2/§7.7)
     for (const token of ['FLINT_STD_PATH', '$FLINT_HOME/std/<version>/', 'data-t11-hard-error']) {
       if (!includesRawOrEsc(html, token)) fail(`T11: ${pg.path} missing std/hard-error token: ${token}`);
     }
@@ -505,7 +505,7 @@ async function cdpSession(wsUrl) {
   }
 }
 
-// ---- T12 — 发布记录页 /releases 与 /releases/<version> (D2, D9) ----
+// ---- T12 — release notes pages /releases and /releases/<version> (D2, D9) ----
 {
   const t12FailuresBefore = failures;
   const listPages = [
@@ -637,7 +637,7 @@ async function cdpSession(wsUrl) {
   }
 }
 
-// ---- T13 — 示例库 /examples (D2, D8) ----
+// ---- T13 — examples library /examples (D2, D8) ----
 {
   const t13FailuresBefore = failures;
   const listPages = [
@@ -821,7 +821,7 @@ async function assertNoHorizontalScrollAt375() {
 
 await assertNoHorizontalScrollAt375();
 
-// ---- T16 — 演练场 P1 + wasm 执行器骨架 (D7, D8) ----
+// ---- T16 — playground P1 + wasm executor skeleton (D7, D8) ----
 {
   // /play pages exist, not stubs, have playground blocks + timeout acceptance case.
   for (const rel of ['play/index.html', 'zh/play/index.html']) {
@@ -905,7 +905,7 @@ await assertNoHorizontalScrollAt375();
   console.log('T18: multi-file project UI, share hash, and worker verified');
 }
 
-// ---- T14 — 标准库参考 /docs/std（PLAN §7.3, D2）----
+// ---- T14 — std reference /docs/std (PLAN §7.3, D2) ----
 {
   const t14FailuresBefore = failures;
   if (!STD) {
@@ -923,7 +923,7 @@ await assertNoHorizontalScrollAt375();
         if (!mod) fail(`T14: missing std module '${name}'`);
         else if (mod.items.length === 0) fail(`T14: std.${name} has zero exports`);
       }
-      // 验证所有导出的 added_in 要么是 null（baseline）要么是合法版本号
+      // verify every export's added_in is either null (baseline) or a legal version number
       for (const mod of STD.modules) {
         for (const item of mod.items) {
           if (item.added_in !== null && !/^\d+\.\d+\.\d+$/.test(item.added_in)) {
@@ -933,7 +933,7 @@ await assertNoHorizontalScrollAt375();
       }
     }
 
-    // 验证 HTML 页面存在且含 data-t14-std 标记
+    // verify the HTML page exists and carries the data-t14-std marker
     const t14Pages = [
       'docs/std/index.html',
       'zh/docs/std/index.html',
@@ -959,7 +959,7 @@ await assertNoHorizontalScrollAt375();
       if (html.includes('data-t09-stub')) fail(`T14: ${rel} still marked as T09 stub`);
     }
 
-    // 侧栏应含 /docs/std 条目
+    // the sidebar should contain a /docs/std entry
     const sidebarSrc = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'config', 'sidebar.js');
     if (existsSync(sidebarSrc)) {
       const sidebarContent = readFileSync(sidebarSrc, 'utf8');

@@ -1,33 +1,36 @@
-// T14 — 标准库参考 /docs/std 的构建期数据层。
+// T14 — build-time data layer for the standard library reference /docs/std.
 //
-// D2: std/*.fln 源码 + std/VERSION + CHANGELOG.md 是唯一内容源；签名从源码
-// 解析生成，不手抄（PLAN §7.3）。每模块一个页面（io / str / num / arr /
-// collection / os / time / async / concurrent / map）。
+// D2: std/*.fln sources + std/VERSION + CHANGELOG.md are the only content source;
+// signatures are parsed from the sources, never hand-copied (PLAN §7.3). One page per
+// module (io / str / num / arr / collection / os / time / async / concurrent / map).
 //
-// 解析策略（解析失败 = 构建失败，D2「build-is-the-check」）：
+// Parsing strategy (a parse failure = build failure, D2 "build-is-the-check"):
 //
-//   (a) Fleen 源码导出：`pub func f(p: t): r = …`（str/num 的 from_int 等）
-//       —— 逐行匹配 `pub (async|unsafe|trusted)* func name(params): ret`。
-//   (b) intrinsic 文档导出：注释块里逐条给出全限定名 + 调用形态
-//       （io / os / time / arr / collection / map 等）——
-//       匹配 `std.<module>.<export>` 字样（`[\w.]+` 在点号后停止，不误吞
-//       `import std.x` 的前缀），同一块去重，提取其后的参数列表。
-//   (c) 类型导出：`pub enum E<T, …> { … }`（result，0.0.10 D1）——
-//       result 页由语言参考第 13 章覆盖，不在此解析。
+//   (a) Fleen source exports: `pub func f(p: t): r = ...` (e.g. from_int in str/num)
+//       — matched line by line against `pub (async|unsafe|trusted)* func name(params): ret`.
+//   (b) intrinsic doc exports: comment blocks listing fully-qualified names + call shapes
+//       (io / os / time / arr / collection / map, etc.) —
+//       matching the `std.<module>.<export>` token (`[\w.]+` stops after the dot, so it
+//       does not swallow an `import std.x` prefix); de-duplicated per block, with the
+//       parameter list that follows extracted.
+//   (c) type exports: `pub enum E<T, ...> { ... }` (result, 0.0.10 D1) —
+//       the result page is covered by language reference chapter 13; not parsed here.
 //
-// 补全表（INLINE_EXPORTS）：
-//   仅用于注释头声明内置/内联但无逐条全限定名调用形态的模块（async /
-//   concurrent / collection iter + range）。签名与 fleen-compiler/src/
-//   typeck/builtins.rs 的 BuiltinSig 一致。只在模块解析出 0 条时触发；
-//   有解析出条目时绝不覆盖（避免掩盖解析缺口）。
+// Completion table (INLINE_EXPORTS):
+//   Only for modules whose comment header declares builtins/inline behavior without a
+//   per-item fully-qualified call shape (async / concurrent / collection iter + range).
+//   Signatures match BuiltinSig in fleen-compiler/src/typeck/builtins.rs. It fires only
+//   when a module parses 0 entries; when entries parse, it never overrides them (to avoid
+//   masking a parsing gap).
 //
-// "新增于 0.0.x" 取自 CHANGELOG.md：按全限定名匹配版本条目（命中即记版本），
-// 未命中记 baseline（0.0.3 首批 std 的既有项，不伪造日期）。
+// "New in 0.0.x" comes from CHANGELOG.md: version entries are matched by
+// fully-qualified name (a hit records the version); no hit records baseline
+// (pre-existing items of the first 0.0.3 std batch; dates are never fabricated).
 //
-// 版本事实：std/VERSION 必须与 Cargo.toml [workspace.package] version 一致
-// （复用 lib/repo.js 的 readVersionFacts，即 T01 断言；不一致直接抛错）。
+// Version facts: std/VERSION must equal the Cargo.toml [workspace.package] version
+// (reuses readVersionFacts from lib/repo.js, the T01 assertion; a mismatch throws).
 //
-// 输出 `src/config/std.js`（生成物，勿手改，见 website/.gitignore）。
+// Outputs `src/config/std.js` (generated, do not hand-edit, see website/.gitignore).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,18 +42,18 @@ import {
 } from './lib/repo.js';
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
+const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen repo root
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
-// T14 scope（docs/website/TICKETS.md）：生成这些模块的参考页。
-// std/mod.fln（根模块，纯文档无导出）不生成页面。
-// `collection` 页由两个叶子模块文件组成：iter（schematic 迭代器 helper）与
-// range（MakeRange 构造器）；collection/mod.fln 只是 import 文档，不作为源文件。
-// `result` 的 Ok/Err/Result 是 prelude 内置（0.0.10 D2，由语言参考第 13 章覆盖），
-// 不解析 std/result.fln。
+// T14 scope (docs/website/TICKETS.md): reference pages for these modules.
+// std/mod.fln (the root module, pure documentation with no exports) gets no page.
+// The `collection` page is made of two leaf module files: iter (schematic iterator helpers)
+// and range (MakeRange constructors); collection/mod.fln is import documentation only, not a source file.
+// `result`'s Ok/Err/Result are prelude builtins (0.0.10 D2, covered by language reference chapter 13);
+// std/result.fln is not parsed.
 const MODULES = ['io', 'str', 'num', 'arr', 'collection', 'os', 'time', 'async', 'concurrent', 'map'];
 
-// collection 页 = iter + range 两个叶子模块；其余模块单文件。
+// The collection page = the two leaf modules iter + range; every other module is a single file.
 const MODULE_FILES = {
   io: ['io.fln'],
   str: ['str.fln'],
@@ -64,9 +67,11 @@ const MODULE_FILES = {
   map: ['map.fln'],
 };
 
-// 内联 intrinsic 补全表（仅用于注释头声明内置/内联但无逐条全限定名调用形态
-// 的模块）：签名与 fleen-compiler/src/typeck/builtins.rs 的 BuiltinSig 一致。
-// 只在模块解析出 0 条时触发；有解析出条目时绝不覆盖（避免掩盖解析缺口）。
+// Inline intrinsic completion table (only for modules whose comment header declares
+// builtins/inline behavior but no per-item fully-qualified call shape):
+// signatures match BuiltinSig in fleen-compiler/src/typeck/builtins.rs.
+// It fires only when a module parses 0 entries; when entries parse, it never overrides them (to avoid
+// masking a parsing gap).
 const INLINE_EXPORTS = {
   arr: [
     { name: 'concat', kind: 'func', signature: '([T], [T]) -> [T]', qualified: 'std.arr.concat', intrinsic: true, source: 'intrinsic' },
@@ -105,14 +110,14 @@ function readRepoUrl(root) {
 }
 
 // ---------------------------------------------------------------------------
-// CHANGELOG: "新增于 0.0.x" 的来源（D2：不手抄）。
-// 两种条目头：`## [0.0.11] - …` 与 `## 0.0.5 — …`。按全限定名匹配，
-// 避免 `map`/`len` 之类的裸名误报（例如 0.0.11 的 `map` 保留字条目）。
+// CHANGELOG: the source of "new in 0.0.x" (D2: never hand-copied).
+// Two entry heading forms: `## [0.0.11] - ...` and `## 0.0.5 — ...`. Matching is by
+// fully-qualified name, avoiding bare-name false hits (e.g. the `map` reserved-word entry in 0.0.11).
 // ---------------------------------------------------------------------------
 
 const CHANGELOG_HEADER_RE = /^##\s+\[?(\d+\.\d+\.\d+)\]?/;
 
-/** 返回 [{version, lines}]，按版本号降序；第一个命中的版本即"新增版本"。 */
+/** Returns [{version, lines}] in descending version order; the first hit is the "new-in" version. */
 export function changelogEntries(root = ROOT) {
   const text = readUtf8(join(root, 'CHANGELOG.md'));
   const lines = text.split('\n');
@@ -138,7 +143,7 @@ function semverDesc(a, b) {
   return 0;
 }
 
-/** 全限定名（`std.str.parse_int`）在哪个 CHANGELOG 版本条目中被提及。 */
+/** In which CHANGELOG version entry a fully-qualified name (e.g. `std.str.parse_int`) is mentioned. */
 export function firstMentionVersion(qualifiedName, entries) {
   for (const e of entries) {
     const blob = e.lines.join('\n');
@@ -148,17 +153,17 @@ export function firstMentionVersion(qualifiedName, entries) {
 }
 
 // ---------------------------------------------------------------------------
-// 源码解析
+// Source parsing
 // ---------------------------------------------------------------------------
 
-/** 收集某行之前紧邻的注释块（自下而上，直到遇到空行或非注释行）。 */
+/** Collect the comment block immediately above a line (bottom-up, until a blank line or a non-comment line). */
 function commentBlockAbove(lines, idx) {
   const block = [];
   let i = idx - 1;
   for (; i >= 0; i -= 1) {
     const t = lines[i].trim();
     if (t === '') {
-      // 注释块内部允许空行分隔（io.fln 的 sleep 段），但连续空行结束块。
+      // Blank lines inside a comment block are allowed (io.fln's sleep section), but consecutive blank lines end the block.
       if (i - 1 < 0 || lines[i - 1].trim() === '') break;
       block.unshift('');
       continue;
@@ -172,13 +177,13 @@ function commentBlockAbove(lines, idx) {
   return block;
 }
 
-// Fleen 源码导出（形态 a）：`pub func name(params): ret …`
-// 返回类型捕获到 `=` / `{` / 行尾为止，避免把函数体（如 `= v as string`）吞进签名；
-// 单行表达式函数的 `= <body>` 被后续 `(?:=|\{|$).*` 消耗掉，不进入签名。
+// Fleen source exports (form a): `pub func name(params): ret ...`
+// The return type is captured up to `=` / `{` / end of line, so the function body (e.g. `= v as string`) is not swallowed into the signature;
+// a single-line expression function's `= <body>` is consumed by the trailing `(?:=|\{|$).*` and never enters the signature.
 const FUNC_LINE_RE =
   /^pub\s+(?:async\s+|unsafe\s+|trusted\s+)*func\s+([a-z_]\w*)\s*\(([^)]*)\)\s*(?::\s*([^={]*))?\s*(?:=|\{|$).*/;
 
-// Fleen 类型导出（形态 c）：`pub enum Name<…> {`
+// Fleen type exports (form c): `pub enum Name<...> {`
 const ENUM_LINE_RE = /^pub\s+enum\s+([A-Z]\w*)\s*(<[^>]+>)?\s*\{$/;
 
 function parseFuncLine(line) {
@@ -212,9 +217,9 @@ function parseEnumLine(line) {
   };
 }
 
-/** 从注释块里提取返回类型说明：`-> T` 字样（取第一个有意义的匹配）。 */
+/** Extract a return-type note from a comment block: a `-> T` token (the first meaningful match). */
 function returnTypeFromComment(blockLines) {
-  // `-> T` 形态（优先）；退化为 `Returns T` / `returns T`。
+  // `-> T` form (preferred); falls back to `Returns T` / `returns T`.
   const patterns = [
     /->\s*([A-Za-z_]\w*(?:<[^>]*>)?(?:\[\])?)/,
     /Returns\s+an?\s+([A-Za-z_]\w*(?:<[^>]*>)?(?:\[\])?)/i,
@@ -233,9 +238,9 @@ function returnTypeFromComment(blockLines) {
 }
 
 /**
- * 解析单个 std 模块文件的导出。
- * 返回 { module, qualifiedPrefix, exports, docCount }；
- * 模块既没有可识别的 Fleen 导出、也没有 intrinsic 文档块时抛错（D2）。
+ * Parse one std module file's exports.
+ * Returns { module, qualifiedPrefix, exports, docCount };
+ * throws when the module has neither recognizable Fleen exports nor an intrinsic doc block (D2).
  */
 export function parseStdModule(relPath, source) {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
@@ -244,14 +249,14 @@ export function parseStdModule(relPath, source) {
 
   const exports = [];
   let docCount = 0;
-  // 同一模块内全限定名去重（str.fln 的 10 个 intrinsic 在递增块里反复出现）。
+  // Fully-qualified names are de-duplicated within a module (str.fln's 10 intrinsics recur in growing blocks).
   const seenQualified = new Set();
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i].trim();
     if (line === '') continue;
 
-    // 形态 a/c：Fleen 源码导出行。
+    // Forms a/c: Fleen source export lines.
     const fn = parseFuncLine(line) ?? parseEnumLine(line);
     if (fn) {
       const block = commentBlockAbove(lines, i);
@@ -273,21 +278,21 @@ export function parseStdModule(relPath, source) {
       continue;
     }
 
-    // 形态 b：intrinsic 注释块描述的导出。
-    // 全限定名 `std.<module>.<export>`（`[\w.]+` 在点号后停止），同一块去重。
+    // Form b: exports described by intrinsic comment blocks.
+    // Fully-qualified name `std.<module>.<export>` (`[\w.]+` stops after the dot); de-duplicated per block.
     if (line.startsWith('//')) {
       const block = commentBlockAbove(lines, i);
-      // 自当前行向下扩展：把连续注释全部收进块。
+      // Extend downward from the current line: pull consecutive comments into the block.
       let j = i;
       while (j + 1 < lines.length && lines[j + 1].trim().startsWith('//')) j += 1;
       const full = block.concat(lines.slice(i, j + 1).map((l) => l.trim()));
       const joined = full.join('\n');
       i = j;
-      // 没有 "VM intrinsic" 字样的块跳过（如 `import std.async;` 示例块）。
+      // Blocks without the "VM intrinsic" token are skipped (e.g. the `import std.async;` example block).
       if (!/VM intrinsic/i.test(joined)) continue;
 
-      // 提取全限定名：`std.<modulePath>.<export>` 形式。
-      // 匹配 `std.` 后紧跟本模块名的位置，再取点号后的导出名。
+      // Extract the fully-qualified name: the `std.<modulePath>.<export>` form.
+      // Match where `std.` is immediately followed by this module's name, then take the export name after the dot.
       const modulePattern =
         'std\\.' +
         modulePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
@@ -299,13 +304,13 @@ export function parseStdModule(relPath, source) {
         const fullName = `std.${modulePath}.${exportName}`;
         if (seenQualified.has(fullName)) continue;
         seenQualified.add(fullName);
-        // 参数列表：取全限定名后面最近的 `(…)`（≤2 字符间隔，参数 ≤40 字符，
-        // 避免误吞示例里的多行文本或说明性文字）。
+        // Parameter list: the nearest `(...)` after the fully-qualified name (gap ≤ 2 chars, params ≤ 40 chars,
+        // so multi-line example text or prose is never swallowed).
         const after = joined.slice(m.index + m[0].length);
         const argsM = after.match(/^\s*\(([^)]{1,40})\)/);
         const args = argsM ? argsM[1].trim() : '';
-        // 返回类型：取全限定名所在行（含下一行）里的 `-> T` 字样；
-        // 注释块里反复出现的 "the" / 多词说明不算类型。
+        // Return type: a `-> T` token on the fully-qualified name's line (or the next one);
+        // a repeated "the" / multi-word prose in the comment block is not a type.
         const lineStart = joined.lastIndexOf('\n', m.index) + 1;
         const lineEnd = joined.indexOf('\n', m.index + m[0].length);
         const context = joined.slice(lineStart, lineEnd < 0 ? undefined : lineEnd + 1);
@@ -328,7 +333,7 @@ export function parseStdModule(relPath, source) {
     }
   }
 
-  // D2 硬规则：没有可识别导出形式 → 构建失败（不静默跳过）。
+  // D2 hard rule: no recognizable export form → the build fails (never silently skipped).
   // 例外：模块在补全表（INLINE_EXPORTS）内且注释头声明了这些导出是
   // 表驱动内置/内联的（"VM intrinsic" / "schematic" / "builtins" /
   // "builtin table" / "MakeRange" / "table entries"）——此时逐条调用
@@ -344,7 +349,7 @@ export function parseStdModule(relPath, source) {
   return { module: modulePath, qualifiedPrefix, exports, docCount };
 }
 
-/** 去掉注释标记，保留可读的文档文字（多个句子换行合并）。 */
+/** Strip comment markers, keep the readable doc text (multiple sentences merged across line breaks). */
 function stripCommentMarkers(blockLines) {
   const text = blockLines
     .map((l) => l.replace(/^\/\/\s?/, '').trim())
@@ -352,19 +357,19 @@ function stripCommentMarkers(blockLines) {
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
-  // 截取前 200 字符作为摘要（避免整块 12 行注释全塞进 docs 字段）。
+  // Take the first 200 characters as a summary (avoid shoving a whole 12-line comment block into the docs field).
   return text.length > 200 ? text.slice(0, 197) + '…' : text;
 }
 
 // ---------------------------------------------------------------------------
-// 构建
+// Build
 // ---------------------------------------------------------------------------
 
 export function buildStd(opts = {}) {
   const root = opts.root ?? ROOT;
   const websiteDir = opts.websiteDir ?? WEBSITE_DIR;
 
-  // 版本事实（T01 断言）：Cargo.toml 与 std/VERSION 不一致 → 抛错。
+  // Version facts (T01 assertion): Cargo.toml and std/VERSION disagree → throw.
   const version = readVersionFacts(root);
   const repoUrl = readRepoUrl(root);
   const changelog = changelogEntries(root);
@@ -382,14 +387,14 @@ export function buildStd(opts = {}) {
         return {
           ...e,
           file: e.file ?? files[0],
-          added_in: addedIn, // null → 渲染为 "baseline"（0.0.3 首批 std 既有项）
+          added_in: addedIn, // null → rendered as "baseline" (pre-existing items of the first 0.0.3 std batch)
         };
       }),
     );
-    // 内联 intrinsic 补全表：std.arr / std.collection / std.async /
-    // std.concurrent 的导出是编译器内联 schematic 内置——注释头不逐条
-    // 给出全限定名调用形态，由表驱动补全（签名与 typeck/builtins.rs 一致）。
-    // 只在模块解析出 0 条时触发；有解析出条目时绝不覆盖。
+    // Inline intrinsic completion table: std.arr / std.collection / std.async /
+    // std.concurrent exports are compiler-embedded schematic builtins — the comment header does not
+    // list per-item fully-qualified call forms; the table-driven completion supplies them (signatures match typeck/builtins.rs).
+    // It fires only when a module parses 0 entries; when entries parse, it never overrides them.
     const inlineTable = INLINE_EXPORTS[modName];
     const inlineItems =
       inlineTable && items.length === 0
@@ -400,7 +405,7 @@ export function buildStd(opts = {}) {
           }))
         : [];
     const allItems = [...items, ...inlineItems];
-    // D2 硬规则落在导出级别：既解析不出条目、又不在补全表内 → 构建失败。
+    // The D2 hard rule lands at export level: neither parsable entries nor a completion-table entry → the build fails.
     if (allItems.length === 0) {
       throw new Error(
         `${LABEL}: std module \`${modName}\` parsed zero exports from [${files.join(', ')}] and has no inline table; build fails instead of silently skipping`,

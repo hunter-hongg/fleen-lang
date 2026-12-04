@@ -1,9 +1,10 @@
-// T13 — 示例库 /examples 的构建期数据层。
+// T13 — build-time data layer for the /examples library.
 //
-// D2: 仓库文件是唯一内容源；构建期扫描 examples/<version>/ 生成页面数据。
-// D9: 形状不符/缺关键文件直接抛错，不静默跳过。
+// D2: repository files are the only content source; examples/<version>/ is scanned at
+// build time to produce the page data.
+// D9: a shape mismatch or missing critical file throws immediately — never silently skipped.
 //
-// 输出 `src/config/examples.js`（生成物，勿手改，见 website/.gitignore）。
+// Outputs `src/config/examples.js` (generated, do not hand-edit, see website/.gitignore).
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { VERSION_RE, semverDesc, readRepoUrl, readUtf8 } from './lib/repo.js';
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
+const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen repo root
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
 export { VERSION_RE, semverDesc };

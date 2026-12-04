@@ -1,15 +1,15 @@
 /**
- * T14 — scripts/std.js 测试。
+ * T14 — tests for scripts/std.js.
  *
- * 覆盖：
- * 1. parseStdModule 正确解析 io.fln（4 个 intrinsic：println/read_line/print/sleep）。
- * 2. parseStdModule 正确解析 os.fln（2 个 intrinsic：args/exit）。
- * 3. parseStdModule 正确解析 str.fln（3 Fleen 源码 + 11 intrinsic）。
- * 4. parseStdModule 对无导出模块（async.fln）不抛错（由补全表覆盖）。
- * 5. changelogEntries 返回按版本降序的条目，firstMentionVersion 命中
+ * Coverage:
+ * 1. parseStdModule correctly parses io.fln (4 intrinsics: println/read_line/print/sleep).
+ * 2. parseStdModule correctly parses os.fln (2 intrinsics: args/exit).
+ * 3. parseStdModule correctly parses str.fln (3 Fleen source + 11 intrinsics).
+ * 4. parseStdModule does not throw for a no-export module (async.fln) (covered by the completion table).
+ * 5. changelogEntries returns entries in descending version order; firstMentionVersion hits
  *    std.map.insert → 0.0.11，std.io.read_line → 0.0.5，std.async.run → 0.0.4。
- * 6. buildStd 生成 src/config/std.js（版本事实：Cargo.toml ≡ std/VERSION）。
- * 7. 版本不一致时 buildStd 抛错（D2 硬规则）。
+ * 6. buildStd generates src/config/std.js (version facts: Cargo.toml ≡ std/VERSION).
+ * 7. buildStd throws on a version mismatch (D2 hard rule).
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, mkdir, writeFile, copyFile } from 'node:fs/promises';
@@ -44,7 +44,7 @@ const ioSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std', '
   );
   assert.ok(parsed.exports.every((e) => e.intrinsic), 'io.fln: all exports should be intrinsic');
   assert.equal(parsed.qualifiedPrefix, 'std.io');
-  // 签名检查
+  // signature checks
   const println = parsed.exports.find((e) => e.name === 'println');
   assert.match(println.signature, /->\s*unit/, 'println should return unit');
   const sleep = parsed.exports.find((e) => e.name === 'sleep');
@@ -76,11 +76,11 @@ const strSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std', 
 {
   const parsed = parseStdModule('str.fln', strSource);
   const names = parsed.exports.map((e) => e.name);
-  // Fleen 源码导出：from_int/from_float/from_bool
+  // Fleen source exports: from_int/from_float/from_bool
   assert.ok(names.includes('from_int'), 'str.fln: missing from_int');
   assert.ok(names.includes('from_float'), 'str.fln: missing from_float');
   assert.ok(names.includes('from_bool'), 'str.fln: missing from_bool');
-  // intrinsic 导出（去重后）
+  // intrinsic exports (after de-duplication)
   assert.ok(names.includes('len'), 'str.fln: missing len');
   assert.ok(names.includes('concat'), 'str.fln: missing concat');
   assert.ok(names.includes('split'), 'str.fln: missing split');
@@ -92,31 +92,31 @@ const strSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std', 
   assert.ok(names.includes('ends_with'), 'str.fln: missing ends_with');
   assert.ok(names.includes('index_of'), 'str.fln: missing index_of');
   assert.ok(names.includes('replace'), 'str.fln: missing replace');
-  // from_int 是 Fleen 源码，不是 intrinsic
+  // from_int is Fleen source, not an intrinsic
   const fromInt = parsed.exports.find((e) => e.name === 'from_int');
   assert.ok(fromInt, 'from_int should exist');
-  // 注意：str.fln 的 from_int/from_float/from_bool 上面有一大段注释
-  // 声明 "split/parse_int/... are VM intrinsics"，因此 commentBlockAbove
-  // 可能包含 "VM intrinsic" 字样 → intrinsic=true。这是符合 D2 语义的
-  // （intrinsic 标记表示该函数的逻辑最终落在 VM 内置，而非 Fleen 语法）。
+  // Note: str.fln's from_int/from_float/from_bool have a large comment block above
+  // declaring "split/parse_int/... are VM intrinsics", so commentBlockAbove
+  // may contain the "VM intrinsic" token → intrinsic=true. This is consistent with D2 semantics
+  // (the intrinsic marker means the function's logic ultimately lives in VM builtins, not Fleen syntax).
   assert.equal(fromInt.intrinsic, true, 'from_int is intrinsic (per comment block)');
-  // 去重检查：concat 只出现一次
+  // de-dup check: concat appears only once
   const concatCount = parsed.exports.filter((e) => e.name === 'concat').length;
   assert.equal(concatCount, 1, `str.fln: concat should appear once, got ${concatCount}`);
   console.log('ok 3 - parseStdModule str.fln');
 }
 
 // ---------------------------------------------------------------------------
-// 4. parseStdModule: async.fln（无全限定名导出，由补全表覆盖）
+// 4. parseStdModule: async.fln (no fully-qualified exports; covered by the completion table)
 // ---------------------------------------------------------------------------
 
 const asyncSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std', 'async.fln'), 'utf8');
 
 {
   const parsed = parseStdModule('async.fln', asyncSource);
-  // async.fln 的注释头声明了 "builtins" 关键字（"std async builtins"），
-  // 所以 inlineDeclared=true，不抛错。
-  // 导出可能为空（由 buildStd 的补全表提供）。
+  // async.fln's comment header declares the "builtins" keyword ("std async builtins"),
+  // so inlineDeclared=true and it does not throw.
+  // the exports may be empty (supplied by buildStd's completion table).
   assert.ok(
     parsed.exports.length === 0 || parsed.exports.every((e) => e.name === 'run' || e.name === 'yield_now'),
     `async.fln: unexpected exports: ${parsed.exports.map((e) => e.name).join(', ')}`,
@@ -131,7 +131,7 @@ const asyncSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std'
 {
   const entries = changelogEntries();
   assert.ok(entries.length > 0, 'changelogEntries: no entries found');
-  // 按版本降序
+  // descending version order
   for (let i = 1; i < entries.length; i += 1) {
     const prev = entries[i - 1].version.split('.').map(Number);
     const cur = entries[i].version.split('.').map(Number);
@@ -161,7 +161,7 @@ const asyncSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std'
 }
 
 // ---------------------------------------------------------------------------
-// 6. buildStd: 生成 src/config/std.js
+// 6. buildStd: generate src/config/std.js
 // ---------------------------------------------------------------------------
 
 {
@@ -188,20 +188,20 @@ const asyncSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std'
   assert.ok(asyncModule, 'buildStd: missing std.async module');
   assert.equal(asyncModule.items.length, 2, `std.async: expected 2 exports, got ${asyncModule.items.length}`);
 
-  // 验证输出文件存在
+  // verify the output file exists
   const { existsSync } = await import('node:fs');
   assert.ok(existsSync(outPath), `buildStd: output file ${outPath} not found`);
   console.log('ok 6 - buildStd generates src/config/std.js');
 }
 
 // ---------------------------------------------------------------------------
-// 7. 版本不一致时 buildStd 抛错
+// 7. buildStd throws on a version mismatch
 // ---------------------------------------------------------------------------
 
 {
   const tmp = await mkdtemp(join(tmpdir(), 'fleen-t14-'));
   try {
-    // 复制最小文件集到临时目录
+    // copy the minimal file set to a temp directory
     await mkdir(join(tmp, 'std', 'collection'), { recursive: true });
     for (const f of [
       'Cargo.toml',
@@ -216,7 +216,7 @@ const asyncSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std'
     ]) {
       await copyFile(join(REPO_ROOT, 'std', f), join(tmp, 'std', f));
     }
-    // 写一个与 Cargo.toml 不匹配的 std/VERSION
+    // write a std/VERSION that does not match Cargo.toml
     await writeFile(join(tmp, 'std', 'VERSION'), '9.9.9\n');
 
     let threw = false;

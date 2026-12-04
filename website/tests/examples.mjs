@@ -1,4 +1,4 @@
-// T13 examples 数据层单测（Node stdlib only，无需构建）。
+// T13 examples data-layer unit tests (Node stdlib only, no build required).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';

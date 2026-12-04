@@ -1,4 +1,4 @@
-// T09 首页数据层单测（Node stdlib only，无需构建）。
+// T09 homepage data-layer unit tests (Node stdlib only, no build required).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';

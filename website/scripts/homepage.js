@@ -1,25 +1,27 @@
-// T09 — 首页七段结构的构建期数据层。
+// T09 — build-time data layer for the homepage's seven-section structure.
 //
-// **D2 硬规则：不新写内容。** 首页每一段代码块都从仓库 `examples/` 或
-// `README.md` 在构建期逐字抽取；每一个版本号/代号/要点都从 `Cargo.toml`、
-// `std/VERSION`、`release/<version>/meta.json`、`release/<version>/RELEASE_NOTES.md`
-// 读取；模板 `.astro` 里不出现字面量版本号；安装命令由构建期版本注入生成。
+// **D2 hard rule: no new content is ever written.** Every code block on the homepage is
+// extracted verbatim at build time from the repo's `examples/` or `README.md`; every
+// version number / codename / highlight is read at build time from `Cargo.toml`,
+// `std/VERSION`, `release/<version>/meta.json`, and `release/<version>/RELEASE_NOTES.md`;
+// no literal version number appears in the `.astro` templates; the install command is
+// generated from the build-time version.
 //
-// 输出 `src/config/homepage.js`（生成物，勿手改，见 website/.gitignore）。
-// 零第三方依赖；任何源缺失/形状不符 → 抛错，构建失败（D9 build-is-the-check）。
+// Outputs `src/config/homepage.js` (generated, do not hand-edit, see website/.gitignore).
+// Zero third-party deps; any missing source / shape mismatch → throw, build fails (D9 build-is-the-check).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen 仓库根
+const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen repo root
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
 import { readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, readVersionFacts as readVersionFactsShared, listReleaseVersionDirs } from './lib/repo.js';
 
 const STATUSES = ['released', 'implemented', 'planned'];
 
-// 仓库来源：从 Cargo.toml [workspace.package].repository 读取（D2 单一事实来源）。
+// Repo source: read from Cargo.toml [workspace.package].repository (D2 single source of truth).
 function readRepoUrl(root) {
   return readRepoUrlShared(root, 'T09');
 }
@@ -36,14 +38,14 @@ function readJson(path) {
   }
 }
 
-// ---- 版本事实的单一来源（T01：Cargo.toml + std/VERSION，五处一致由 CI check-versions.sh 保证；此处再自检）----
+// ---- single source of version facts (T01: Cargo.toml + std/VERSION; five-place agreement is guaranteed by the CI check-versions.sh; self-checked here too) ----
 function readVersionFacts(root) {
   return readVersionFactsShared(root, 'T09');
 }
 
-// ---- 代码块抽取：只逐字取仓库里已存在的连续片段，绝不新写示例（D2）----
+// ---- code-block extraction: only take existing contiguous fragments from the repo verbatim; never write new examples (D2) ----
 
-/** 抽取 fenced code block。occurrence 从 0 计。lang 为空匹配任意。 */
+/** Extract a fenced code block. occurrence is 0-based. An empty lang matches any. */
 export function extractFencedBlock(md, lang = '', occurrence = 0) {
   const re = new RegExp('```' + (lang ? lang : '[a-zA-Z0-9_-]*') + '[^\\n]*\\n([\\s\\S]*?)```', 'g');
   let m;
@@ -55,7 +57,7 @@ export function extractFencedBlock(md, lang = '', occurrence = 0) {
   throw new Error(`T09: no fenced block #${occurrence} lang=${lang || '*'}`);
 }
 
-/** 抽取 `func name(...)...{...}` 完整定义（花括号配平）。 */
+/** Extract a complete `func name(...)...{...}` definition (bracket-balanced). */
 export function extractFunc(source, name) {
   const start = source.search(new RegExp('(^|\\n)\\s*(pub\\s+)?(async\\s+)?func\\s+' + name + '\\b'));
   if (start === -1) throw new Error(`T09: func ${name} not found`);
@@ -73,8 +75,8 @@ export function extractFunc(source, name) {
   throw new Error(`T09: func ${name} unbalanced braces`);
 }
 
-/** 1-based inclusive 行切片：取连续原文行，去尾部空行与公共缩进后返回。
- *  同时断言原始切片确实出现在源文本中（防止行号漂移静默产出错片段）。 */
+/** 1-based inclusive line slice: take consecutive original lines, strip trailing blank lines and the common indent.
+ *  Also asserts the original slice really appears in the source text (guards against drifted line numbers silently producing wrong fragments). */
 export function sliceLines(text, startLine, endLine) {
   const rawLines = text.split('\n').slice(startLine - 1, endLine);
   while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') rawLines.pop();
@@ -85,14 +87,14 @@ export function sliceLines(text, startLine, endLine) {
   return dedent(rawLines).join('\n');
 }
 
-/** 去除所有行的公共前导空白（空行不计）。 */
+/** Strip the common leading whitespace of all lines (blank lines do not count). */
 function dedent(lines) {
   const indents = lines.filter((l) => l.trim() !== '').map((l) => l.match(/^[ \t]*/)[0].length);
   const min = indents.length === 0 ? 0 : Math.min(...indents);
   return lines.map((l) => l.slice(min));
 }
 
-// ---- RELEASE_NOTES.md `## Highlights`：取前 N 条顶层要点，转纯文本 ----
+// ---- RELEASE_NOTES.md `## Highlights`: take the first N top-level bullets, convert to plain text ----
 function stripMarkdown(s) {
   return s
     .replace(/\*\*([^*]+)\*\*/g, '$1') // **bold**
@@ -356,7 +358,7 @@ export function buildHomepage(opts = {}) {
   return data;
 }
 
-// 仅在作为脚本直接执行时运行。
+// Only runs when executed directly as a script.
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const d = buildHomepage();
   console.log(`T09 OK: homepage data — version=${d.version} codename=${d.codename} ${d.emoji} prev=${d.previous?.version ?? 'none'}`);
