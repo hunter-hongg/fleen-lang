@@ -59,7 +59,18 @@ This archive contains the Fleen $VERSION toolchain for $TARGET.
    \`std/VERSION\` must equal \`$VERSION\`; a mismatch is a hard error.
 EOF
 
-OUTPUT="$REPO_ROOT/target/release-artifacts/$ARCHIVE_BASE.tar.gz"
-mkdir -p "$REPO_ROOT/target/release-artifacts"
+ARTIFACTS_DIR="$REPO_ROOT/target/release-artifacts"
+mkdir -p "$ARTIFACTS_DIR"
+OUTPUT="$ARTIFACTS_DIR/$ARCHIVE_BASE.tar.gz"
 tar -czf "$OUTPUT" -C "$STAGING" .
+
+# fleenup T01 (D6): emit a sha256 checksum sidecar next to every archive so the
+# manager (and users) can verify before unpacking. The checksum line carries the
+# BARE file name (no directory prefix) so `sha256sum -c` works from the download
+# directory and the same sidecar format is produced on Windows by
+# scripts/package-release.ps1.
+SHA_OUTPUT="$OUTPUT.sha256"
+HASH="$(sha256sum "$OUTPUT" | awk '{ print $1 }')"
+printf '%s  %s\n' "$HASH" "$ARCHIVE_BASE.tar.gz" > "$SHA_OUTPUT"
 echo "$OUTPUT"
+echo "$SHA_OUTPUT"

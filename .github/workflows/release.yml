@@ -52,11 +52,18 @@ jobs:
         run: cargo build --release --workspace --target ${{ matrix.target }}
       - name: Package archive
         run: bash scripts/package-release.sh "${{ matrix.target }}" "$VERSION" "fleen-$VERSION-${{ matrix.shortname }}"
+      # fleenup T01 (D6): round-trip the sha256 sidecar on the packaging platform
+      # (the same host that just hashed it) so a broken archive never reaches the release.
+      - name: Verify sha256 sidecar
+        working-directory: target/release-artifacts
+        run: sha256sum -c *.tar.gz.sha256
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: fleen-${{ matrix.shortname }}
-          path: target/release-artifacts/*.tar.gz
+          path: |
+            target/release-artifacts/*.tar.gz
+            target/release-artifacts/*.tar.gz.sha256
 
   build-macos-x86:
     needs: test
@@ -76,11 +83,18 @@ jobs:
         run: cargo build --release --workspace --target x86_64-apple-darwin
       - name: Package archive
         run: bash scripts/package-release.sh x86_64-apple-darwin "$VERSION" "fleen-$VERSION-x86_64-macos"
+      # fleenup T01 (D6): round-trip the sha256 sidecar on the packaging platform
+      # (the same host that just hashed it) so a broken archive never reaches the release.
+      - name: Verify sha256 sidecar
+        working-directory: target/release-artifacts
+        run: sha256sum -c *.tar.gz.sha256
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: fleen-x86_64-macos
-          path: target/release-artifacts/*.tar.gz
+          path: |
+            target/release-artifacts/*.tar.gz
+            target/release-artifacts/*.tar.gz.sha256
 
   build-macos-arm:
     needs: test
@@ -97,11 +111,18 @@ jobs:
         run: cargo build --release --workspace --target aarch64-apple-darwin
       - name: Package archive
         run: bash scripts/package-release.sh aarch64-apple-darwin "$VERSION" "fleen-$VERSION-aarch64-macos"
+      # fleenup T01 (D6): round-trip the sha256 sidecar on the packaging platform
+      # (the same host that just hashed it) so a broken archive never reaches the release.
+      - name: Verify sha256 sidecar
+        working-directory: target/release-artifacts
+        run: sha256sum -c *.tar.gz.sha256
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: fleen-aarch64-macos
-          path: target/release-artifacts/*.tar.gz
+          path: |
+            target/release-artifacts/*.tar.gz
+            target/release-artifacts/*.tar.gz.sha256
 
   build-windows:
     needs: test
@@ -136,11 +157,28 @@ jobs:
       - name: Package archive
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1 -TargetTriple x86_64-pc-windows-msvc -Version "$env:VERSION" -ArchiveBase "fleen-$env:VERSION-x86_64-windows"
+      # fleenup T01: verify the sha256 sidecar round-trips through the native Windows
+      # hashing path used by package-release.ps1 (Get-FileHash), not sha256sum.
+      - name: Verify sha256 sidecar (Windows)
+        shell: pwsh
+        run: |
+          $zip = "target\release-artifacts\fleen-$env:VERSION-x86_64-windows.zip"
+          $sidecar = "${zip}.sha256"
+          $line = (Get-Content -Raw $sidecar).Trim()
+          $expected = ($line -split '\s+')[0]
+          $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expected -ne $actual) {
+              Write-Output "sha256 sidecar mismatch for ${zip}: sidecar=$expected actual=$actual"
+              exit 1
+          }
+          Write-Output "OK: sha256 sidecar matches ($expected)"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: fleen-x86_64-windows
-          path: target/release-artifacts/*.zip
+          path: |
+            target/release-artifacts/*.zip
+            target/release-artifacts/*.zip.sha256
 
   publish:
     needs: [test, build-linux, build-macos-x86, build-macos-arm, build-windows]

@@ -63,7 +63,16 @@ This archive contains the Fleen $Version toolchain for $TargetTriple.
     New-Item -ItemType Directory -Force -Path $ArtifactsDir | Out-Null
     $ZipPath = Join-Path $ArtifactsDir "$ArchiveBase.zip"
     Compress-Archive -Path (Join-Path $Staging '*') -DestinationPath $ZipPath -Force
+
+    # fleenup T01 (D6): emit a sha256 checksum sidecar next to the archive. Keep the
+    # same `<hash>  <bare-file-name>` format as scripts/package-release.sh so
+    # `sha256sum -c` (and the fleenup manager) verifies identically on every target.
+    # Windows PowerShell 5.1 lacks `sha256sum`, so hash with Get-FileHash and lowercase it.
+    $Hash = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $ShaPath = "$ZipPath.sha256"
+    Set-Content -Path $ShaPath -Value "$Hash  $ArchiveBase.zip" -Encoding ASCII -NoNewline
     Write-Output $ZipPath
+    Write-Output $ShaPath
 } finally {
     Remove-Item -Recurse -Force $Staging -ErrorAction SilentlyContinue
 }
