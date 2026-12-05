@@ -10,3 +10,4 @@
 - 2026-12-05 · fleenup T02 releases.json 数据层 → 写入 1 条到 memory (mem-ticket-acceptance-line)、2 条进 pending (generated-file-header-strip / release-sidecar-local-missing),案例见 cases/2026-12-05-fleenup-t02-releases-json.md
 - 2026-12-05 · Fleenup T04 install/uninstall → 3 条进 pending，案例见 cases/2026-12-05-fleenup-t04-install-uninstall.md
 - 2026-12-05 · Fleenup T04 代码审查修复 + serde_json 替换 + 提交推送 → 写入 2 条到 memory、2 条新增+1 条更新进 pending，案例见 cases/2026-12-05-fleenup-t04-review-fixes.md
+- 2026-12-05 · Fleenup T05 版本选择命令面(use/pin/list/current) → 写入 4 条到 memory、3 条进 pending，案例见 cases/2026-12-05-fleenup-t05-version-selection.md

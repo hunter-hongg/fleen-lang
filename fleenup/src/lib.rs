@@ -1,12 +1,23 @@
-//! Fleenup library — home/settings resolution plus install/uninstall.
+//! Fleenup library — home/settings resolution plus install/uninstall/select.
 //!
-//! Manages installed Fleen toolchains (`fleen-vm`, `fleen-compiler`,
-//! `fleen-verify`, `flint-cli` + matching `std`) and selects which one is
-//! active (D1, D2). The `settings` module exposes the home/settings API for
-//! all commands; `install` implements the T04 install/uninstall commands.
+//! Manages installed Fleen toolchains (`fleen-vm`, `fleen-compiler`, `flint-cli`,
+//! `fleen-verify` + matching `std`) and selects which one is active (D1, D2).
+//! `settings` exposes the home/settings API for all commands; `install`
+//! implements the T04 install/uninstall commands; `resolve` implements the T05
+//! version-selection commands (`use` / `pin` / `list` / `current`).
 
 pub mod install;
+pub mod resolve;
 pub mod settings;
+
+/// Print an error line with the shared `error:` prefix, optionally colored.
+pub fn report_error(color: bool, message: &str) {
+    if color {
+        eprintln!("\x1b[31merror:\x1b[0m {message}");
+    } else {
+        eprintln!("error: {message}");
+    }
+}
 
 /// Whether diagnostics may use ANSI color: the `--no-color` flag disables it,
 /// and the `NO_COLOR` environment variable disables it too (0.0.5 D6

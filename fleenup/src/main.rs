@@ -13,6 +13,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 
 use fleenup::color_enabled;
 use fleenup::install::{run_install, run_uninstall};
+use fleenup::resolve::{SelectionContext, run_current, run_list, run_pin, run_use};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -51,6 +52,20 @@ enum Commands {
         #[arg(long)]
         force: bool,
     },
+    /// Set the global default toolchain version.
+    Use {
+        /// Version to make the default.
+        version: String,
+    },
+    /// Pin a toolchain version in the current directory.
+    Pin {
+        /// Version to write to `fleen-toolchain`.
+        version: String,
+    },
+    /// List installed toolchain versions and their sources.
+    List,
+    /// Show the currently effective toolchain version and its source.
+    Current,
 }
 
 #[derive(Debug)]
@@ -89,7 +104,30 @@ fn run(cli: Cli) -> Result<i32, AppError> {
         Some(Commands::Uninstall { version, force }) => {
             Ok(run_uninstall(&version, force, cli.quiet, color))
         }
+        Some(Commands::Use { version }) => {
+            let ctx = selection_ctx()?;
+            Ok(run_use(&ctx, &version, cli.quiet, color))
+        }
+        Some(Commands::Pin { version }) => {
+            let ctx = selection_ctx()?;
+            Ok(run_pin(&ctx, &version, cli.quiet, color))
+        }
+        Some(Commands::List) => {
+            let ctx = selection_ctx()?;
+            Ok(run_list(&ctx, cli.quiet, color))
+        }
+        Some(Commands::Current) => {
+            let ctx = selection_ctx()?;
+            Ok(run_current(&ctx, cli.quiet, color))
+        }
     }
+}
+
+/// Build the selection context lazily, only for the T05 selection commands. The
+/// T04 install/uninstall paths do not need cwd and must not be gated on it.
+fn selection_ctx() -> Result<SelectionContext, AppError> {
+    SelectionContext::from_env()
+        .map_err(|e| AppError::Usage(format!("cannot resolve current directory: {e}")))
 }
 
 #[cfg(test)]
@@ -183,6 +221,38 @@ mod tests {
                 assert!(force);
             }
             other => panic!("expected uninstall, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn selection_subcommands_parse() {
+        let cli = Cli::try_parse_from(["fleenup", "use", "0.0.11"]).expect("parse");
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Use { ref version }) if version == "0.0.11"
+        ));
+
+        let cli = Cli::try_parse_from(["fleenup", "pin", "0.0.10"]).expect("parse");
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Pin { ref version }) if version == "0.0.10"
+        ));
+
+        let cli = Cli::try_parse_from(["fleenup", "list"]).expect("parse");
+        assert!(matches!(cli.command, Some(Commands::List)));
+
+        let cli = Cli::try_parse_from(["fleenup", "current"]).expect("parse");
+        assert!(matches!(cli.command, Some(Commands::Current)));
+    }
+
+    #[test]
+    fn help_mentions_selection_subcommands() {
+        let mut cmd = Cli::command();
+        let mut buf = Vec::new();
+        cmd.write_long_help(&mut buf).expect("write help");
+        let help = String::from_utf8(buf).expect("utf8");
+        for name in ["use", "pin", "list", "current"] {
+            assert!(help.contains(name), "help is missing `{name}`");
         }
     }
 }

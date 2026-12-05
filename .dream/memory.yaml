@@ -85,3 +85,35 @@
   source_case: cases/2026-12-05-fleenup-t04-review-fixes.md
   last_verified_at: 2026-12-05
   hit_count: 0
+
+- id: mem-injectable-paths-for-resolution
+  rule: "Implement config/version resolution as a pure function with injected paths (cwd, settings path, root) plus a thin from_env wrapper; never mutate process cwd or environment variables in unit tests — parallel tests then stay isolated and the resolver can be reused by other binaries (e.g. shims)."
+  tags: [reusable-pattern, rust, testing, config]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t05-version-selection.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-config-precedence-fail-fast
+  rule: "In priority-based config resolution, fail loudly when the higher-priority source exists but is malformed — never silently fall back to a lower-priority source; conversely, when the higher-priority source is valid, do not read the lower-priority source at all so a broken lower file cannot block the winner."
+  tags: [reusable-pattern, config, versioning]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t05-version-selection.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-version-name-path-whitelist
+  rule: "Before interpolating an externally supplied version/identifier into a filesystem path, validate it with a whitelist (start with a digit, contain a dot, only [A-Za-z0-9._+-], reject `..`); apply the same validator to CLI arguments and file contents so a lock file cannot redirect paths."
+  tags: [reusable-pattern, security, rust, paths]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t05-version-selection.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-cross-ticket-guard-update
+  rule: "When a new ticket introduces a concept an earlier ticket did not have (e.g. project-level pin), revisit guards the earlier ticket wrote on the old assumption (e.g. uninstall's 'effective version' check), switch them to the new resolver, add an end-to-end assertion, and make the guard fail-safe when resolution errors."
+  tags: [reusable-pattern, tickets, cross-ticket]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t05-version-selection.md
+  last_verified_at: 2026-12-05
+  hit_count: 0

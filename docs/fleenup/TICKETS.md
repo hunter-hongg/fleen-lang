@@ -5,9 +5,9 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T04 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
-> T03's CLI skeleton / `settings.toml` + T04's install/uninstall); T01's fleenup-binary portion
-> and T05–T13 are `- [ ]`.
+> **Status: T01–T05 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
+> T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection);
+> T01's fleenup-binary portion and T06–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -172,11 +172,42 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > 版本选择与项目级锁定的命令面。
 
-- [ ] `fleenup use <version>` 写 `settings.toml` 的 `default`。
-- [ ] `fleenup pin <version>` 在当前目录写 `fleen-toolchain`，内容为一行纯文本版本号（D4）。
-- [ ] `fleenup list` 列出已安装版本并标记来源（`default` / `pinned`）。
-- [ ] `fleenup current` 输出当前生效版本及其来源。
-- [ ] 验收：单测覆盖"pinned 与 default 同时存在时 pinned 胜出"；`fleen-toolchain` 格式断言。
+- [x] `fleenup use <version>` 写 `settings.toml` 的 `default`。
+- [x] `fleenup pin <version>` 在当前目录写 `fleen-toolchain`，内容为一行纯文本版本号（D4）。
+- [x] `fleenup list` 列出已安装版本并标记来源（`default` / `pinned`）。
+- [x] `fleenup current` 输出当前生效版本及其来源。
+- [x] 验收：单测覆盖"pinned 与 default 同时存在时 pinned 胜出"；`fleen-toolchain` 格式断言。
+
+> **Note**：新增 `fleenup/src/resolve.rs` 作为 D4 解析的唯一来源（`SelectionContext::resolve`
+> / `resolve_from_env`，T06 shim 直接复用），纯函数注入 cwd / settings 路径 / toolchains 根，
+> 单测不触碰进程 cwd 与环境。解析细节：从 cwd 向上找 `fleen-toolchain`，有效的 pin 直接胜出
+> 且**不再读 settings**（坏 settings 不阻断已锁定的项目）；找到 pin 文件但内容畸形 / 是目录 /
+> 悬空链接则报错，不静默回退到 parent pin 或 default；无 pin 时读 `settings.toml` 的 `default`。
+> `fleen-toolchain` 固定写成一行 `version\n`，读取时容忍空白与末尾换行，但拒绝空文件、多行、
+> 路径分隔符与 `..`；版本名必须以数字开头、含 `.`，杜绝借 pin 拼出任意 toolchains 路径。
+> `list` 只枚举 `$FLINT_HOME/toolchains/` 下的版本目录（排除 `.install-*` 暂存目录与文件），
+> 同一版本可同时标记 `(default, pinned)`；目录不存在时输出 `(none)` 且退出 0。
+>
+> **Note（回归优先与退出码）**：先用纯函数单测固定"无 pin → default、无 pin/default → 无生效
+> 版本"的基线，再把 `install::is_effective_version` 从"只看 default"切到 resolver：pinned 版本
+> 受 `uninstall` 保护，配置损坏时 fail-safe 要求 `--force`。无生效版本与配置/格式错误退出码 2
+> （对齐 PLAN §3 shim 的 "usage/IO 错误"）；`--quiet` 只抑制状态行与 `list` 标题，`list` /
+> `current` 的数据行照常输出。验证：`cargo test -p fleenup`（lib 40 + bin 13 全绿）、
+> `cargo clippy -p fleenup --all-targets -- -D warnings`、`cargo fmt --check` 全绿；临时
+> `FLEENUP_HOME` / `FLINT_HOME` 端到端实测八步：无配置 current=2、use 写盘、pin 写盘、
+> pinned 胜出、list 双标记、卸载 pinned 被拒（1）、卸载非生效版本成功（0）、删 pin 后回落 default。
+> 本卡未引入新 crate 或顶层结构，`SPEC.md` §1 无需改动。
+>
+> **Note（代码审查后修订）**：两处审查发现已修复。①`main.rs` 原对每个子命令都先构建
+> `SelectionContext::from_env()`，把 T04 的 `install` / `uninstall` 也绑到 T05 的 cwd 解析上（cwd
+> 解析失败时所有命令都会 exit 2）；改为只有 T05 选择类命令经 `selection_ctx()` 惰性构建 ctx，
+> `install` / `uninstall` 不再依赖 cwd。②`fleenup list` 原经严格 `read_selection` 读两个来源，
+> 畸形 pin 或坏 settings 会直接 exit 2 而拒列已装版本；新增 `read_selection_tolerant`（仅
+> `list` 用）：某来源不可读则省略其标记但不阻断枚举，`resolve` / `read_selection`（`current`
+> 与 `uninstall` 用）保持 fail-fast。另补 `ResolvedVersion` 缺失的公开 doc 与 `lib.rs` 模块
+> doc 对 `resolve`（T05 命令）的说明。新增 2 单测（tolerant 标记、`run_list` 在畸形 pin 下仍
+> 枚举并 exit 0）；`cargo test -p fleenup`（lib 41 + bin 13）/ `clippy --all-targets -D warnings`
+> / `cargo fmt --check` 全绿。
 
 ---
 

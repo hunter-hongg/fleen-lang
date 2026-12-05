@@ -8,7 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use crate::settings::{FleenupHome, Settings};
+use crate::report_error;
+use crate::resolve::SelectionContext;
 
 /// Map the current platform to a release shortname, or `None` if unsupported.
 pub fn detect_target() -> Option<&'static str> {
@@ -236,19 +237,18 @@ pub fn check_std_version(toolchain_dir: &Path, expected: &str) -> Result<(), Str
     }
 }
 
-/// Whether a version is currently effective. At T04 the effective version is
-/// the settings default; T05 adds a project pin, which will take precedence.
+/// Whether a version is currently effective (D4 resolution: a project pin
+/// wins over the global default). On resolution failure we block rather than
+/// risk uninstalling a version a broken config might have pinned.
 pub fn is_effective_version(version: &str) -> bool {
-    let home = FleenupHome::from_env();
-    let settings = Settings::load(&home.settings_path()).unwrap_or_default();
-    settings.default.as_deref() == Some(version)
-}
-
-fn report_error(color: bool, message: &str) {
-    if color {
-        eprintln!("\x1b[31merror:\x1b[0m {message}");
-    } else {
-        eprintln!("error: {message}");
+    let ctx = match SelectionContext::from_env() {
+        Ok(ctx) => ctx,
+        Err(_) => return true,
+    };
+    match ctx.resolve() {
+        Ok(Some(resolved)) => resolved.version == version,
+        Ok(None) => false,
+        Err(_) => true,
     }
 }
 

@@ -105,3 +105,30 @@
   last_verified_at: null
   expires_after: 2027-03-31
   hit_count: 0
+
+- id: pend-test-assertion-layer
+  rule: "When a self-written unit test asserts behavior at the wrong layer (e.g. expecting find_pin_file to validate content when it only locates the file), move the assertion to the layer that owns the behavior instead of expanding the function's single responsibility."
+  tags: [reusable-pattern, testing]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t05-version-selection.md
+  last_verified_at: null
+  expires_after: 2027-03-31
+  hit_count: 0
+
+- id: pend-smoke-test-writes-cwd
+  rule: "When smoke-testing CLI commands that write in the current directory (pin/use), cd into a temp directory first or verify cleanup afterwards — a repo-root run leaves files such as fleen-toolchain in the working tree even when FLEENUP_HOME/FLINT_HOME are redirected to temp."
+  tags: [env-fact, testing, fleenup]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t05-version-selection.md
+  last_verified_at: null
+  expires_after: 2027-03-31
+  hit_count: 0
+
+- id: pend-rust-2024-let-chain-clippy
+  rule: "Under Rust 2024 edition, clippy::collapsible_if can be satisfied by collapsing nested `if let` into `if let ... && let ...` let-chains; run `cargo fmt -p <crate>` before the final clippy pass to catch formatting diffs in the same sweep."
+  tags: [env-fact, rust, clippy]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t05-version-selection.md
+  last_verified_at: null
+  expires_after: 2026-12-31
+  hit_count: 0
