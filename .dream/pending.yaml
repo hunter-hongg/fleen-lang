@@ -62,10 +62,10 @@
   expires_after: 2027-03-31
 
 - id: mem-fleenup-external-tools
-  rule: "fleenup 在无 HTTP crate 时，下载用 curl；SHA256 校验用 sha256sum（Windows 用 PowerShell Get-FileHash），解压用 tar/unzip（Windows 用 Expand-Archive 并剥离顶层目录）"
-  tags: [reusable-pattern, fleenup]
+  rule: "fleenup 在无 HTTP crate 时，下载用 curl；SHA256 校验用 sha256sum（Windows 用 PowerShell Get-FileHash），解压用 tar/unzip（Windows 用 Expand-Archive 并剥离顶层目录）；Windows 的 mklink /J 目标必须绝对化，相对目标按 cwd 解析而非链接目录"
+  tags: [reusable-pattern, env-fact, windows, fleenup]
   confidence: medium
-  source_case: cases/2026-12-05-fleenup-t04-install-uninstall.md
+  source_case: cases/2026-12-05-fleenup-t04-review-fixes.md
   last_verified_at: null
   expires_after: 30d
   hit_count: 0
@@ -86,4 +86,22 @@
   source_case: cases/2026-12-05-fleenup-t04-install-uninstall.md
   last_verified_at: 2026-12-05
   expires_after: 90d
+  hit_count: 0
+
+- id: pend-staging-install-cleanup
+  rule: "For install-like commands, download to a unique temp dir, extract into a staging dir on the same filesystem as the target, verify before an atomic rename onto the final path, and clean up staging on every failure path including compat-link creation; never pre-delete an existing install before verification."
+  tags: [reusable-pattern, install, fleenup]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t04-review-fixes.md
+  last_verified_at: null
+  expires_after: 2027-03-31
+  hit_count: 0
+
+- id: pend-fast-execution-under-hurry
+  rule: "When the user says 快/继续 after an interruption, produce concrete edits immediately with only a short explanation; if a Write was interrupted, verify the file on disk (wc -l / tail) before rewriting it."
+  tags: [feedback, process, interaction]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t04-review-fixes.md
+  last_verified_at: null
+  expires_after: 2027-03-31
   hit_count: 0

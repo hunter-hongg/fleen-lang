@@ -69,3 +69,19 @@
   source_case: cases/2026-12-05-fleenup-t02-releases-json.md
   last_verified_at: 2026-12-05
   hit_count: 0
+
+- id: mem-cargo-cache-before-new-dependency
+  rule: "Before adding a Rust dependency — or hand-rolling a parser/utility for lack of one — check ~/.cargo/registry/cache and Cargo.lock; if the crate is cached locally, add it with `cargo add <crate> -p <package> --offline` instead of writing a custom implementation."
+  tags: [env-fact, rust, dependencies, cargo]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t04-review-fixes.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-prefer-serde-json-over-handrolled-parser
+  rule: "Do not hand-roll a JSON parser in Rust when serde_json is available; parse with serde_json::Value or derive, stripping the generated `//` header only when the input file has one (e.g. releases.json). The user explicitly rejected a hand-written parser in Fleenup T04."
+  tags: [reusable-pattern, feedback, rust, parsing]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t04-review-fixes.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
