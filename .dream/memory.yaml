@@ -4,7 +4,7 @@
   confidence: high
   source_case: cases/2026-12-01-website-t16-playground-review.md
   last_verified_at: 2026-12-01
-  hit_count: 0
+  hit_count: 1
 
 - id: mem-web-playground-base-url
   rule: "Website playground worker and client script URLs must not hardcode site-root absolute paths; derive them from document.currentScript.src or import.meta.env.BASE_URL so non-root deployments work."
@@ -68,7 +68,7 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t02-releases-json.md
   last_verified_at: 2026-12-05
-  hit_count: 0
+  hit_count: 1
 
 - id: mem-cargo-cache-before-new-dependency
   rule: "Before adding a Rust dependency — or hand-rolling a parser/utility for lack of one — check ~/.cargo/registry/cache and Cargo.lock; if the crate is cached locally, add it with `cargo add <crate> -p <package> --offline` instead of writing a custom implementation."
@@ -92,7 +92,7 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t05-version-selection.md
   last_verified_at: 2026-12-05
-  hit_count: 0
+  hit_count: 1
 
 - id: mem-config-precedence-fail-fast
   rule: "In priority-based config resolution, fail loudly when the higher-priority source exists but is malformed — never silently fall back to a lower-priority source; conversely, when the higher-priority source is valid, do not read the lower-priority source at all so a broken lower file cannot block the winner."
@@ -100,7 +100,7 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t05-version-selection.md
   last_verified_at: 2026-12-05
-  hit_count: 0
+  hit_count: 1
 
 - id: mem-version-name-path-whitelist
   rule: "Before interpolating an externally supplied version/identifier into a filesystem path, validate it with a whitelist (start with a digit, contain a dot, only [A-Za-z0-9._+-], reject `..`); apply the same validator to CLI arguments and file contents so a lock file cannot redirect paths."
@@ -108,12 +108,60 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t05-version-selection.md
   last_verified_at: 2026-12-05
-  hit_count: 0
+  hit_count: 1
 
 - id: mem-cross-ticket-guard-update
   rule: "When a new ticket introduces a concept an earlier ticket did not have (e.g. project-level pin), revisit guards the earlier ticket wrote on the old assumption (e.g. uninstall's 'effective version' check), switch them to the new resolver, add an end-to-end assertion, and make the guard fail-safe when resolution errors."
   tags: [reusable-pattern, tickets, cross-ticket]
   confidence: high
   source_case: cases/2026-12-05-fleenup-t05-version-selection.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-argv0-dispatch-whitelist
+  rule: "When dispatching by argv[0], take the file name (split on both `/` and `\\`), strip known executable extensions (.exe/.cmd/.bat), then whitelist the allowed names; an unknown name must be rejected instead of being executed through the dispatcher."
+  tags: [reusable-pattern, security, rust, dispatch]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t06-shim.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-pure-prepare-thin-exec
+  rule: "For a dispatcher that exec/spawns another process, keep resolution + validation + Command construction in a pure function with injected paths, leaving process replacement in a thin shell; unit tests assert program/args/env instead of really launching a process (exec never returns on success)."
+  tags: [reusable-pattern, rust, testing, dispatch]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t06-shim.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-exdev-hardlink-fallback
+  rule: "When creating proxy/dispatcher entry points with hard links, always provide a fallback (symlink on Unix, copy on Windows): hard links fail with EXDEV when the source binary and the entry directory are on different filesystems (e.g. workspace vs /tmp tmpfs)."
+  tags: [env-fact, reusable-pattern, rust, paths, windows]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t06-shim.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-revalidate-config-at-new-consumer
+  rule: "A new consumer that interpolates a config value into a filesystem path must re-run the identifier whitelist at its own boundary, even if an earlier ticket validated the same value at its source — different sources may have different validation (pin file yes, settings default no)."
+  tags: [reusable-pattern, security, config, cross-ticket]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t06-shim.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-baseline-tests-before-shim
+  rule: "For a ticket that changes version-resolution priority, run the existing resolver tests at the merge-base first and record the green baseline in the ticket Note, then add tests at the new entry layer (e.g. shim plan) asserting the same precedence so the new consumer cannot bypass the resolver."
+  tags: [reusable-pattern, process, tickets, testing]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t06-shim.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
+
+- id: mem-review-smell-not-todo
+  rule: "Treat code-review smells as a starting point for judgement, not a punch list: filter each one by (a) a documented repo standard overrides the generic baseline and (b) in-scope vs out-of-scope, and be willing to write 'not fixing this' with a reason for defensible items rather than churning a settled shared API."
+  tags: [reusable-pattern, process, code-review]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t06-shim.md
   last_verified_at: 2026-12-05
   hit_count: 0

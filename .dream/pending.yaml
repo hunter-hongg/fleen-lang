@@ -132,3 +132,30 @@
   last_verified_at: null
   expires_after: 2026-12-31
   hit_count: 0
+
+- id: pend-windows-exec-branch
+  rule: "Windows has no exec: a dispatcher must wait with status() and forward the child's exit code; verify this branch (and the copy fallback for shim entry creation) on a real Windows target during T12 six-target smoke instead of trusting the cfg(windows) code path compiled on Unix."
+  tags: [uncertain, env-fact, windows, dispatch, fleenup]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t06-shim.md
+  last_verified_at: null
+  expires_after: 2027-03-31
+  hit_count: 0
+
+- id: pend-notes-count-and-quote-format
+  rule: "When appending a Note to a ticket card, cross-check every stated test count against actual cargo test output and keep the `> ` quote prefix on every wrapped line; a first draft at T06 said 9 shim tests (actual 8) and dropped one `>` prefix."
+  tags: [reusable-pattern, process, tickets]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t06-shim.md
+  last_verified_at: null
+  expires_after: 2027-03-31
+  hit_count: 0
+
+- id: pend-no-subagent-tool-here
+  rule: "This harness exposes no sub-agent/Task spawn tool, so skills that assume parallel independent-context sub-agents (e.g. code-review, committee/paseo) can only be simulated by the main context splitting into separate axes; re-confirm on the next such skill trigger before relying on true parallel isolation."
+  tags: [uncertain, env-fact, harness, process]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t06-shim.md
+  last_verified_at: null
+  expires_after: 2027-03-31
+  hit_count: 0
