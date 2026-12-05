@@ -4,11 +4,13 @@
 //! `fleen-verify` + matching `std`) and selects which one is active (D1, D2).
 //! `settings` exposes the home/settings API for all commands; `install`
 //! implements the T04 install/uninstall commands; `resolve` implements the T05
-//! version-selection commands (`use` / `pin` / `list` / `current`).
+//! version-selection commands (`use` / `pin` / `list` / `current`) shared with
+//! the T06 shim; `shim` prepares and dispatches a tool invocation.
 
 pub mod install;
 pub mod resolve;
 pub mod settings;
+pub mod shim;
 
 /// Print an error line with the shared `error:` prefix, optionally colored.
 pub fn report_error(color: bool, message: &str) {

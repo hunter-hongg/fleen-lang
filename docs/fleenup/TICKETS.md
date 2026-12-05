@@ -5,9 +5,10 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T05 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
-> T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection);
-> T01's fleenup-binary portion and T06–T13 are `- [ ]`.
+> **Status: T01–T06 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
+> T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection +
+> T06's shim binary / version dispatch);
+> T01's fleenup-binary portion and T07–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -215,16 +216,42 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > 让 `fleen-vm` / `fleen-compiler` / `fleen-verify` / `flint-cli` 按选中版本分发。
 
-- [ ] 单 Rust 二进制按 `argv[0]` 分发；4 个入口用硬链接/符号链接生成，跨平台一致。
-- [ ] 版本解析顺序：从 cwd 向上找 `fleen-toolchain` → `settings.toml` default →
+- [x] 单 Rust 二进制按 `argv[0]` 分发；4 个入口用硬链接/符号链接生成，跨平台一致。
+- [x] 版本解析顺序：从 cwd 向上找 `fleen-toolchain` → `settings.toml` default →
       报错并提示 `fleenup install` / `fleenup use`（退出码 2）。
-- [ ] 命中版本 V 后 exec `$FLINT_HOME/toolchains/V/bin/<argv[0]>`，注入
+- [x] 命中版本 V 后 exec `$FLINT_HOME/toolchains/V/bin/<argv[0]>`，注入
       `FLINT_STD_PATH=.../toolchains/V/std`。
-- [ ] 目标版本被卸载时报明确错误，不静默回退到别的版本。
-- [ ] **回归优先**：先在 merge-base 固定"无 `fleen-toolchain` 时用全局默认、无默认时报错"
+- [x] 目标版本被卸载时报明确错误，不静默回退到别的版本。
+- [x] **回归优先**：先在 merge-base 固定"无 `fleen-toolchain` 时用全局默认、无默认时报错"
       的行为，再改 shim。
-- [ ] 验收：构造两个配置文件断言 pinned 胜出；删除项目文件后断言回落到 default；
+- [x] 验收：构造两个配置文件断言 pinned 胜出；删除项目文件后断言回落到 default；
       版本缺失时退出码 2 且错误信息含版本名。
+
+> **Note**：新增 `[[bin]] fleenup-shim`（`src/bin/fleenup-shim.rs`）与库模块 `src/shim.rs`；
+> 两个二进制同属 `fleenup` crate，未新增 workspace crate，T01 的 fleenup 六目标产物部分仍需
+> 把该二进制一并打包（本卡不碰发布脚本）。shim 直接复用 T05 的 `SelectionContext::resolve`，
+> 不另写 pin/settings 读取；`argv[0]` 取文件名（兼容 `/` 与 `\` 两种分隔符）、去
+> `.exe`/`.cmd`/`.bat` 后缀后按四个工具名白名单校验，未知名 exit 2，避免 shim 成为任意程序
+> 启动器。`settings.toml` 的 `default` 未经 T05 版本名校验，shim 拼路径前用
+> `validate_version` 复查，挡住 `default = "../evil"` 这类路径注入。
+>
+> **Note（回归优先与验收）**：merge-base（HEAD `29b6a02`）上 `resolve::tests` 12 项全绿，
+> 其中 `resolve_falls_back_to_default_after_pin_removed` /
+> `resolve_without_pin_or_default_has_no_effective_version` 已固定"无 pin 走 default、无
+> default 报错"的基线；本卡在此基础上补 shim 层单测（8 项），断言同一优先级经 `plan` 生效，
+> 防止 shim 绕过 resolver 直接读 default。Unix 用 `CommandExt::exec()`（成功不返回，退出码
+> 与信号原样透传），Windows 无 exec 改用 `status()` + 转发 code；`build_command` 单独可测，
+> 断言 program/args 与 `FLINT_STD_PATH=<ctx.toolchains_root>/<v>/std` 注入（注入绝对路径，
+> 不走 `$FLINT_HOME/std/<v>` 兼容链接，链接失效时仍可解析，D5 第二保险）。
+> `create_shim_entries`（库 API，供 T09/T10 bootstrap 调用，非 MVP 子命令）硬链接优先，Unix
+> 回退符号链接、Windows 回退复制（`.cmd` 包装归 T10）；
+> 本机 `/tmp` 与工作区跨设备时硬链接失败、符号链接路径已在端到端冒烟中实际生效。
+> 验证：`cargo test -p fleenup`（lib 49 + bin 13 全绿）、`cargo clippy -p fleenup --all-targets
+> -- -D warnings`、`cargo fmt -p fleenup -- --check` 全绿；临时 `FLEENUP_HOME`/`FLINT_HOME`
+> 八步端到端：`use` 写盘 → 经 shim 调用假工具（参数与 `FLINT_STD_PATH` 正确）→ 目标退出码
+> 7 透传 → pinned 胜出 → 删 pin 回落 default → pin 到 9.9.9 报 exit 2 且消息含版本名与
+> `fleenup install 9.9.9` → 无配置 exit 2 且含 install/use 提示 → 未知 shim 名 exit 2。
+> 本卡未新增 crate，`SPEC.md` §1 仅同步 fleenup 文件树与职责表。
 
 ---
 
