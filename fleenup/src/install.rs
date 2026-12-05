@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::report_error;
-use crate::resolve::SelectionContext;
+use crate::resolve::{SelectionContext, validate_version};
 
 /// Map the current platform to a release shortname, or `None` if unsupported.
 pub fn detect_target() -> Option<&'static str> {
@@ -147,39 +147,63 @@ pub fn toolchains_dir() -> PathBuf {
     flint_home().join("toolchains")
 }
 
+pub fn toolchain_dir_at(flint_home: &Path, version: &str) -> PathBuf {
+    flint_home.join("toolchains").join(version)
+}
+
 pub fn toolchain_dir(version: &str) -> PathBuf {
-    toolchains_dir().join(version)
+    toolchain_dir_at(&flint_home(), version)
 }
 
-pub fn compat_std_link(version: &str) -> PathBuf {
-    flint_home().join("std").join(version)
+/// Build the compat-link path for `version` under an injected `$FLINT_HOME`.
+/// Production callers always use `create_compat_link_at` / `remove_compat_link_at`;
+/// the wrapper is not part of the supported API.
+#[doc(hidden)]
+pub fn compat_std_link_at(flint_home: &Path, version: &str) -> PathBuf {
+    flint_home.join("std").join(version)
 }
 
-/// Remove a file, symlink, or directory at `path`, ignoring absence.
+/// Remove a file, symlink, or directory at `path`, ignoring absence. A
+/// junction/symlink is removed as the link itself, never by recursing into its
+/// target (which may already be gone, leaving a dangling reparse point).
 fn remove_link_path(path: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    {
-        // A directory junction is removed as a directory (never its target).
-        if path.exists() {
-            fs::remove_dir_all(path)
-        } else {
-            Ok(())
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            // Reparse point: drop the link entry only. On Windows `remove_dir`
+            // on a junction removes the junction, not the target directory.
+            if meta.is_dir() {
+                fs::remove_dir(path)
+            } else {
+                fs::remove_file(path)
+            }
         }
-    }
-    #[cfg(not(windows))]
-    {
-        match fs::symlink_metadata(path) {
-            Ok(meta) if meta.file_type().is_dir() => fs::remove_dir_all(path),
-            Ok(_) => fs::remove_file(path),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(err) => Err(err),
-        }
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
     }
 }
 
-/// Create the std compat link: $FLINT_HOME/std/<v> -> ../toolchains/<v>/std (or junction on Windows).
-pub fn create_compat_link(version: &str) -> io::Result<()> {
-    let link = compat_std_link(version);
+/// Guard every mutating path-boundary operation against a version that could
+/// escape `$FLINT_HOME` via `..` or a path separator (e.g. `uninstall ../evil`).
+/// Returns the validated version so each caller interpolates only the checked
+/// string, never its raw argument.
+fn checked_version(version: &str) -> io::Result<&str> {
+    if validate_version(version) {
+        Ok(version)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid toolchain version `{version}`"),
+        ))
+    }
+}
+
+/// Create the std compat link at an injected home:
+/// `$FLINT_HOME/std/<v> -> ../toolchains/<v>/std` (junction on Windows, D5).
+pub fn create_compat_link_at(flint_home: &Path, version: &str) -> io::Result<()> {
+    let version = checked_version(version)?;
+    let link = compat_std_link_at(flint_home, version);
     if let Some(parent) = link.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -193,7 +217,7 @@ pub fn create_compat_link(version: &str) -> io::Result<()> {
     {
         // mklink /J resolves a relative target against the current directory,
         // so a junction must point at the absolute toolchain path.
-        let target = flint_home().join("toolchains").join(version).join("std");
+        let target = flint_home.join("toolchains").join(version).join("std");
         let status = Command::new("cmd")
             .args(["/c", "mklink", "/J"])
             .arg(&link)
@@ -206,16 +230,27 @@ pub fn create_compat_link(version: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub fn remove_compat_link(version: &str) -> io::Result<()> {
-    remove_link_path(&compat_std_link(version))
+pub fn create_compat_link(version: &str) -> io::Result<()> {
+    create_compat_link_at(&flint_home(), version)
 }
 
-pub fn remove_toolchain(version: &str) -> io::Result<()> {
-    let dir = toolchain_dir(version);
+pub fn remove_compat_link_at(flint_home: &Path, version: &str) -> io::Result<()> {
+    checked_version(version)?;
+    remove_link_path(&compat_std_link_at(flint_home, version))
+}
+
+/// Remove a toolchain and its compat link together at an injected home.
+pub fn remove_toolchain_at(flint_home: &Path, version: &str) -> io::Result<()> {
+    checked_version(version)?;
+    let dir = toolchain_dir_at(flint_home, version);
     if dir.exists() {
         fs::remove_dir_all(&dir)?;
     }
-    remove_compat_link(version)
+    remove_compat_link_at(flint_home, version)
+}
+
+pub fn remove_toolchain(version: &str) -> io::Result<()> {
+    remove_toolchain_at(&flint_home(), version)
 }
 
 /// Check that std/VERSION matches the given version. Returns Ok(()) or error message.
@@ -547,6 +582,7 @@ fn flatten_archive_root(src: &Path, dest: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::temp_root;
 
     const INDEX: &str = concat!(
         "// Auto-generated by scripts/releases.js (T02, D6)\n",
@@ -796,5 +832,127 @@ mod tests {
         }
         assert!(staging.exists(), "committed staging must survive Drop");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    fn temp_home(tag: &str) -> PathBuf {
+        temp_root(&format!("compat-{tag}"))
+    }
+
+    /// Lay out a minimal installed toolchain under an injected home, with no
+    /// process environment involved.
+    fn fake_install(home: &Path, version: &str) {
+        let std_dir = toolchain_dir_at(home, version).join("std");
+        fs::create_dir_all(&std_dir).expect("mkdir toolchain std");
+        fs::write(std_dir.join("VERSION"), version).expect("write VERSION");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn compat_link_is_relative_and_std_version_reads_through_it() {
+        let home = temp_home("target");
+        let version = "0.0.11";
+        fake_install(&home, version);
+
+        create_compat_link_at(&home, version).expect("create compat link");
+        let link = compat_std_link_at(&home, version);
+        assert_eq!(
+            fs::read_link(&link).expect("read link"),
+            Path::new("..").join("toolchains").join(version).join("std")
+        );
+        assert!(link.is_dir());
+        // The compiler's tier-2 validation reads VERSION through this link.
+        assert_eq!(
+            fs::read_to_string(link.join("VERSION")).expect("read through link"),
+            version
+        );
+        assert!(check_std_version(&toolchain_dir_at(&home, version), version).is_ok());
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn compat_link_create_replaces_stale_entry_and_is_idempotent() {
+        let home = temp_home("stale");
+        let version = "0.0.11";
+        fake_install(&home, version);
+        let link = compat_std_link_at(&home, version);
+        fs::create_dir_all(link.join("junk")).expect("stale dir");
+        fs::write(link.join("junk/old"), "old").expect("stale file");
+
+        create_compat_link_at(&home, version).expect("replace stale entry");
+        assert!(
+            fs::read_link(&link).is_ok(),
+            "stale entry must become a link"
+        );
+        assert!(!link.join("junk").exists(), "stale contents must be gone");
+
+        create_compat_link_at(&home, version).expect("recreate is idempotent");
+        assert!(fs::read_link(&link).is_ok());
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn remove_compat_link_at_does_not_touch_toolchain_std() {
+        let home = temp_home("remove-link");
+        let version = "0.0.11";
+        fake_install(&home, version);
+        create_compat_link_at(&home, version).expect("create compat link");
+        let link = compat_std_link_at(&home, version);
+
+        remove_compat_link_at(&home, version).expect("remove compat link");
+        assert!(fs::symlink_metadata(&link).is_err(), "link must be gone");
+        assert_eq!(
+            fs::read_to_string(toolchain_dir_at(&home, version).join("std/VERSION"))
+                .expect("target survives"),
+            version
+        );
+        // Removing again is harmless.
+        remove_compat_link_at(&home, version).expect("idempotent remove");
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn remove_toolchain_at_removes_both_toolchain_and_link() {
+        let home = temp_home("remove-both");
+        let version = "0.0.11";
+        fake_install(&home, version);
+        create_compat_link_at(&home, version).expect("create compat link");
+
+        remove_toolchain_at(&home, version).expect("remove toolchain");
+        assert!(!toolchain_dir_at(&home, version).exists());
+        assert!(fs::symlink_metadata(compat_std_link_at(&home, version)).is_err());
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn mutating_link_helpers_reject_path_traversal() {
+        let home = temp_home("traversal");
+        for bad in ["../evil", "0.0.11/../../evil", "..", "evil", "/abs/evil"] {
+            assert_eq!(
+                create_compat_link_at(&home, bad)
+                    .expect_err("create must reject")
+                    .kind(),
+                io::ErrorKind::InvalidInput,
+                "create accepted {bad}"
+            );
+            assert_eq!(
+                remove_compat_link_at(&home, bad)
+                    .expect_err("remove link must reject")
+                    .kind(),
+                io::ErrorKind::InvalidInput,
+                "remove link accepted {bad}"
+            );
+            assert_eq!(
+                remove_toolchain_at(&home, bad)
+                    .expect_err("remove toolchain must reject")
+                    .kind(),
+                io::ErrorKind::InvalidInput,
+                "remove toolchain accepted {bad}"
+            );
+        }
+        assert!(!home.join("evil").exists(), "no path escaped $FLINT_HOME");
+        let _ = fs::remove_dir_all(&home);
     }
 }

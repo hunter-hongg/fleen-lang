@@ -249,16 +249,8 @@ mod tests {
     use super::*;
     use crate::resolve::{PIN_FILE_NAME, write_pin_file};
     use crate::settings::Settings;
+    use crate::testutil::temp_root;
     use std::ffi::OsString;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn temp_root(tag: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        std::env::temp_dir().join(format!("fleenup-shim-{tag}-{}-{nanos}", std::process::id()))
-    }
 
     fn make_ctx(root: &Path, version: &str) -> SelectionContext {
         fs::create_dir_all(ctx_settings_dir(root)).expect("mkdir home");

@@ -5,10 +5,10 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T06 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
+> **Status: T01–T07 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
 > T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection +
-> T06's shim binary / version dispatch);
-> T01's fleenup-binary portion and T07–T13 are `- [ ]`.
+> T06's shim binary / version dispatch + T07's `std` compat-link verification);
+> T01's fleenup-binary portion and T08–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -259,12 +259,54 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > 让现有 `std_resolver` 的第二层解析无需改动即可命中 fleenup 安装的 std。
 
-- [ ] 安装时在 `$FLINT_HOME/std/<v>/` 建指向 `toolchains/<v>/std/` 的链接；
+- [x] 安装时在 `$FLINT_HOME/std/<v>/` 建指向 `toolchains/<v>/std/` 的链接；
       Windows 用 junction 或复制规避权限问题。
-- [ ] 验证 `fleen-compiler/src/std_resolver.rs:182` 的第二层解析命中该链接。
-- [ ] shim 的 `FLINT_STD_PATH` 注入作为第二保险：兼容链接被破坏时仍可解析（D5）。
-- [ ] `uninstall` 同步清理链接。
-- [ ] 验收：`std/VERSION` 匹配；故意放入不匹配版本时断言硬错误；链接失效时注入生效。
+- [x] 验证 `fleen-compiler/src/std_resolver.rs:182` 的第二层解析命中该链接。
+- [x] shim 的 `FLINT_STD_PATH` 注入作为第二保险：兼容链接被破坏时仍可解析（D5）。
+- [x] `uninstall` 同步清理链接。
+- [x] 验收：`std/VERSION` 匹配；故意放入不匹配版本时断言硬错误；链接失效时注入生效。
+
+> **Note**：本卡是验证/契约型工单——建链、清理、`std/VERSION` 校验、shim 注入的机制分别
+> 已由 T04/T06 落地，T07 只补可测性与跨 crate 咬合证据，未引入 CLI 子命令，未改动
+> `fleen-compiler` 一行代码（D5 零侵入）。
+>
+> **Note（实现与加固）**：`install.rs` 拆出注入 `$FLINT_HOME` 的纯函数
+> `compat_std_link_at` / `create_compat_link_at` / `remove_compat_link_at` /
+> `remove_toolchain_at`，原 env 读取版保留为薄 wrapper（沿用 T05 的可注入路径纪律，
+> 单测不触进程环境）。所有 mutating 边界复用 `resolve::validate_version`，挡住
+> `uninstall ../evil` 借 compat link / toolchain 路径删出 `$FLINT_HOME`；
+> `remove_link_path` 改以 `symlink_metadata` 判定，junction/symlink 只删 reparse point
+> 本身、绝不递归进目标——修掉 Windows 上目标先被删后 junction 悬空导致漏删的问题
+> （`mklink /J` 仍为 Windows 建链方式，未改）。
+>
+> **Note（验证与实测）**：基线 HEAD `53d5d23` 上 fleenup lib 49 / bin 13、
+> `std_resolver` 11 项全绿。新增 fleenup lib 单测 5 项（链接目标为相对路径且 VERSION
+> 可穿过链接读到、陈旧目录被替换为链接且幂等、删链不伤 toolchain std、卸载同时删目录与链、
+> 路径穿越被拒）与 `tests/compat_link.rs` 集成测试 4 项（`fleen-compiler` 仅作
+> `[dev-dependencies]`，用真实 `StdResolver` 断言 tier-2 `FlintHome` 命中 compat link、
+> VERSION 不匹配为 `VersionMismatch` 硬错误而非回退 embedded、断链后经 shim `plan` 注入的
+> `FLINT_STD_PATH` 使 tier-1 `EnvVar` 生效、卸载后 tier-2 不再命中）。env 变量经
+> `ENV_LOCK` + `EnvGuard` 串行与恢复（Rust 2024 `set_var` unsafe）。验证：
+> `cargo test -p fleenup`（lib 54 + bin 13 + 集成 4）、`cargo test -p fleen-compiler --lib
+> std_resolver`（11）、`cargo clippy -p fleenup --all-targets -- -D warnings`、
+> `cargo fmt -p fleenup -- --check` 全绿；临时目录端到端实测：模拟归档经 `file://`
+> 安装后 `$FLINT_HOME/std/0.0.11 -> ../toolchains/0.0.11/std` 且 VERSION 读得 0.0.11，
+> 卸载后链接消失。`Cargo.lock` 因 dev-dependency 增一行；本卡未新增 workspace crate 或
+> 顶层结构，`SPEC.md` §1 无需改动。
+>
+> **Note（两轴代码审查修复）**：审查（Standards / Spec 双轴）报三项 judgment-call 与零硬违规，
+> 全部处理：①`install.rs` / `resolve.rs` / `shim.rs` / `settings.rs` / `tests/compat_link.rs`
+> 五份重复的 pid+nanos 临时目录 helper 收敛为 `lib.rs` 内 `pub mod testutil::temp_root`
+> （`#[doc(hidden)]`：仅为 `tests/` 集成二进制复用，非支持 API；不能挂 `#[cfg(test)]`，
+> 因集成测试是独立 crate、编译被测 lib 时不带 cfg(test)，`pub(crate)` 也不够）；②`remove_compat_link` 与 `compat_std_link` 生产侧零调用（`run_uninstall`
+> 走 `remove_toolchain`，建链/读链路径均经 `_at` 版本），死代码删除——真正做链接删除的
+> `remove_link_path` 保留为私有 fn，仍被 `remove_compat_link_at` 调用，`compat_std_link_at`
+> 加 `#[doc(hidden)]` 注明仅为测试可见性；③`check_version() -> io::Result<()>` 改为 `checked_version() -> io::Result<&str>`
+> 返回已校验版本，三处 `_at` 函数各去掉一次隐式信任；④`ci.yml` 既有 `cargo test --workspace`
+> 即本卡 CI 断言（`fleenup/tests/compat_link.rs` 被 workspace 收编），不改 CI 配置。
+> 复验：`cargo test -p fleenup`（lib 54 / bin 13 / 集成 4）、`cargo clippy -p fleenup
+> --all-targets -- -D warnings`、`cargo fmt -p fleenup -- --check` 全绿；测试计数不变
+> （helper 收敛与死代码删除不新增断言）。
 
 ---
 

@@ -4,7 +4,7 @@
   confidence: high
   source_case: cases/2026-12-01-website-t16-playground-review.md
   last_verified_at: 2026-12-01
-  hit_count: 1
+  hit_count: 2
 
 - id: mem-web-playground-base-url
   rule: "Website playground worker and client script URLs must not hardcode site-root absolute paths; derive them from document.currentScript.src or import.meta.env.BASE_URL so non-root deployments work."
@@ -68,7 +68,7 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t02-releases-json.md
   last_verified_at: 2026-12-05
-  hit_count: 1
+  hit_count: 2
 
 - id: mem-cargo-cache-before-new-dependency
   rule: "Before adding a Rust dependency — or hand-rolling a parser/utility for lack of one — check ~/.cargo/registry/cache and Cargo.lock; if the crate is cached locally, add it with `cargo add <crate> -p <package> --offline` instead of writing a custom implementation."
@@ -92,7 +92,7 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t05-version-selection.md
   last_verified_at: 2026-12-05
-  hit_count: 1
+  hit_count: 2
 
 - id: mem-config-precedence-fail-fast
   rule: "In priority-based config resolution, fail loudly when the higher-priority source exists but is malformed — never silently fall back to a lower-priority source; conversely, when the higher-priority source is valid, do not read the lower-priority source at all so a broken lower file cannot block the winner."
@@ -108,7 +108,7 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t05-version-selection.md
   last_verified_at: 2026-12-05
-  hit_count: 1
+  hit_count: 2
 
 - id: mem-cross-ticket-guard-update
   rule: "When a new ticket introduces a concept an earlier ticket did not have (e.g. project-level pin), revisit guards the earlier ticket wrote on the old assumption (e.g. uninstall's 'effective version' check), switch them to the new resolver, add an end-to-end assertion, and make the guard fail-safe when resolution errors."
@@ -148,7 +148,7 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t06-shim.md
   last_verified_at: 2026-12-05
-  hit_count: 0
+  hit_count: 1
 
 - id: mem-baseline-tests-before-shim
   rule: "For a ticket that changes version-resolution priority, run the existing resolver tests at the merge-base first and record the green baseline in the ticket Note, then add tests at the new entry layer (e.g. shim plan) asserting the same precedence so the new consumer cannot bypass the resolver."
@@ -165,3 +165,51 @@
   source_case: cases/2026-12-05-fleenup-t06-shim.md
   last_verified_at: 2026-12-05
   hit_count: 0
+
+- id: mem-cross-crate-devdep-contract-test
+  rule: "When verifying that an artifact produced by crate A is consumed by crate B, add B as a dev-dependency of A and assert with B's real public API in an integration test; keep B out of A's production dependency graph and never patch B just to make the test pass."
+  tags: [reusable-pattern, rust, testing, cross-crate]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t07-std-compat-link.md
+  last_verified_at: 2026-12-05
+  hit_count: 1
+
+- id: mem-pure-at-injected-env-wrapper
+  rule: "Split env-reading path helpers into pure `*_at(root, ...)` functions plus thin env wrappers; unit-test the pure layer and confine env mutation to a single integration-test binary guarded by a process-wide Mutex with RAII restore (Rust 2024 set_var is unsafe)."
+  tags: [reusable-pattern, rust, testing, env]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t07-std-compat-link.md
+  last_verified_at: 2026-12-05
+  hit_count: 1
+
+- id: mem-reparse-point-removal
+  rule: "When removing a symlink/junction that may be dangling, decide with symlink_metadata + FileType::is_symlink() and remove the link entry only (remove_file / remove_dir); never use path.exists() or remove_dir_all on a link — a deleted target makes exists() false and recursive removal can delete the target. Rust reports Windows junctions as symlinks (name-surrogate reparse tag), so is_dir() plus is_symlink() selects remove_dir for them."
+  tags: [env-fact, reusable-pattern, rust, windows, filesystem]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t07-std-compat-link.md
+  last_verified_at: 2026-12-05
+  hit_count: 1
+
+- id: mem-mutating-boundary-revalidate
+  rule: "Re-run the identifier whitelist at every mutating entry point that interpolates an external identifier into a filesystem path — CLI arguments are often unvalidated even when file contents are (e.g. uninstall <version> vs a pin file)."
+  tags: [reusable-pattern, security, rust, paths]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t07-std-compat-link.md
+  last_verified_at: 2026-12-05
+  hit_count: 1
+
+- id: mem-verification-ticket-deliverable
+  rule: "For a verification/contract ticket whose mechanism already landed in earlier tickets, deliver proof (cross-crate integration tests + acceptance assertions + end-to-end smoke) and record the landed-vs-new split in the card's append-only Note; do not manufacture new production code to close the card."
+  tags: [reusable-pattern, process, tickets]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t07-std-compat-link.md
+  last_verified_at: 2026-12-05
+  hit_count: 1
+
+- id: mem-shared-test-helper-module
+  rule: "When a pid+nanos temp-dir helper appears in more than two modules' test blocks, promote it to a shared `pub mod testutil` in lib.rs (#[doc(hidden)] fn for integration-test crates, which compile the lib without cfg(test) and therefore cannot see gated items)."
+  tags: [reusable-pattern, rust, testing, consolidation]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t07-std-compat-link.md
+  last_verified_at: 2026-12-05
+  hit_count: 1

@@ -264,16 +264,10 @@ mod tests {
     use super::*;
     use std::ffi::OsString;
 
-    /// Unique temp directory for one test (pid + unix-epoch nanos).
+    use crate::testutil::temp_root;
+
     fn temp_home(tag: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "fleenup-test-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ))
+        temp_root(&format!("home-{tag}"))
     }
 
     #[test]

@@ -17,3 +17,8 @@ path = "src/bin/fleenup-shim.rs"
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
 serde_json = "1.0.154"
+
+[dev-dependencies]
+# T07: verify fleenup's compat link against the real compiler std resolver.
+# Dev-only: no production dependency from the manager onto the compiler.
+fleen-compiler = { path = "../fleen-compiler" }

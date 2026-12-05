@@ -12,6 +12,25 @@ pub mod resolve;
 pub mod settings;
 pub mod shim;
 
+/// Shared test helpers (pid + unix-epoch-nanos unique temp roots).
+/// `#[doc(hidden)]` and test-only by convention (integration tests are
+/// separate crates and cannot see `#[cfg(test)]` items, so the gate is off);
+/// not part of the supported API.
+#[doc(hidden)]
+pub mod testutil {
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    /// Unique temp directory for one test (pid + unix-epoch nanos).
+    pub fn temp_root(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!("fleenup-{tag}-{}-{nanos}", std::process::id()))
+    }
+}
+
 /// Print an error line with the shared `error:` prefix, optionally colored.
 pub fn report_error(color: bool, message: &str) {
     if color {

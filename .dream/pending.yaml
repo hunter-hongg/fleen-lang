@@ -131,7 +131,7 @@
   source_case: cases/2026-12-05-fleenup-t05-version-selection.md
   last_verified_at: null
   expires_after: 2026-12-31
-  hit_count: 0
+  hit_count: 1
 
 - id: pend-windows-exec-branch
   rule: "Windows has no exec: a dispatcher must wait with status() and forward the child's exit code; verify this branch (and the copy fallback for shim entry creation) on a real Windows target during T12 six-target smoke instead of trusting the cfg(windows) code path compiled on Unix."
@@ -156,6 +156,24 @@
   tags: [uncertain, env-fact, harness, process]
   confidence: medium
   source_case: cases/2026-12-05-fleenup-t06-shim.md
+  last_verified_at: null
+  expires_after: 2027-03-31
+  hit_count: 0
+
+- id: pend-windows-junction-cleanup-target-smoke
+  rule: "The Windows junction-cleanup branch (symlink_metadata -> fs::remove_dir) is verified only against Rust std source and Unix symlinks; extend the T12 six-target smoke to delete a compat-link target first and assert a following uninstall removes the dangling junction, instead of trusting the cfg(windows) path compiled on Unix (same risk as pend-windows-exec-branch)."
+  tags: [uncertain, env-fact, windows, filesystem, fleenup]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t07-std-compat-link.md
+  last_verified_at: null
+  expires_after: 2027-03-31
+  hit_count: 0
+
+- id: pend-raw-github-webfetch-fallback
+  rule: "When WebFetch to raw.githubusercontent.com fails (HTTP 000/404, e.g. fetching Rust std source at a tag), fall back to the GitHub API contents endpoint (`api.github.com/repos/<owner>/<repo>/contents/<path>?ref=<tag>`) and base64-decode its `content` field; confirmed working for rust-lang/rust 1.100.0 source paths."
+  tags: [env-fact, tooling, web]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t07-std-compat-link.md
   last_verified_at: null
   expires_after: 2027-03-31
   hit_count: 0

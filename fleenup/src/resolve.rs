@@ -468,15 +468,7 @@ pub fn run_current(ctx: &SelectionContext, _quiet: bool, color: bool) -> i32 {
 mod tests {
     use super::*;
     use crate::settings::Settings;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn temp_root(tag: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        std::env::temp_dir().join(format!("fleenup-{tag}-{}-{nanos}", std::process::id()))
-    }
+    use crate::testutil::temp_root;
 
     fn make_ctx(root: &Path) -> SelectionContext {
         SelectionContext {

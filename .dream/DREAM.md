@@ -12,3 +12,5 @@
 - 2026-12-05 · Fleenup T04 代码审查修复 + serde_json 替换 + 提交推送 → 写入 2 条到 memory、2 条新增+1 条更新进 pending，案例见 cases/2026-12-05-fleenup-t04-review-fixes.md
 - 2026-12-05 · Fleenup T05 版本选择命令面(use/pin/list/current) → 写入 4 条到 memory、3 条进 pending，案例见 cases/2026-12-05-fleenup-t05-version-selection.md
 - 2026-12-05 · Fleenup T06 shim 二进制 + 版本解析(实现 + 两轴代码审查修复) → 写入 6 条到 memory、3 条进 pending、5 条既有规则 hit_count +1，案例见 cases/2026-12-05-fleenup-t06-shim.md
+- 2026-12-05 · Fleenup T07 std 兼容链接 → 写入 5 条到 memory、2 条进 pending、6 条既有规则 hit_count +1，案例见 cases/2026-12-05-fleenup-t07-std-compat-link.md
+- 2026-12-05 · Fleenup T07 两轴代码审查修复（Standards/Spec）→ 五份 temp-dir helper 收敛到 lib.rs `pub mod testutil::temp_root`、删死代码 `remove_compat_link` 与 `compat_std_link`、`check_version` 改为 `checked_version() -> io::Result<&str>`、卡 Note 追加审查修复段、memory 新增 1 条 + T07 五条 hit_count +1，案例见 cases/2026-12-05-fleenup-t07-std-compat-link.md（末段）
