@@ -61,3 +61,11 @@
   source_case: cases/2026-12-04-fleenup-t01-sha256sums.md
   last_verified_at: 2026-12-04
   hit_count: 0
+
+- id: mem-ticket-acceptance-line
+  rule: "When implementing a ticket card in this repo, every phrase in its 验收/acceptance line is a hard requirement: read it word-by-word into failure modes (what is missing / what error is named) before choosing implementation semantics; when a self-written test contradicts the card, the card wins — fix the test, not the requirement."
+  tags: [reusable-pattern, process, tickets]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t02-releases-json.md
+  last_verified_at: 2026-12-05
+  hit_count: 0
