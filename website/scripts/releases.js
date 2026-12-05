@@ -17,9 +17,9 @@ const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen repo root
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
-import { VERSION_RE, semverDesc, readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, readVersionFacts as readVersionFactsShared, listReleaseVersionDirs } from './lib/repo.js';
+import { VERSION_RE, semverDesc, readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, readVersionFacts as readVersionFactsShared, listReleaseVersionDirs, expectedArtifactName } from './lib/repo.js';
 
-export { VERSION_RE, semverDesc };
+export { VERSION_RE, semverDesc, expectedArtifactName };
 
 const STATUS_VALUES = new Set(['released', 'implemented', 'planned']);
 
@@ -178,10 +178,6 @@ export async function buildReleases(opts = {}) {
 // archives are not required in the repo (they ship as GitHub release assets, and
 // only the latest version is packaged with checksums by scripts/package-release.sh/.ps1).
 // No meta.json -> skipped, same as buildReleases.
-export function expectedArtifactName(version, targetId, ext) {
-  return `fleen-${version}-${targetId}.${ext}`;
-}
-
 function validateTargets(root, versionDir, repoUrl) {
   const releaseDir = join(root, 'release', versionDir);
   const artifacts = TARGETS.map((target) => {
@@ -239,7 +235,7 @@ export function buildReleasesIndex(opts = {}) {
   const websiteDir = opts.websiteDir ?? WEBSITE_DIR;
   const versions = readReleaseVersions(root);
   const repoUrl = readRepoUrl(root);
-  const latestVersion = readVersionFacts(root);
+  const latestVersion = readVersionFacts(root); // T02 hardening: enforces the five-place version agreement as a build gate
   if (!versions.includes(latestVersion)) {
     throw new Error(`T02: release/${latestVersion}/ not found (version facts disagree)`);
   }

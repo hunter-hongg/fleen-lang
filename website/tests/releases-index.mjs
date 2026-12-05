@@ -9,7 +9,7 @@
 //   - a missing target or a missing sidecar fails the build, naming the missing file (D9)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -73,7 +73,7 @@ function writeArtifacts(dir, version, withSidecars = true) {
 
 const REL = '../scripts/releases.js';
 
-test('expectedArtifactName follows release naming (shared with download.js)', () => {
+test('expectedArtifactName follows release naming (shared helper from scripts/lib/repo.js)', () => {
   assert.equal(expectedArtifactName('0.0.11', 'x86_64-linux-gnu', 'tar.gz'), 'fleen-0.0.11-x86_64-linux-gnu.tar.gz');
   assert.equal(expectedArtifactName('0.0.11', 'x86_64-windows', 'zip'), 'fleen-0.0.11-x86_64-windows.zip');
 });

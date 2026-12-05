@@ -15,7 +15,7 @@ const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen repo root
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
-import { readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, readVersionFacts as readVersionFactsShared, listReleaseVersionDirs } from './lib/repo.js';
+import { readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, readVersionFacts as readVersionFactsShared, listReleaseVersionDirs, expectedArtifactName } from './lib/repo.js';
 
 // T11/D9: all six targets present; a missing one fails the build. The order is the page display order.
 export const TARGETS = [
@@ -62,9 +62,7 @@ export function humanSize(bytes) {
   return `${rounded} ${unit}`;
 }
 
-export function expectedArtifactName(version, targetId, ext) {
-  return `fleen-${version}-${targetId}.${ext}`;
-}
+export { expectedArtifactName };
 
 export function verifyCommandFor(file, sha256, targetId) {
   if (targetId === 'x86_64-windows') {

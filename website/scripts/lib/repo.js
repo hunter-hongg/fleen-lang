@@ -43,3 +43,9 @@ export function listReleaseVersionDirs(root, label) {
   if (!existsSync(dir)) throw new Error(`${label}: release dir not found: ${dir}`);
   return readdirSync(dir).filter((d) => VERSION_RE.test(d)).sort(semverDesc);
 }
+
+// Shared artifact naming (T11 download.js rule, PLAN D6: fleenup 归档命名沿用此规则).
+// Single canonical location: consumers re-export instead of re-implementing.
+export function expectedArtifactName(version, targetId, ext) {
+  return `fleen-${version}-${targetId}.${ext}`;
+}
