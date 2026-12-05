@@ -64,8 +64,9 @@ fleen/
 ├── fleenup/                # toolchain manager (D1/D2): install/switch/pin/update Fleen toolchains
 │   ├── Cargo.toml
 │   └── src/
-│       ├── lib.rs          # library entry (settings/home API for future commands)
+│       ├── lib.rs          # library entry (color helper + settings/home + install APIs)
 │       ├── main.rs         # clap CLI entry + dispatch
+│       ├── install.rs      # install/uninstall, release index, SHA256 verify, std compat links
 │       └── settings.rs     # FLEENUP_HOME + settings.toml read/write
 ├── fleen-wasm/             # WebAssembly playground entry (website T16, D7/D8): compile+verify+execute single source in browser
 │   ├── Cargo.toml

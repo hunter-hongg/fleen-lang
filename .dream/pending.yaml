@@ -60,3 +60,30 @@
   last_verified_at: null
   hit_count: 0
   expires_after: 2027-03-31
+
+- id: mem-fleenup-external-tools
+  rule: "fleenup 在无 HTTP crate 时，下载用 curl；SHA256 校验用 sha256sum（Windows 用 PowerShell Get-FileHash），解压用 tar/unzip（Windows 用 Expand-Archive 并剥离顶层目录）"
+  tags: [reusable-pattern, fleenup]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t04-install-uninstall.md
+  last_verified_at: null
+  expires_after: 30d
+  hit_count: 0
+
+- id: mem-releases-json-comment
+  rule: "解析 website/public/releases.json 前先剥离首行 // 注释"
+  tags: [env-fact, fleenup]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t04-install-uninstall.md
+  last_verified_at: 2026-12-05
+  expires_after: 90d
+  hit_count: 0
+
+- id: mem-bin-lib-mod-dup
+  rule: "fleenup bin 与 lib 共享模块时，bin 不应重复声明 mod，而应通过 lib crate 路径引用（fleenup::install::*）；重复 mod 会让同一模块编译两次"
+  tags: [env-fact, rust, fleenup]
+  confidence: high
+  source_case: cases/2026-12-05-fleenup-t04-install-uninstall.md
+  last_verified_at: 2026-12-05
+  expires_after: 90d
+  hit_count: 0

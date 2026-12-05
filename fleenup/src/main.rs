@@ -9,7 +9,10 @@
 
 use std::process;
 
-use clap::{CommandFactory, Parser};
+use clap::{CommandFactory, Parser, Subcommand};
+
+use fleenup::color_enabled;
+use fleenup::install::{run_install, run_uninstall};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -21,18 +24,41 @@ use clap::{CommandFactory, Parser};
 struct Cli {
     /// Suppress informational output.
     ///
-    /// Consumed by the command implementations added in T04/T05/T08; the
-    /// skeleton has no informational output yet.
+    /// Consumed by the command implementations (install/uninstall since T04;
+    /// use/pin/list/current in T05, update in T08).
     #[arg(long, global = true)]
     quiet: bool,
     /// Disable ANSI color in diagnostics.
     ///
-    /// Consumed from T04 onward together with the `NO_COLOR` environment
-    /// variable, following the 0.0.5 D6 pattern (`diag::color_enabled`).
+    /// Combined with the `NO_COLOR` environment variable via
+    /// `fleenup::color_enabled` (0.0.5 D6 pattern).
     #[arg(long, global = true)]
     no_color: bool,
-    // Subcommands are added by T04 (install/uninstall), T05 (use/pin/list/current),
-    // T08 (update/self update). The skeleton only owns the entry + global flags.
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Install a toolchain version.
+    Install {
+        /// Version to install (default: latest).
+        version: Option<String>,
+    },
+    /// Uninstall a toolchain version.
+    Uninstall {
+        version: String,
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+#[derive(Debug)]
+enum AppError {
+    /// Usage / IO errors (exit code 2, per the 0.0.5 CLI standard).
+    /// Operation-failure errors (exit code 1) come with the command
+    /// implementations themselves.
+    Usage(String),
 }
 
 fn main() {
@@ -47,22 +73,23 @@ fn main() {
     process::exit(code);
 }
 
-#[derive(Debug)]
-enum AppError {
-    /// Usage / IO errors (exit code 2, per the 0.0.5 CLI standard).
-    /// Operation-failure errors (exit code 1) come with the first real
-    /// command in T04.
-    Usage(String),
-}
-
-/// Run the parsed CLI. The T03 skeleton has no subcommands yet; invoking the
-/// binary with no arguments prints help and returns exit code 2 (usage).
-fn run(_cli: Cli) -> Result<i32, AppError> {
-    let mut cmd = Cli::command();
-    cmd.print_help()
-        .map_err(|e| AppError::Usage(format!("failed to print help: {e}")))?;
-    println!();
-    Ok(2)
+/// Run the parsed CLI. Invoking the binary with no arguments prints help and
+/// returns exit code 2 (usage).
+fn run(cli: Cli) -> Result<i32, AppError> {
+    let color = color_enabled(cli.no_color);
+    match cli.command {
+        None => {
+            let mut cmd = Cli::command();
+            cmd.print_help()
+                .map_err(|e| AppError::Usage(format!("failed to print help: {e}")))?;
+            println!();
+            Ok(2)
+        }
+        Some(Commands::Install { version }) => Ok(run_install(version, cli.quiet, color)),
+        Some(Commands::Uninstall { version, force }) => {
+            Ok(run_uninstall(&version, force, cli.quiet, color))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -138,5 +165,24 @@ mod tests {
         let cli = Cli::try_parse_from(["fleenup"]).expect("parse");
         let code = run(cli).expect("run");
         assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn subcommand_install_parses() {
+        let cli = Cli::try_parse_from(["fleenup", "install", "0.0.11"]).expect("parse");
+        assert!(matches!(cli.command, Some(Commands::Install { .. })));
+    }
+
+    #[test]
+    fn subcommand_uninstall_parses_with_force() {
+        let cli =
+            Cli::try_parse_from(["fleenup", "uninstall", "0.0.10", "--force"]).expect("parse");
+        match cli.command {
+            Some(Commands::Uninstall { version, force }) => {
+                assert_eq!(version, "0.0.10");
+                assert!(force);
+            }
+            other => panic!("expected uninstall, got {other:?}"),
+        }
     }
 }

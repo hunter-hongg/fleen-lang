@@ -5,8 +5,9 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T03 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer + T03's
-> CLI skeleton / `settings.toml`); T01's fleenup-binary portion and T04–T13 are `- [ ]`.
+> **Status: T01–T04 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
+> T03's CLI skeleton / `settings.toml` + T04's install/uninstall); T01's fleenup-binary portion
+> and T05–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -150,6 +151,20 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 - [ ] `fleenup uninstall <version>`：删除 `toolchains/<v>/` 与 `$FLINT_HOME/std/<v>/` 兼容链接；
       默认拒绝卸载当前生效版本，需 `--force`。
 - [ ] 验收：损坏归档安装失败且目录洁净；`std` 版本不匹配时报错；卸载后链接同步消失。
+
+> **Note（代码审查后修订）**：审查发现的问题已全部修复，原始勾选条目按 append-only 约定保留。
+> `releases.json` 改用 `serde_json` 解析（仅剥离开头的 `//` 注释行）；安装改为"下载到唯一临时目录 →
+> 校验 → 解压到 `toolchains/.install-*` 暂存目录 → 复核 `std/VERSION` → 同文件系统改名落地"，
+> 校验失败、解压失败、`std/VERSION` 不匹配、兼容链接失败均不留半成品目录，也不再预删除已有安装；
+> Windows 无 `sha256sum` / `unzip`，改用 `Get-FileHash` / `Expand-Archive`，并支持剥离归档顶层目录；
+> `mklink /J` 改用绝对路径；`--no-color` 与 `NO_COLOR` 经 `fleenup::color_enabled` 正式接入
+> （错误前缀着色）；退出码归类在代码注释中写明；`main.rs` 不再重复声明 mod，改用 lib crate；
+> `SPEC.md` §1 已同步 `install.rs`。新增 29 个 lib 单测（解析器、字段校验、暂存清理、zip 顶层剥离、
+> 链接删除、SHA256）与 2 个 CLI 单测；`cargo test -p fleenup` / `clippy -D warnings` /
+> `cargo fmt -- --check` 全绿。本地端到端实测（模拟归档经 `file://` 下载）：tar 与 zip 安装后
+> `toolchains/0.0.11/std/VERSION` 正确、兼容链接指向 `../toolchains/0.0.11/std`；SHA256 不匹配与
+> `std/VERSION` 不匹配均 exit 1 且目录洁净；未指定 `--force` 拒绝卸载生效版本，指定后目录与链接
+> 一并消失；`NO_COLOR` 抑制、`--no-color` 缺省时的彩色错误前缀符合预期。
 
 ---
 

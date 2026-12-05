@@ -8,3 +8,4 @@
 - 2026-12-04 · WebSite T19 质量门收尾(a11y/性能/Lighthouse)+ 收尾三项 → 写入 4 条到 memory,2 条进 pending,案例见 cases/2026-12-04-website-t19-quality-gates.md
 - 2026-12-04 · fleenup T01 发布侧 SHA256SUMS(可独立部分) → 写入 2 条到 memory、1 条进 pending(已确认),案例见 cases/2026-12-04-fleenup-t01-sha256sums.md
 - 2026-12-05 · fleenup T02 releases.json 数据层 → 写入 1 条到 memory (mem-ticket-acceptance-line)、2 条进 pending (generated-file-header-strip / release-sidecar-local-missing),案例见 cases/2026-12-05-fleenup-t02-releases-json.md
+- 2026-12-05 · Fleenup T04 install/uninstall → 3 条进 pending，案例见 cases/2026-12-05-fleenup-t04-install-uninstall.md
