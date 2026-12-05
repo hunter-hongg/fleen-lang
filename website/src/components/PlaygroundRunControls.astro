@@ -11,8 +11,10 @@ interface Props {
 const { source, runLabel, runningLabel, outputLabel } = Astro.props as Props;
 ---
 <div class="t16-run-bar">
-  <button type="button" class="t09-btn t09-btn-primary t16-run" data-playground-run>{runLabel}</button>
+  <!-- The source rides on a data attribute: attributes are entity-decoded by
+       the HTML parser, whereas text inside <script> is raw text, so quotes
+       escaped by the template engine (e.g. &quot;) would reach the compiler. -->
+  <button type="button" class="t09-btn t09-btn-primary t16-run" data-playground-run data-source={source}>{runLabel}</button>
   <span class="t16-run-hint">{outputLabel}</span>
 </div>
 <pre class="t16-output" data-playground-output data-running-text={runningLabel} aria-live="polite"></pre>
-<script type="text/plain" data-playground-source set:text={source} />

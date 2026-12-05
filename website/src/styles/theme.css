@@ -1,0 +1,421 @@
+/* Fleen site identity — "ink and signal".
+ *
+ * Design intent (docs/website/TICKETS.md T20):
+ *   Fleen is a machine-level language (source → bytecode → VM), so the interface
+ *   is built from terminal materials: ink panels for code, hairline rules for
+ *   structure, one bright accent used like an LED. No rounded-corner card kit,
+ *   no tracked-out caps eyebrows, no meta strings joined with middle dots.
+ *
+ * Tokens (dark is the primary theme; light keeps the same identity inverted):
+ *   --fl-nearblack   #0A0C0F   page ground
+ *   --fl-panel       #12161C   ink panel (code, tables, callouts)
+ *   --fl-ink         #E6EAEF   primary text
+ *   --fl-graphite    #93A0B0   secondary text
+ *   --fl-signal      #C2F547   the one accent — acid yellow-green
+ *   --fl-amber       #E8A33D   secondary, for version/status marks only
+ *   --fl-hairline    #232A33   structural rules
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Starlight semantic tokens, re-pointed at the Fleen palette. */
+  --sl-color-white: #E6EAEF;
+  /* The ramp runs bright on purpose: every step clears 4.5:1 on the ground
+     #0A0C0F, on the ink panel #12161C, and on the chip ground #232A33
+     (verified with the WCAG formula). Starlight paints its own chrome with
+     gray-1..3, so the top of the ramp cannot be a faint hint. */
+  --sl-color-gray-1: #B0B9C4;
+  --sl-color-gray-2: #A3AFBC;
+  --sl-color-gray-3: #93A0B0;
+  --sl-color-gray-4: #7A8593;
+  --sl-color-gray-5: #5C6672;
+  --sl-color-gray-6: #39414B;
+  --sl-color-gray-7: #12161C;
+  --sl-color-black: #0A0C0F;
+  --sl-color-text: #E6EAEF;
+
+  /* Table-head wash. A soft tint, never --sl-color-gray-1: Starlight also
+     uses gray-1 as `th` ink, so a gray-1 wash puts the same value behind and
+     in front of the header text. */
+  --fl-th-wash: #39414B;
+
+  /* "Quiet" ink: secondary text (card blurbs, run hints, section subheads).
+     gray-3 is the faint end of the ramp and measures 3.89:1 on the card wash
+     --fl-th-wash / gray-6, below the 4.5:1 floor. gray-2 is the quiet value
+     that still clears it (4.63:1), so every quiet-on-card use points here. */
+  --fl-ink-dim: var(--sl-color-gray-2);
+
+  /* Fleen's own ink palette, for the things Starlight has no token for. */
+  --fl-panel: #12161C;
+  --fl-panel-sunken: #0D1014;
+
+  --sl-color-bg: #0A0C0F;
+  --sl-color-bg-nav: #0A0C0F;
+  --sl-color-bg-sidebar: #0A0C0F;
+  --sl-color-bg-inline-code: #12161C;
+
+  --sl-color-hairline: #232A33;
+  --sl-color-hairline-light: #1A1F26;
+  --sl-color-hairline-shade: #2C3540;
+
+  /* The accent. Dark-theme values are the acid signal; light theme overrides
+     below keep the same hue at a value that passes 4.5:1 on white. */
+  --sl-color-accent-low: #131A0A;
+  --sl-color-accent: #C2F547;
+  --sl-color-accent-high: #D8FA7E;
+
+  --sl-color-text-accent: #C2F547;
+  --sl-color-text-invert: #0A0C0F;
+
+  /* Status colors are drawn from the same two-hue family so the site never
+     grows a third color identity. */
+  --sl-color-blue-low: #0E1A14;
+  --sl-color-blue: #7FD48A;
+  --sl-color-blue-high: #A7E5AF;
+
+  --sl-color-green-low: #101A0C;
+  --sl-color-green: #9BCF4E;
+  --sl-color-green-high: #C2F547;
+
+  --sl-color-orange-low: #241703;
+  --sl-color-orange: #E8A33D;
+  --sl-color-orange-high: #F2BE6B;
+
+  --sl-color-purple-low: #171327;
+  --sl-color-purple: #9A8BD8;
+  --sl-color-purple-high: #B7AAF0;
+
+  --sl-color-red-low: #26100E;
+  --sl-color-red: #E9705C;
+  --sl-color-red-high: #F4947F;
+
+  /* Type: monospace leads headings and chrome, sans carries prose. The face
+     stack is deliberately the machine's own — no display type on this site. */
+  --sl-font-mono: "JetBrains Mono", "FiraCode Nerd Font Mono", ui-monospace,
+    "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
+  --sl-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --sl-text-code: var(--sl-font-mono);
+  --sl-text-body: var(--sl-font);
+
+  /* A 1.25 type scale, tightened for a monospace-led design. */
+  --sl-text-h1: 2.6rem; /* 41.6px */
+  --sl-text-h2: 1.5rem; /* 24px */
+  --sl-text-h3: 1.125rem; /* 18px */
+  --sl-text-h4: 1rem;
+  --sl-text-code-sm: 0.8125rem;
+  --sl-text-code-lg: 0.875rem;
+
+  --sl-line-height: 1.65;
+
+  /* Structure: hairline rules, not card borders. */
+  --sl-border-radius: 2px;
+  --fl-rule: 1px solid var(--sl-color-hairline);
+}
+
+/* Light theme: same identity, inverted value. The signal accent moves to a
+   darker yellow-green that still clears 4.5:1 on the near-white ground. */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --sl-color-white: #10141A;
+  --sl-color-gray-1: #3A424B;
+  --sl-color-gray-2: #4A5560;
+  --sl-color-gray-3: #556069;
+  --sl-color-gray-4: #7A8593;
+  --sl-color-gray-5: #98A3AE;
+  --sl-color-gray-6: #D5DAC9;
+  --sl-color-gray-7: #10141A;
+  --sl-color-black: #F7F8F4;
+
+  --sl-color-bg: #F7F8F4;
+  --sl-color-bg-nav: #F7F8F4;
+  --sl-color-bg-sidebar: #F7F8F4;
+  --sl-color-bg-inline-code: #ECEEE6;
+  --fl-panel: #ECEEE6;
+  --fl-panel-sunken: #ECEEE6;
+  --fl-th-wash: #D5DAC9;
+  --fl-ink-dim: var(--sl-color-gray-2);
+
+  --sl-color-hairline: #D5DAC9;
+  --sl-color-hairline-light: #E3E7D8;
+  --sl-color-hairline-shade: #B8BFA9;
+
+  /* One accent value does three jobs (link text, focus ring, filled button) in
+     both themes, so the site never grows a second accent identity. #43610A is
+     the value that clears 4.5:1 as text on #F7F8F4 AND on the ink panel
+     #ECEEE6, while still carrying white text at 7.11:1 when it fills a button. */
+  --sl-color-accent-low: #EDF6C8;
+  --sl-color-accent: #43610A;
+  --sl-color-accent-high: #3B5105;
+
+  --sl-color-text-accent: #43610A;
+  --sl-color-text-invert: #F7F8F4;
+  --sl-color-text: #10141A;
+
+  --sl-color-blue-low: #DCEBE0;
+  --sl-color-blue: #2F6B3C;
+  --sl-color-blue-high: #1D4526;
+
+  --sl-color-green-low: #EDF6C8;
+  --sl-color-green: #43610A;
+  --sl-color-green-high: #3B5105;
+
+  --sl-color-orange-low: #F7E8CC;
+  --sl-color-orange: #8A5A0C;
+  --sl-color-orange-high: #5E3D06;
+
+  --sl-color-purple-low: #E2DCf2;
+  --sl-color-purple: #4C3E8C;
+  --sl-color-purple-high: #332857;
+
+  --sl-color-red-low: #F6DCD8;
+  --sl-color-red: #A63224;
+  --sl-color-red-high: #7C2117;
+
+  --fl-rule: 1px solid var(--sl-color-hairline);
+}
+
+/* ---- prose typography ------------------------------------------------ */
+
+.sl-markdown-content {
+  font-family: var(--sl-text-body);
+  line-height: var(--sl-line-height);
+}
+
+.sl-markdown-content :where(h1, h2, h3, h4) {
+  font-family: var(--sl-font-mono);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.sl-markdown-content :where(h1) {
+  font-size: var(--sl-text-h1);
+  margin-block: 0 0.5em;
+}
+
+.sl-markdown-content :where(h2) {
+  font-size: var(--sl-text-h2);
+  margin-block: 2.2em 0.8em;
+  padding-block-end: 0.3em;
+  border-block-end: var(--fl-rule);
+}
+
+.sl-markdown-content :where(h3) {
+  font-size: var(--sl-text-h3);
+  margin-block: 1.8em 0.7em;
+}
+
+/* Body measure: keep prose under ~75 characters, code a little wider. */
+.sl-markdown-content > :not(div):not(:where(.expressive-code, figure)) {
+  max-inline-size: 74ch;
+}
+
+/* ---- chrome ---------------------------------------------------------- */
+
+/* Site header: hairline underside, monospace wordmark. */
+.site-title {
+  font-family: var(--sl-font-mono);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.header {
+  border-block-end: var(--fl-rule);
+  background: color-mix(in oklab, var(--sl-color-bg) 92%, transparent);
+}
+
+/* Sidebar: hairlines only, monospace group heads. */
+.sidebar-content {
+  border-inline-end: var(--fl-rule);
+}
+
+.sidebar-content summary {
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: var(--sl-color-gray-2);
+  text-transform: none; /* Starlight uppercases; we do not. */
+}
+
+/* ---- code ------------------------------------------------------------ */
+
+/* Expressive Code frames get squared corners and a hairline, matching the
+   t09 ink panels. */
+.expressive-code {
+  border-radius: var(--sl-border-radius);
+}
+
+.expressive-code .frame {
+  border: var(--fl-rule);
+  border-radius: var(--sl-border-radius);
+  background: var(--fl-panel-sunken, #0D1014);
+}
+
+
+
+.expressive-code .copy button,
+.expressive-code .copy button:focus-visible {
+  border-radius: var(--sl-border-radius);
+}
+
+/* Inline code: monospace, subtle ink, no pill. */
+.sl-markdown-content :not(pre) > code {
+  font-family: var(--sl-text-code);
+  font-size: var(--sl-text-code-sm);
+  background: var(--sl-color-bg-inline-code);
+  border: var(--fl-rule);
+  border-radius: var(--sl-border-radius);
+  padding: 0.1em 0.35em;
+  color: var(--sl-color-text-accent);
+}
+
+/* ---- tables ---------------------------------------------------------- */
+
+.sl-markdown-content table {
+  border-collapse: collapse;
+  inline-size: 100%;
+  font-size: 0.875rem;
+}
+
+.sl-markdown-content :where(th, td) {
+  border-block-end: var(--fl-rule);
+  padding: 0.5rem 0.75rem;
+  text-align: start;
+}
+
+/* Starlight styles `th` as "metallic label on a gray-1 wash": color AND
+   background both come from --sl-color-gray-1, which erases the label outright
+   once the ramp is bright enough to read. Several components (the roadmap
+   timeline, the release tables) set their own `th { background: gray-1 }`, so
+   the collision is not hypothetical. Header ink is always the body ink. */
+.sl-markdown-content :where(th) {
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--sl-color-text);
+  text-transform: none;
+  background-color: transparent;
+}
+
+/* A component that paints its own th background keeps readable ink on top. */
+.sl-markdown-content :where(th)[style*='background'],
+.t15-table :where(th),
+.t09-table :where(th) {
+  color: var(--sl-color-text);
+}
+
+/* ---- secondary text on cards ------------------------------------------ */
+
+/* "Quiet" ink (card blurbs, run hints, section subheads) is a token, not an
+   ad-hoc gray: the component styles used to reach for --sl-color-gray-3, the
+   faint end of the ramp, which measures 3.89:1 on the card wash and fails the
+   4.5:1 floor. --fl-ink-dim points at gray-2 (4.63:1 there). Anything that
+   sets a quiet-on-card color should use the token. */
+
+/* ---- links ----------------------------------------------------------- */
+
+/* The homepage's marketing sections live inside .sl-markdown-content (they are
+   MDX), so this selector also matches their buttons. The prose rule is scoped
+   to links that are NOT the site's own filled components. The exclusion is
+   written as a rule, not a class blacklist: `.sl-markdown-content a` has
+   specificity (0,2,1) and beats every component's own `.t09-btn-primary`
+   (0,2,0), so any filled link added later (e.g. .t13-btn) silently renders
+   accent-ink on accent-fill — 1:1, invisible. Naming the shared attribute once
+   means a new filled component cannot reintroduce the bug. */
+.sl-markdown-content a:not(:where(.not-content *)):not(
+    .t09-btn-primary,
+    .t09-btn,
+    .t09-card,
+    .t09-card-link,
+    .t17-run,
+    .t16-card-link,
+    .t13-btn,
+    .fl-btn-fill
+  ) {
+  color: var(--sl-color-text-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--sl-color-text-accent) 40%, transparent);
+  text-underline-offset: 0.15em;
+  transition: text-decoration-color 120ms ease, color 120ms ease;
+}
+
+.sl-markdown-content a:hover:not(:where(.not-content *)) {
+  text-decoration-color: currentColor;
+}
+
+/* Every filled component carries its own ink-on-accent text color, so it is
+   readable even when it sits inside markdown. */
+.t09-btn-primary,
+.t17-run {
+  color: var(--sl-color-text-invert);
+}
+
+/* Focus ring: one visible, high-contrast treatment everywhere. */
+:where(a, button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+  border-radius: var(--sl-border-radius);
+}
+
+/* ---- cards / asides -------------------------------------------------- */
+
+/* Starlight's Card/GridCard/LinkCard default to a padded rounded card.
+   Re-cut them as flat ink panels with a hairline top edge — a reference entry,
+   not a marketing tile. */
+.card,
+.sl-card,
+starlight-card,
+.sl-link-card {
+  border: var(--fl-rule);
+  border-radius: var(--sl-border-radius);
+  background: color-mix(in oklab, var(--sl-color-bg-inline-code) 60%, transparent);
+  box-shadow: none;
+  padding: 1rem 1.1rem;
+}
+
+/* Asides (note/tip/caution) keep their meaning but lose the tinted box. */
+.starlight-aside {
+  border-inline-start: 3px solid var(--sl-color-accent);
+  border-radius: 0;
+  background: color-mix(in oklab, var(--sl-color-bg-inline-code) 40%, transparent);
+  padding: 0.7em 1em;
+}
+
+.starlight-aside__title {
+  font-family: var(--sl-font-mono);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--sl-color-gray-1);
+}
+
+/* Pagination and breadcrumb: hairlines instead of shaded blocks. */
+.pagination-links a {
+  border: var(--fl-rule);
+  border-radius: var(--sl-border-radius);
+}
+
+/* ---- selection ------------------------------------------------------- */
+
+::selection {
+  background: color-mix(in oklab, var(--sl-color-accent) 28%, transparent);
+  color: var(--sl-color-white);
+}
+
+/* ---- motion ---------------------------------------------------------- */
+
+/* Only one orchestrated moment on the whole site: the homepage hero pipeline
+   pulses once as it fills (Home.astro). Nothing else animates on scroll. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

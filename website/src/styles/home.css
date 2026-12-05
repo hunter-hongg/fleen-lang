@@ -1,11 +1,18 @@
 /* T09 — seven-section homepage styles (PLAN §4: teal accent + dark-first, light-second; no illustrations;
    no horizontal scroll at 375px narrow; code blocks are keyboard-focusable and scroll internally without breaking the page width). */
 
+/* T09 tokens are declared at :root, not only on .t09-home: the /play page and
+   the example-detail pages reuse the t09 and t16 component classes without the
+   home wrapper, and a locally-scoped --t09-accent then resolves to nothing (the
+   button silently loses its fill). Both scopes get the tokens either way. */
+:root,
 .t09-home {
-  --t09-accent: var(--sl-color-accent, #2dd4bf);
-  --t09-accent-high: var(--sl-color-accent-high, #5eead4);
+  --t09-accent: var(--sl-color-accent, #c2f547);
+  --t09-accent-high: var(--sl-color-accent-high, #d8fa7e);
   --t09-card-bg: var(--sl-color-gray-6, rgba(127, 127, 127, 0.08));
   --t09-border: var(--sl-color-hairline, rgba(127, 127, 127, 0.25));
+}
+.t09-home {
   box-sizing: border-box;
   max-width: 100%;
   overflow-x: clip; /* safety net: no overflow ever produces page-level horizontal scrolling */
@@ -19,7 +26,7 @@
   font-size: clamp(1.4rem, 3vw, 1.9rem);
   line-height: 1.2;
 }
-.t09-sub { color: var(--sl-color-gray-3, #9ca3af); margin-top: 0.25rem; }
+.t09-sub { color: var(--fl-ink-dim); margin-top: 0.25rem; }
 
 /* ---- 1. Hero ---- */
 .t09-hero {
@@ -133,7 +140,7 @@
 }
 .t09-card:hover { border-color: var(--t09-accent); }
 .t09-card h3 { font-size: 1.02rem; margin: 0; overflow-wrap: break-word; }
-.t09-card-blurb { font-size: 0.86rem; color: var(--sl-color-gray-3, #9ca3af); margin: 0.35rem 0 0.75rem; }
+.t09-card-blurb { font-size: 0.86rem; color: var(--fl-ink-dim); margin: 0.35rem 0 0.75rem; }
 
 /* ---- 3. Toolchain pipeline (pure HTML/CSS + inline SVG, no chart library) ---- */
 .t09-pipeline {
@@ -224,7 +231,7 @@
   white-space: pre;
   max-width: 100%;
 }
-.t09-out-label { color: var(--sl-color-gray-3, #9ca3af); }
+.t09-out-label { color: var(--fl-ink-dim); }
 
 /* ---- 5. Version strip ---- */
 .t09-versions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 1.25rem; }
@@ -237,10 +244,10 @@
   background: var(--t09-card-bg);
 }
 .t09-version-current { border-color: var(--t09-accent); }
-.t09-version-kicker { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--sl-color-gray-3, #9ca3af); margin: 0; }
+.t09-version-kicker { font-size: 0.78rem; color: var(--fl-ink-dim); margin: 0; }
 .t09-version-num { font-size: clamp(1.3rem, 3vw, 1.7rem); margin: 0.25rem 0 0; display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; overflow-wrap: anywhere; }
 .t09-emoji { font-size: 1.1em; }
-.t09-codename { color: var(--sl-color-gray-3, #9ca3af); margin: 0.15rem 0 0.5rem; }
+.t09-codename { color: var(--fl-ink-dim); margin: 0.15rem 0 0.5rem; }
 .t09-version-meta { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .t09-badge { font-size: 0.72rem; border: 1px solid var(--t09-border); border-radius: 0.3rem; padding: 0.1rem 0.4rem; }
 .t09-status[data-status="released"] { border-color: var(--t09-accent); color: var(--t09-accent-high); }
@@ -272,7 +279,7 @@
 .t16-run-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
 .t16-run { padding: 0.3rem 0.75rem; font-size: 0.82rem; }
 .t16-run:disabled { opacity: 0.6; cursor: progress; }
-.t16-run-hint { font-size: 0.75rem; color: var(--sl-color-gray-3, #9ca3af); }
+.t16-run-hint { font-size: 0.75rem; color: var(--fl-ink-dim); }
 .t16-output {
   margin: 0;
   padding: 0.6rem 0.75rem;

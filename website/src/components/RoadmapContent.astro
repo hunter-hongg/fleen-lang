@@ -202,8 +202,13 @@ const rowHtml = ROADMAP.nodes.map((n) => {
       border-bottom: 1px solid var(--sl-color-gray-3);
       vertical-align: top;
     }
+    /* The header wash is a token, not --sl-color-gray-1: gray-1 is also
+       Starlight's `th` ink, so painting the background with it used to produce
+       a same-value-on-same-value header. --fl-th-wash is a soft tint that keeps
+       the header distinguishable from body rows while the ink stays at full
+       contrast (verified: 8.55:1 dark, 12.93:1 light). */
     .t15-table th {
-      background: var(--sl-color-gray-1);
+      background: var(--fl-th-wash);
       font-weight: 600;
       white-space: nowrap;
     }

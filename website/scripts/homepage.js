@@ -302,7 +302,7 @@ export function buildHomepage(opts = {}) {
     map: {
       key: 'map',
       label: 'map',
-      source: `import std.map\nfunc main() {\n    ${mapSnippet.split('\n').join('\n    ')}\n}\n`,
+      source: `import std.map;\nfunc main() {\n    ${mapSnippet.split('\n').join('\n    ')}\n}\n`,
     },
     // Acceptance case (T16): infinite loop must be terminated by the 2s worker
     // timeout, and the page must remain usable afterwards.

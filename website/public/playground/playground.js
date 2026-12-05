@@ -189,9 +189,10 @@
     block.dataset.playgroundWired = '1';
     const btn = block.querySelector('[data-playground-run]');
     const out = block.querySelector('[data-playground-output]');
-    const sourceEl = block.querySelector('[data-playground-source]');
     if (!btn || !out) return;
-    const source = sourceEl ? sourceEl.textContent : (btn.getAttribute('data-source') || '');
+    // Source lives on the button's data-source attribute: the HTML parser
+    // entity-decodes attribute values, unlike <script> raw text.
+    const source = btn.getAttribute('data-source') || '';
     btn.addEventListener('click', async () => {
       if (btn.disabled) return;
       btn.disabled = true;

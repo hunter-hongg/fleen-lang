@@ -190,10 +190,14 @@ const T = zh
     border-bottom: 1px solid var(--t11-border);
     text-align: left;
   }
+  /* The header wash is the shared --fl-th-wash token, and the ink is the body
+     ink. The previous values were two undefined tokens (--t11-muted is not
+     declared anywhere), so the row fell back to inherited gray ink at
+     4.40:1 over a 35%-gray wash — under the 4.5:1 floor. */
   .t11-table th {
     font-size: 0.85rem;
-    color: var(--t11-muted);
-    background: color-mix(in srgb, var(--sl-color-gray-5) 35%, transparent);
+    color: var(--sl-color-text);
+    background: var(--fl-th-wash);
     white-space: nowrap;
   }
   .t11-table tr:last-child td { border-bottom: 0; }

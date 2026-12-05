@@ -44,7 +44,7 @@ export default defineConfig({
         },
       },
       // T09: 首页样式。
-      customCss: ['./src/styles/home.css'],
+      customCss: ['./src/styles/theme.css', './src/styles/home.css'],
       // T08: override Search to partition by version and default to latest.
       components: {
         Search: './src/components/Search.astro',
