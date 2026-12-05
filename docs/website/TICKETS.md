@@ -556,16 +556,40 @@
 
 ---
 
-## T14 — 标准库参考 `/docs/std` (D2)
+## T14 — 标准库参考 `/docs/std` (D2) — **done**
 
-- [ ] 解析 `std/*.fln` 的导出签名，按模块生成页面：`io` / `str` / `num` /
+- [x] 解析 `std/*.fln` 的导出签名，按模块生成页面：`io` / `str` / `num` /
       `arr` / `collection` / `os` / `time` / `async` / `concurrent` / `map`。
-- [ ] 每项标注：签名、是否 intrinsic、是否为 0.0.x 新增（取自 `CHANGELOG.md`）。
-- [ ] 版本号取自 `std/VERSION`；与 `Cargo.toml` 不一致时构建失败（复用 T01 断言）。
-- [ ] 不手抄任何签名；解析失败（无法识别的导出形式）时构建失败而非静默跳过。
+- [x] 每项标注：签名、是否 intrinsic、是否为 0.0.x 新增（取自 `CHANGELOG.md`）。
+- [x] 版本号取自 `std/VERSION`；与 `Cargo.toml` 不一致时构建失败（复用 T01 断言）。
+- [x] 不手抄任何签名；解析失败（无法识别的导出形式）时构建失败而非静默跳过。
 
 **Depends on**: T05。
 **Refs**: PLAN §7.3, §8。
+
+> **Note（落地记录，append-only）**
+> - 实现于 commit `d6ffc77`（2026-11-29）；当时只同步了 M2 里程碑表 ✅ 与
+>   顶部状态行，本卡片漏勾，本次核对补齐（`node --test tests/std.mjs` 7 例全绿）。
+> - **数据层**：`website/scripts/std.js` 构建期解析 `std/*.fln`，覆盖 10 个
+>   模块（io/str/num/arr/collection/os/time/async/concurrent/map）；`collection`
+>   页合并 `collection/iter.fln` + `collection/range.fln` 两个叶子模块，
+>   `std/mod.fln` 与 `std/result.fln`（prelude 内建，归语言参考第 13 章）不生成页。
+>   三种导出形式：`pub func`、`VM intrinsic` 注释块、`pub enum`；按全限定名去重，
+>   逐条记录源文件（range 项链接 range.fln 而非 iter.fln）。
+> - **补全表**：`arr` / `collection` / `async` / `concurrent` 是编译器内嵌的
+>   schematic builtins，注释头无逐条调用形态；`INLINE_EXPORTS` 仅在模块解析出
+>   0 条时按 `typeck/builtins.rs` 的 `BuiltinSig` 补全，不覆盖已解析项。
+> - **版本与新增标记**：`readVersionFacts` 复用 T01 断言（`std/VERSION` ≡
+>   `Cargo.toml`）；"new in 0.0.x" 由 `CHANGELOG.md` 按全限定名匹配，未命中标
+>   baseline，不伪造日期。解析出 0 条且无补全表即构建失败（D2，不静默跳过）。
+> - **页面与接线**：`StdRef.astro` + en/zh 各 11 页（index + 10 模块）：签名、
+>   intrinsic 徽章、added-in/baseline、按版本文档与 hreflang 互指；
+>   `build-docs.js` 在最新版侧栏加入口（18→19 项）。`package.json` build 加
+>   `node scripts/std.js`、test 加 `tests/std.mjs`（7 例）、`.gitignore` 忽略
+>   生成物 `src/config/std.js`；`static-output.mjs` T14 段校验 STD.version、
+>   10 模块、导出非空、added_in 合法、页面 `data-t14-std` 标记。
+> - **质量门**：落地时 49 项 website 测试全绿、`astro build` 绿，无新增
+>   astro-check error（28 项 Examples.astro 既有 error 来自 T13）。
 
 ---
 
@@ -844,8 +868,12 @@ T12 同源 + 源文件提取），`src/components/RoadmapContent.astro` +
 
 ## 完成后
 
-- [ ] 在 `README.md` 增加官网入口链接（发布后）。
-- [ ] 在 `SPEC.md` §1 仓库结构树中登记 `website/`，保持结构与现实一致。
-- [ ] 本文件与 `docs/website/PLAN.md` 的状态行同步更新为已实现。
+- [x] 在 `README.md` 增加官网入口链接（发布后）——Documentation 区的
+      "Official website: <https://fleen-lang.github.io>"。
+- [x] 在 `SPEC.md` §1 仓库结构树中登记 `website/`，保持结构与现实一致——
+      结构树（含 `fleen-wasm/`）与 Crate Responsibilities 表均已登记。
+- [x] 本文件与 `docs/website/PLAN.md` 的状态行同步更新为已实现——PLAN.md 头部
+      "Status: implemented (T01–T19 done)"，本文件头部 "Status: T01–T19 done."，
+      M2/M3/M4 里程碑表均已标 ✅。
 
 **Refs**: PLAN §14 结论；`SPEC.md` §1。
