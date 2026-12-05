@@ -6,3 +6,4 @@
 
 - 2026-12-01 · WebSite T16 审查/修复/推送 → 写入 2 条到 memory，2 条进 pending，案例见 cases/2026-12-01-website-t16-playground-review.md
 - 2026-12-04 · WebSite T19 质量门收尾(a11y/性能/Lighthouse)+ 收尾三项 → 写入 4 条到 memory,2 条进 pending,案例见 cases/2026-12-04-website-t19-quality-gates.md
+- 2026-12-04 · fleenup T01 发布侧 SHA256SUMS(可独立部分) → 写入 2 条到 memory、1 条进 pending(已确认),案例见 cases/2026-12-04-fleenup-t01-sha256sums.md

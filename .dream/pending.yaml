@@ -33,3 +33,12 @@
   last_verified_at: null
   hit_count: 0
   expires_after: 2027-01-31
+
+- id: pend-sha256-sidecar-dir-prefix-mismatch
+  rule: "A sha256 sidecar whose <file> field carries a directory prefix (not a bare filename) will fail `sha256sum -c` when run from the download directory — verify before trusting prefixed sidecars."
+  tags: [reusable-pattern, env-fact, release]
+  confidence: medium
+  source_case: cases/2026-12-04-fleenup-t01-sha256sums.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2027-03-31

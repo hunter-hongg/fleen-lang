@@ -45,3 +45,19 @@
   source_case: cases/2026-12-04-website-t19-quality-gates.md
   last_verified_at: 2026-12-04
   hit_count: 0
+
+- id: mem-release-sha256-sidecar-format
+  rule: "When packaging cross-platform release archives, also emit a sha256 sidecar in the <hash>  <bare-filename> format (lowercase hex, two spaces, bare filename with no directory prefix); upload it alongside each artifact and round-trip verify once in CI. On Windows reproduce it with Get-FileHash + ToLowerInvariant() — do not assume sha256sum exists."
+  tags: [reusable-pattern, env-fact, release, ci]
+  confidence: high
+  source_case: cases/2026-12-04-fleenup-t01-sha256sums.md
+  last_verified_at: 2026-12-04
+  hit_count: 0
+
+- id: mem-ticket-half-depends-on-missing-crate
+  rule: "For a release-side ticket whose sub-item depends on a not-yet-created crate binary, implement the independently-landable part first and record the landed/unlanded split in the card's append-only Note (naming the blocking ticket); never fabricate the binary just to close the card."
+  tags: [reusable-pattern, process, release, tickets]
+  confidence: high
+  source_case: cases/2026-12-04-fleenup-t01-sha256sums.md
+  last_verified_at: 2026-12-04
+  hit_count: 0
