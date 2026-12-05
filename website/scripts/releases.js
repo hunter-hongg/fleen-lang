@@ -9,7 +9,7 @@
 // Outputs `src/config/releases.js` (generated, do not hand-edit, see website/.gitignore).
 // Zero third-party deps (markdown rendering uses the already-depended-on @astrojs/markdown-remark).
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,7 +17,7 @@ const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(SCRIPTS_DIR, '..', '..'); // fleen repo root
 const WEBSITE_DIR = resolve(SCRIPTS_DIR, '..'); // website/
 
-import { VERSION_RE, semverDesc, readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, listReleaseVersionDirs } from './lib/repo.js';
+import { VERSION_RE, semverDesc, readUtf8 as readUtf8Shared, readRepoUrl as readRepoUrlShared, readVersionFacts as readVersionFactsShared, listReleaseVersionDirs } from './lib/repo.js';
 
 export { VERSION_RE, semverDesc };
 
@@ -29,6 +29,12 @@ function readUtf8(path) {
 
 function readRepoUrl(root) {
   return readRepoUrlShared(root, 'T12');
+}
+
+export function readVersionFacts(root) {
+  // Injectable so tests can point at a fixture repo (reads repo-local facts,
+  // no CWD assumptions).
+  return readVersionFactsShared(root, 'T12');
 }
 
 export function rewriteRepoLinks(html, repoUrl) {
@@ -158,10 +164,126 @@ export async function buildReleases(opts = {}) {
   return data;
 }
 
+// T02 (fleenup D6) — releases.json data layer, same source as the website release
+// pages. The manager never hand-picks a version or builds a GitHub URL: it reads
+// `latest` + per-version `targets` (shortname -> file / url / sha256 / size) from
+// the generated JSON. SHA256 and size are ALWAYS derived from the actual archive
+// files (D2, the download.js discipline — never hand-written), and the .sha256
+// sidecar, when present, must agree with the re-computed hash.
+//
+// The latest version (repo version facts: Cargo.toml + std/VERSION) gets the full
+// six-target validation: every target's archive AND its .sha256 sidecar must
+// exist, else the build fails naming the missing target / file (D9 build-is-the-check).
+// Older versions with a meta.json get a codename/date entry with no targets: their
+// archives are not required in the repo (they ship as GitHub release assets, and
+// only the latest version is packaged with checksums by scripts/package-release.sh/.ps1).
+// No meta.json -> skipped, same as buildReleases.
+export function expectedArtifactName(version, targetId, ext) {
+  return `fleen-${version}-${targetId}.${ext}`;
+}
+
+function validateTargets(root, versionDir, repoUrl) {
+  const releaseDir = join(root, 'release', versionDir);
+  const artifacts = TARGETS.map((target) => {
+    const file = expectedArtifactName(versionDir, target.id, target.ext);
+    const filePath = join(releaseDir, file);
+    if (!existsSync(filePath)) {
+      throw new Error(
+        `T02: missing release artifact for target ${target.id}: ${filePath}\n` +
+          `Expected six targets: ${TARGETS.map((t) => t.id).join(', ')}.\n` +
+          `The latest version must have all six archives in release/${versionDir}/\n` +
+          `(package them via scripts/package-release.sh / .ps1).`,
+      );
+    }
+    const st = statSync(filePath);
+    if (!st.isFile()) throw new Error(`T02: release artifact is not a file: ${filePath}`);
+    const sizeBytes = st.size;
+    if (sizeBytes <= 0) throw new Error(`T02: release artifact is empty: ${filePath}`);
+    const sha256 = sha256File(filePath);
+    // T02: the .sha256 sidecar (T01, produced by scripts/package-release.sh/.ps1)
+    // must be present for the latest version — a missing checksum file fails the
+    // build (the card: 缺任一目标或校验文件即构建失败). When present it must
+    // agree with the recomputed hash (a stale/corrupt sidecar must not reach
+    // the manager, D2).
+    const sidecarPath = join(releaseDir, `${file}.sha256`);
+    if (!existsSync(sidecarPath)) {
+      throw new Error(
+        `T02: missing .sha256 sidecar for ${target.id}: ${sidecarPath}\n` +
+          `Run scripts/package-release.sh (or .ps1 for Windows) to produce it.`,
+      );
+    }
+    const sidecar = readUtf8(sidecarPath).trim();
+    const m = sidecar.match(/^([0-9a-f]{64})\s{2}\S+$/);
+    if (!m) {
+      throw new Error(`T02: malformed .sha256 sidecar: ${sidecarPath}`);
+    }
+    if (m[1] !== sha256) {
+      throw new Error(`T02: sha256 mismatch for ${file}: sidecar ${m[1]} != actual ${sha256}`);
+    }
+    return {
+      target: target.id,
+      file,
+      url: `${repoUrl}/releases/download/v${versionDir}/${file}`,
+      sha256,
+      size: sizeBytes,
+    };
+  });
+  if (artifacts.length !== TARGETS.length) {
+    throw new Error(`T02: expected ${TARGETS.length} targets, got ${artifacts.length}`);
+  }
+  return artifacts;
+}
+
+export function buildReleasesIndex(opts = {}) {
+  const root = opts.root ?? ROOT;
+  const websiteDir = opts.websiteDir ?? WEBSITE_DIR;
+  const versions = readReleaseVersions(root);
+  const repoUrl = readRepoUrl(root);
+  const latestVersion = readVersionFacts(root);
+  if (!versions.includes(latestVersion)) {
+    throw new Error(`T02: release/${latestVersion}/ not found (version facts disagree)`);
+  }
+
+  const entries = [];
+  for (const versionDir of versions) {
+    const metaPath = join(root, 'release', versionDir, 'meta.json');
+    if (!existsSync(metaPath)) continue; // older dirs without meta are exempt
+    const meta = readReleaseMeta(root, versionDir);
+    const entry = {
+      version: meta.version,
+      codename: meta.codename,
+      date: meta.date,
+    };
+    if (versionDir === latestVersion) {
+      // D9: full six-target + checksum validation for the latest version only.
+      entry.targets = validateTargets(root, versionDir, repoUrl);
+    }
+    entries.push(entry);
+  }
+
+  entries.sort((a, b) => semverDesc(a.version, b.version));
+  if (entries.length === 0) throw new Error('T02: no releases found (expected meta.json in release/*/)');
+  if (entries[0].version !== latestVersion) {
+    throw new Error(`T02: latest version ${latestVersion} missing from release/*/meta.json`);
+  }
+
+  const data = { latest: latestVersion, versions: entries };
+  const outPath = opts.outPath ?? join(websiteDir, 'public', 'releases.json');
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, `// Auto-generated by scripts/releases.js (T02, D6). Do not edit by hand.\n${JSON.stringify(data, null, 2)}\n`);
+  return data;
+}
+
+import { sha256File, TARGETS } from './download.js';
+
+export { sha256File, TARGETS };
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const data = await buildReleases();
   console.log(`T12 OK: releases data — ${data.releases.length} release(s), latest=${data.latest}`);
   for (const r of data.releases) {
     console.log(`  - ${r.version} ${r.emoji} ${r.codename} [${r.status}] breaking=${r.has_breaking_changes}`);
   }
+  const index = buildReleasesIndex();
+  console.log(`T02 OK: releases.json — ${index.versions.length} version(s), latest=${index.latest}`);
 }

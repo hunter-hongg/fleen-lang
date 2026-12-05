@@ -34,6 +34,9 @@ src/config/download.js
 # T12: generated releases data (from scripts/releases.js, D2).
 src/config/releases.js
 
+# fleenup T02 (D6): generated releases.json data layer (from scripts/releases.js).
+public/releases.json
+
 # T13: generated examples data (from scripts/examples.js, D2).
 src/config/examples.js
 
