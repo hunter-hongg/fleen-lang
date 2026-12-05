@@ -5,8 +5,8 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T02 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer); T01's
-> fleenup-binary portion and T03–T13 are `- [ ]`.
+> **Status: T01–T03 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer + T03's
+> CLI skeleton / `settings.toml`); T01's fleenup-binary portion and T04–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -110,14 +110,32 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > 新建 workspace crate `fleenup`，提供命令入口与全局配置读写。
 
-- [ ] 新增 `fleenup/` crate（clap-derive CLI），加入 `Cargo.toml` members；二进制名 `fleenup`。
-- [ ] 统一 `--quiet` / `--no-color` 全局 flag（沿用 0.0.5 的 clap CLI 标准）；
+- [x] 新增 `fleenup/` crate（clap-derive CLI），加入 `Cargo.toml` members；二进制名 `fleenup`。
+- [x] 统一 `--quiet` / `--no-color` 全局 flag（沿用 0.0.5 的 clap CLI 标准）；
       退出码契约 `0/1/2`（`after_help` 文案写明）。
-- [ ] `settings.toml` 读写：`default` 字段；`FLEENUP_HOME` 环境变量，默认 `~/.fleenup`。
-- [ ] `fleenup --version` 可用，版本号与 `Cargo.toml` 一致。
-- [ ] 同一次改动更新 `SPEC.md` §1 结构树与职责表，并对照 `Cargo.toml` members 核对。
-- [ ] 验收：`cargo test -p fleenup` + `cargo clippy -p fleenup -- -D warnings` 通过；
+- [x] `settings.toml` 读写：`default` 字段；`FLEENUP_HOME` 环境变量，默认 `~/.fleenup`。
+- [x] `fleenup --version` 可用，版本号与 `Cargo.toml` 一致。
+- [x] 同一次改动更新 `SPEC.md` §1 结构树与职责表，并对照 `Cargo.toml` members 核对。
+- [x] 验收：`cargo test -p fleenup` + `cargo clippy -p fleenup -- -D warnings` 通过；
       帮助文本与退出码有单测。
+
+> **Note**：按 D2，骨架只落管理器入口与设置层，不包含任何 flint manifest/lock 读写。
+> `fleenup` crate 为 `bin + lib`（`lib.rs` 暴露 `settings`，供 T04–T08 复用；bin 仅负责
+> clap 入口与退出码映射），二进制名 `fleenup`。CLI 目前无业务子命令（T04/T05/T08
+> 再加）；无参调用打印帮助并以退出码 2 返回（usage），`--help`/`--version` 由 clap
+> 返回 0，解析错误由 clap 返回 2。`FLEENUP_HOME` 解析优先级：
+> `FLEENUP_HOME` > `$HOME/.fleenup` > `$USERPROFILE/.fleenup` > `.fleenup`（纯函数
+> `resolve` 可注入，测试不触进程环境）。`settings.toml` 为最小单键子集
+> （`default = "<version>"`），缺文件视为空设置；保存时创建父目录，写入确定格式。
+> SPEC §1 已同步新增 `fleenup` 结构树与职责表；`Cargo.toml` members 已对照
+> （含 `fleenup`，与职责表一致）。
+>
+> **Note（代码审查后修订）**：错误映射对齐退出码契约——usage 与 IO 错误一律退出码 2
+> （无参打印帮助时的 IO 失败原映射到 `Fatal`/1，已改回 `Usage`/2）。`settings.toml`
+> 解析对未知但格式合法的键**忽略不报错**（向前兼容：新版 fleenup 写入的键不能让旧版
+> 读取器失败；畸形行 / 重复 `default` / 空 `default` 仍为硬错误）。`--quiet` /
+> `--no-color` 在骨架期暂无消费方（无信息输出），自 T04 起随命令实现接入；届时颜色
+> 开关须同时尊重 `NO_COLOR` 环境变量（沿用 0.0.5 D6 的 `diag::color_enabled` 模式）。
 
 ---
 

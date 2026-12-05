@@ -142,6 +142,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fleenup"
+version = "0.0.11"
+dependencies = [
+ "clap",
+]
+
+[[package]]
 name = "flint-cli"
 version = "0.0.11"
 dependencies = [

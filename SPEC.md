@@ -61,6 +61,12 @@ fleen/
 │       ├── lock.rs         # Flint.lock read/write
 │       ├── resolve.rs      # git fetch, cache ($FLINT_HOME), dep graph + cycles
 │       └── build.rs        # project-mode compile via Session
+├── fleenup/                # toolchain manager (D1/D2): install/switch/pin/update Fleen toolchains
+│   ├── Cargo.toml
+│   └── src/
+│       ├── lib.rs          # library entry (settings/home API for future commands)
+│       ├── main.rs         # clap CLI entry + dispatch
+│       └── settings.rs     # FLEENUP_HOME + settings.toml read/write
 ├── fleen-wasm/             # WebAssembly playground entry (website T16, D7/D8): compile+verify+execute single source in browser
 │   ├── Cargo.toml
 │   └── src/
@@ -102,6 +108,7 @@ fleen/
 | `fleen-vm` | executes bytecode; its CLI doubles as the one-stop driver (`.fln`: compile → verify → execute) |
 | `fleen-verify` | static analysis / verification tooling |
 | `flint-cli` | package manager: `flint.toml`/`Flint.lock`, git dependencies, `new`/`build`/`run`/`test`/`check` |
+| `fleenup` | toolchain manager: installs/switches/pins/updates Fleen toolchains; shares `$FLINT_HOME` with `flint` but owns only `toolchains/` and `std/` (D2) |
 | `fleen-wasm` | browser playground wasm entry (T16, D7/D8): `run(source) -> { stdout, stderr, exit_code }`; execution runs in a Web Worker on the website |
 | `website/` | the official site (not a crate): static Astro + Starlight build over repo Markdown, deployed to fleen-lang.github.io (`docs/website/PLAN.md`) |
 
