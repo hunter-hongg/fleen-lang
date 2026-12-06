@@ -177,3 +177,21 @@
   last_verified_at: null
   expires_after: 2027-03-31
   hit_count: 0
+
+- id: pend-releases-json-manager-keyname
+  rule: "The releases.json manager artifact key is named `manager` (same shape as a toolchain target); PLAN.md instead mentions `expectedArtifactName`. Confirm the final key name/shape when T01 actually publishes the fleenup binary; `is_plain_binary` (requires file==\"fleenup\") is the current shape-drift guard."
+  tags: [uncertain, fleenup, releases-json, packaging]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t08-update-self-update.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2027-03-31
+
+- id: pend-windows-self-update-runtime
+  rule: "On Windows, confirm that rename-swapping a running fleenup.exe (stage aside with pending marker, sweep on next start, rollback on swap failure) works at runtime; Linux unit tests cover marker/sweep/rollback logic but not an in-use .exe rename."
+  tags: [uncertain, windows, fleenup, self-update]
+  confidence: medium
+  source_case: cases/2026-12-05-fleenup-t08-review-fix-push.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2027-03-31
