@@ -14,6 +14,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use fleenup::color_enabled;
 use fleenup::install::{run_install, run_uninstall};
 use fleenup::resolve::{SelectionContext, run_current, run_list, run_pin, run_use};
+use fleenup::update::{run_self_update, run_update};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -66,6 +67,23 @@ enum Commands {
     List,
     /// Show the currently effective toolchain version and its source.
     Current,
+    /// Upgrade or reinstall a toolchain version (default: latest).
+    Update {
+        /// Version to upgrade to (default: latest). Naming an installed
+        /// version reinstalls/repairs it.
+        version: Option<String>,
+    },
+    /// Update the fleenup manager binary itself (not the toolchains).
+    #[command(name = "self", subcommand)]
+    SelfCommand(SelfCommands),
+}
+
+#[derive(Subcommand, Debug)]
+enum SelfCommands {
+    /// Replace the manager binary with the latest published version.
+    ///
+    /// Toolchains, the default, and project pins are left untouched.
+    Update,
 }
 
 #[derive(Debug)]
@@ -77,6 +95,10 @@ enum AppError {
 }
 
 fn main() {
+    // D8: on Windows a running manager's old binary can't be deleted, so it's
+    // marked and swept at the start of each later invocation. A no-op on Unix
+    // (no marker) and harmless on every command.
+    fleenup::update::sweep_pending_update(&fleenup::settings::FleenupHome::from_env());
     let cli = Cli::parse();
     let code = match run(cli) {
         Ok(code) => code,
@@ -120,6 +142,8 @@ fn run(cli: Cli) -> Result<i32, AppError> {
             let ctx = selection_ctx()?;
             Ok(run_current(&ctx, cli.quiet, color))
         }
+        Some(Commands::Update { version }) => Ok(run_update(version, cli.quiet, color)),
+        Some(Commands::SelfCommand(SelfCommands::Update)) => Ok(run_self_update(cli.quiet, color)),
     }
 }
 

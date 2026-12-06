@@ -47,12 +47,34 @@ pub struct VersionEntry {
     pub codename: Option<String>,
     pub date: Option<String>,
     pub targets: Vec<TargetEntry>,
+    /// The manager artifact (`fleenup` binary bundle) for this version (D8).
+    /// Same shape as a toolchain target; absent until T01's fleenup packaging
+    /// lands. `self update` reads this; toolchain install ignores it.
+    pub manager: Option<TargetEntry>,
 }
 
 #[derive(Debug, Clone)]
 pub struct ReleaseIndex {
     pub latest: String,
     pub versions: Vec<VersionEntry>,
+}
+
+/// Parse one release artifact entry (used for both toolchain `targets` and the
+/// D8 `manager` artifact). The four required string keys must be present.
+fn parse_target_entry(target: &serde_json::Map<String, Value>) -> Result<TargetEntry, String> {
+    let required = |key: &str| {
+        target
+            .get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("missing `{key}` in target"))
+    };
+    Ok(TargetEntry {
+        target: required("target")?.to_string(),
+        file: required("file")?.to_string(),
+        url: required("url")?.to_string(),
+        sha256: required("sha256")?.to_string(),
+        size: target.get("size").and_then(Value::as_u64).unwrap_or(0),
+    })
 }
 
 /// Parse releases.json using `serde_json`, tolerating the leading `//`
@@ -100,26 +122,24 @@ pub fn parse_releases_json(text: &str) -> Result<ReleaseIndex, String> {
                 let entries = value.as_array().ok_or("`targets` is not an array")?;
                 for value in entries {
                     let target = value.as_object().ok_or("target entry is not an object")?;
-                    let required = |key: &str| {
-                        target
-                            .get(key)
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| format!("missing `{key}` in target"))
-                    };
-                    targets.push(TargetEntry {
-                        target: required("target")?.to_string(),
-                        file: required("file")?.to_string(),
-                        url: required("url")?.to_string(),
-                        sha256: required("sha256")?.to_string(),
-                        size: target.get("size").and_then(Value::as_u64).unwrap_or(0),
-                    });
+                    targets.push(parse_target_entry(target)?);
                 }
             }
+            // D8: the optional `manager` artifact for `self update`, parsed with
+            // the same shape validator as the toolchain targets.
+            let manager = match entry.get("manager") {
+                Some(value) => {
+                    let target = value.as_object().ok_or("`manager` is not an object")?;
+                    Some(parse_target_entry(target)?)
+                }
+                None => None,
+            };
             versions.push(VersionEntry {
                 version,
                 codename,
                 date,
                 targets,
+                manager,
             });
         }
     }
@@ -302,10 +322,43 @@ fn unique_path(base: &Path, tag: &str) -> PathBuf {
     ))
 }
 
-/// Download/staging scratch space; both sides are removed on failure.
-///
-/// `staging` lives under `toolchains_dir()` so the final move onto
-/// `toolchains/<v>` is a same-filesystem rename.
+/// Fetch `url` to `dest` with `curl` (`-fsSL`); `Err` on spawn failure or
+/// non-zero status. Shared by the T04 install path and T08 self-update.
+pub fn download_to(url: &str, dest: &Path) -> Result<(), String> {
+    let status = Command::new("curl")
+        .args(["-fsSL", "-o"])
+        .arg(dest)
+        .arg(url)
+        .status()
+        .map_err(|e| format!("download failed: {e}"))?;
+    if !status.success() {
+        return Err("download failed".to_string());
+    }
+    Ok(())
+}
+
+/// Atomically place `staging` at `dest`. With `replace`, an existing `dest` is
+/// moved aside first and restored if the swap fails, so a failed reinstall
+/// leaves the prior installation intact; on success the backup is removed.
+fn commit_staging(staging: &Path, dest: &Path, replace: bool) -> std::io::Result<()> {
+    if !replace || !dest.exists() {
+        return fs::rename(staging, dest);
+    }
+    let parent = dest.parent().unwrap_or_else(|| Path::new("."));
+    let backup = unique_path(parent, "replaced");
+    fs::rename(dest, &backup)?;
+    match fs::rename(staging, dest) {
+        Ok(()) => {
+            let _ = fs::remove_dir_all(&backup);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = fs::rename(&backup, dest);
+            Err(e)
+        }
+    }
+}
+
 struct Scratch {
     archive_dir: PathBuf,
     staging: PathBuf,
@@ -324,6 +377,18 @@ impl Drop for Scratch {
 }
 
 pub fn run_install(version: Option<String>, quiet: bool, color: bool) -> i32 {
+    run_install_impl(version, quiet, color, false)
+}
+
+/// Reinstall / repair variant of [`run_install`] used by `fleenup update`
+/// (T08 / D8): an already-installed `<v>` is re-downloaded, re-verified,
+/// re-extracted, swapped in and its `std` compat link re-created. A failure
+/// leaves any existing installation intact (staging + restore).
+pub fn run_install_replacing(version: Option<String>, quiet: bool, color: bool) -> i32 {
+    run_install_impl(version, quiet, color, true)
+}
+
+fn run_install_impl(version: Option<String>, quiet: bool, color: bool, replace: bool) -> i32 {
     let index_text = match fs::read_to_string(env_releases_path()) {
         Ok(t) => t,
         Err(e) => {
@@ -374,12 +439,7 @@ pub fn run_install(version: Option<String>, quiet: bool, color: bool) -> i32 {
         return 2;
     }
     let archive = scratch.archive_dir.join(&te.file);
-    let status = Command::new("curl")
-        .args(["-fsSL", "-o"])
-        .arg(&archive)
-        .arg(&te.url)
-        .status();
-    if !matches!(status, Ok(s) if s.success()) {
+    if download_to(&te.url, &archive).is_err() {
         report_error(color, "download failed");
         return 1;
     }
@@ -396,7 +456,7 @@ pub fn run_install(version: Option<String>, quiet: bool, color: bool) -> i32 {
     }
 
     let dest = toolchain_dir(&version);
-    if dest.exists() {
+    if dest.exists() && !replace {
         report_error(
             color,
             &format!("{version} is already installed; uninstall it first"),
@@ -420,7 +480,7 @@ pub fn run_install(version: Option<String>, quiet: bool, color: bool) -> i32 {
         report_error(color, &e);
         return 1;
     }
-    if let Err(e) = fs::rename(&scratch.staging, &dest) {
+    if let Err(e) = commit_staging(&scratch.staging, &dest, replace) {
         report_error(color, &format!("cannot finalize installation: {e}"));
         return 2;
     }
@@ -460,14 +520,16 @@ pub fn run_uninstall(version: &str, force: bool, quiet: bool, color: bool) -> i3
     0
 }
 
-fn env_releases_path() -> PathBuf {
+/// Path to `releases.json`: `$FLEENUP_RELEASES_JSON`, else the repo-relative
+/// `website/public/releases.json` (T02-generated; D6 single source).
+pub fn env_releases_path() -> PathBuf {
     std::env::var_os("FLEENUP_RELEASES_JSON")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("website/public/releases.json"))
 }
 
 /// Compute the SHA256 of `file`; `Ok(false)` means a real hash mismatch.
-fn verify_sha256(file: &Path, expected: &str) -> Result<bool, String> {
+pub fn verify_sha256(file: &Path, expected: &str) -> Result<bool, String> {
     let output = if cfg!(windows) {
         // Windows has no sha256sum; mirror the release pipeline's Get-FileHash.
         let command = format!(
@@ -496,19 +558,25 @@ fn verify_sha256(file: &Path, expected: &str) -> Result<bool, String> {
     Ok(hash.eq_ignore_ascii_case(expected))
 }
 
-fn extract_tar(archive: &Path, dest: &Path) -> bool {
+pub(crate) fn extract_tar(archive: &Path, dest: &Path) -> bool {
+    extract_tar_strip(archive, dest, true)
+}
+
+/// Extract a `.tar.gz`; `strip` drops the archive's leading top-level
+/// directory (matches toolchain archives; the self-update manager artifact may
+/// not have one, so `strip = false` keeps files in place).
+pub(crate) fn extract_tar_strip(archive: &Path, dest: &Path, strip: bool) -> bool {
     fs::create_dir_all(dest).ok();
-    let status = Command::new("tar")
-        .args(["-xzf"])
-        .arg(archive)
-        .arg("-C")
-        .arg(dest)
-        .arg("--strip-components=1")
-        .status();
+    let mut cmd = Command::new("tar");
+    cmd.args(["-xzf"]).arg(archive).arg("-C").arg(dest);
+    if strip {
+        cmd.arg("--strip-components=1");
+    }
+    let status = cmd.status();
     matches!(status, Ok(s) if s.success())
 }
 
-fn extract_zip(archive: &Path, dest: &Path) -> bool {
+pub(crate) fn extract_zip(archive: &Path, dest: &Path) -> bool {
     // unzip has no --strip-components: extract into a private root, then lift
     // the archive's single top-level directory into `dest`.
     let raw = dest.join(".archive-root");
@@ -954,5 +1022,126 @@ mod tests {
         }
         assert!(!home.join("evil").exists(), "no path escaped $FLINT_HOME");
         let _ = fs::remove_dir_all(&home);
+    }
+
+    fn sha256_of(path: &Path) -> String {
+        let out = Command::new("sha256sum")
+            .arg(path)
+            .output()
+            .expect("sha256sum");
+        String::from_utf8_lossy(&out.stdout)
+            .split_whitespace()
+            .next()
+            .expect("hash")
+            .to_string()
+    }
+
+    static INSTALL_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct EnvGuard {
+        key: &'static str,
+        old: Option<std::ffi::OsString>,
+    }
+    impl EnvGuard {
+        fn set(key: &'static str, val: &Path) -> Self {
+            let old = std::env::var_os(key);
+            // SAFETY: serialized by INSTALL_ENV_LOCK in this test module.
+            unsafe { std::env::set_var(key, val) };
+            Self { key, old }
+        }
+    }
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            // SAFETY: serialized by INSTALL_ENV_LOCK in this test module.
+            unsafe {
+                match &self.old {
+                    Some(v) => std::env::set_var(self.key, v),
+                    None => std::env::remove_var(self.key),
+                }
+            }
+        }
+    }
+
+    /// T08/D8 acceptance: `update <installed>` reinstalls/repairs (replaces the
+    /// dir), while plain `install` still refuses; the installed-version set and
+    /// compat link remain the same version, and a corrupted install is repaired.
+    #[test]
+    fn update_reinstalls_installed_version_but_install_refuses() {
+        let _lock = INSTALL_ENV_LOCK.lock().expect("env lock");
+        let Some(target) = detect_target() else {
+            return;
+        };
+        let version = "9.9.9";
+        let root = temp_root("update-repair");
+        let flint = root.join("flint");
+        let dl = root.join("dl");
+        let src = root.join("src");
+        fs::create_dir_all(&dl).expect("dl");
+        // Build a real toolchain-shaped archive the extractor can strip.
+        let payload = src.join(format!("fleen-{version}")).join("std");
+        fs::create_dir_all(&payload).expect("payload");
+        fs::write(payload.join("VERSION"), format!("{version}\n")).expect("ver");
+        let archive_name = format!("fleen-{version}-{target}.tar.gz");
+        let archive = dl.join(&archive_name);
+        let st = Command::new("tar")
+            .args(["-czf"])
+            .arg(&archive)
+            .arg("-C")
+            .arg(&src)
+            .arg(format!("fleen-{version}"))
+            .status()
+            .expect("tar");
+        assert!(st.success());
+        let hash = sha256_of(&archive);
+        let index = format!(
+            r#"{{"latest":"{version}","versions":[{{"version":"{version}","targets":[{{"target":"{target}","file":"{archive_name}","url":"file://{url}","sha256":"{hash}","size":1}}]}}]}}"#,
+            url = archive.display(),
+        );
+        let index_path = dl.join("releases.json");
+        fs::write(&index_path, index).expect("index");
+
+        let _g1 = EnvGuard::set("FLINT_HOME", &flint);
+        let _g2 = EnvGuard::set("FLEENUP_RELEASES_JSON", &index_path);
+
+        // Fresh install succeeds.
+        assert_eq!(run_install(Some(version.to_string()), true, false), 0);
+        let dest = toolchain_dir(version);
+        assert_eq!(
+            fs::read_to_string(dest.join("std/VERSION")).unwrap().trim(),
+            version
+        );
+
+        // Corrupt it to prove repair actually replaces contents.
+        fs::write(dest.join("std/VERSION"), "broken\n").expect("corrupt");
+
+        // Plain install refuses an existing version (no repair).
+        assert_eq!(run_install(Some(version.to_string()), true, false), 1);
+        assert_eq!(
+            fs::read_to_string(dest.join("std/VERSION")).unwrap().trim(),
+            "broken"
+        );
+
+        // `update` (replacing) repairs in place.
+        assert_eq!(
+            run_install_replacing(Some(version.to_string()), true, false),
+            0
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("std/VERSION")).unwrap().trim(),
+            version
+        );
+
+        // Installed-version set unchanged (still exactly this one version).
+        let names: Vec<String> = fs::read_dir(flint.join("toolchains"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec![version.to_string()]);
+
+        // Compat link still points at the repaired std.
+        let link = flint.join("std").join(version).join("VERSION");
+        assert_eq!(fs::read_to_string(link).unwrap().trim(), version);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

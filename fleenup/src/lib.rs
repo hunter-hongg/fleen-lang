@@ -1,16 +1,19 @@
-//! Fleenup library — home/settings resolution plus install/uninstall/select.
+//! Fleenup library — home/settings resolution plus install/uninstall/select/update.
 //!
 //! Manages installed Fleen toolchains (`fleen-vm`, `fleen-compiler`, `flint-cli`,
 //! `fleen-verify` + matching `std`) and selects which one is active (D1, D2).
 //! `settings` exposes the home/settings API for all commands; `install`
 //! implements the T04 install/uninstall commands; `resolve` implements the T05
 //! version-selection commands (`use` / `pin` / `list` / `current`) shared with
-//! the T06 shim; `shim` prepares and dispatches a tool invocation.
+//! the T06 shim; `shim` prepares and dispatches a tool invocation; `update`
+//! implements the T08 `update` (toolchain) and `self update` (manager binary)
+//! commands.
 
 pub mod install;
 pub mod resolve;
 pub mod settings;
 pub mod shim;
+pub mod update;
 
 /// Shared test helpers (pid + unix-epoch-nanos unique temp roots).
 /// `#[doc(hidden)]` and test-only by convention (integration tests are

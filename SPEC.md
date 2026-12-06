@@ -64,14 +64,15 @@ fleen/
 ├── fleenup/                # toolchain manager (D1/D2): install/switch/pin/update Fleen toolchains
 │   ├── Cargo.toml
 │   └── src/
-│       ├── lib.rs          # library entry (color helper + settings/home + install APIs)
+│       ├── lib.rs          # library entry (color helper + settings/home + install/resolve/shim/update APIs)
 │       ├── main.rs         # clap CLI entry + dispatch
 │       ├── bin/
 │       │   └── fleenup-shim.rs  # shim binary: argv[0] dispatch, exec real tool (T06)
 │       ├── install.rs      # install/uninstall, release index, SHA256 verify, std compat links
 │       ├── resolve.rs      # D4 resolver + use/pin/list/current, shared with the shim (T05/T06)
 │       ├── settings.rs     # FLEENUP_HOME + settings.toml read/write
-│       └── shim.rs         # shim plan/inject/exec + four entry points (T06)
+│       ├── shim.rs         # shim plan/inject/exec + four entry points (T06)
+│       └── update.rs       # `update` (toolchain reinstall/repair) + `self update` (manager binary) (T08, D8)
 ├── fleen-wasm/             # WebAssembly playground entry (website T16, D7/D8): compile+verify+execute single source in browser
 │   ├── Cargo.toml
 │   └── src/

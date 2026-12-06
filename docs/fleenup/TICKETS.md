@@ -5,10 +5,11 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T07 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
+> **Status: T01–T08 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
 > T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection +
-> T06's shim binary / version dispatch + T07's `std` compat-link verification);
-> T01's fleenup-binary portion and T08–T13 are `- [ ]`.
+> T06's shim binary / version dispatch + T07's `std` compat-link verification +
+> T08's `update` / `self update` with reinstall/repair + sweep); T01's
+> fleenup-binary portion and T09–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -314,11 +315,27 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > 两类更新分离：工具链更新不碰管理器自身，管理器更新不碰已装工具链。
 
-- [ ] `fleenup update [version]`：不带参数升级到最新发布版；带参数重装修复指定版本。
-- [ ] `fleenup self update`：只替换 `~/.fleenup/bin/fleenup`；不改动已安装工具链、
+- [x] `fleenup update [version]`：不带参数升级到最新发布版；带参数重装修复指定版本。
+- [x] `fleenup self update`：只替换 `~/.fleenup/bin/fleenup`；不改动已安装工具链、
       不切默认版本、不触碰 `fleen-toolchain`。
-- [ ] Windows 上 self-update 处理文件占用：rename 后下次启动清理旧文件。
-- [ ] 验收：更新前后已安装版本集合不变；带 pinned 的项目在 self-update 后解析结果不变。
+- [x] Windows 上 self-update 处理文件占用：rename 后下次启动清理旧文件。
+- [x] 验收：更新前后已安装版本集合不变；带 pinned 的项目在 self-update 后解析结果不变。
+
+> **Note**：`update` 复用 T04 安装链（`install::run_install_replacing`）而非复制：
+> 默认 `install` 仍拒绝已装版本；`update` 走 `replace` 路径（download → SHA256 →
+> extract → staging → 原子替换；失败时恢复旧安装，不留半成品）。`self update`
+> 只读 `releases.json` 的可选 `manager` 制品（T01 未发布 fleenup 打包前报
+> "not published yet"，不假装成功；兼容 T01 的归档命名 `fleenup-<v>-<target>.tar.gz/.zip`
+> 与纯二进制两种形态，解包后定位 `fleenup`/`fleenup.exe`）。Windows 运行中
+> `.exe` 通过 rename 为 `<name>.old` + `fleenup.pending-update` marker 延后清理，
+> 并在每次进程启动时 sweep（幂等）。CLI 接入 `update` / `self update`（显式
+> `#[command(name="self", subcommand)]`）；`self update` 使用预解析的 `color`
+>（与其余命令一致）。单测覆盖：reinstall/repair（install 拒绝 vs update 修复、
+> 已装版本集合不变、compat link 保持）、self-update 替换后二进制变化但
+> toolchains/settings/pin/版本集合不变、已最新 no-op、无 manager 制品、SHA256
+> 不匹配保留旧二进制、Windows sweep、归档形态识别。`cargo test -p fleenup`（含
+> workspace CI）/ `cargo clippy -p fleenup --all-targets -- -D warnings` /
+> `cargo fmt --check` 全绿。
 
 ---
 
