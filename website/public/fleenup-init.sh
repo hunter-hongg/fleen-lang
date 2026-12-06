@@ -170,12 +170,20 @@ register_path() {
     msg "PATH entry already present in $_profile; not writing again"
     return 0
   fi
+  profile_path=$_profile
+  profile_backup=
+  profile_created=0
+  profile_appended=0
   if [ -f "$_profile" ]; then
     _backup="$HOME/.fleenup-backup-$(date +%Y%m%d%H%M%S)-$(basename "$_profile")"
     cp "$_profile" "$_backup" || die "cannot back up $_profile"
+    profile_backup=$_backup
     msg "backed up $_profile to $_backup"
+  else
+    profile_created=1
   fi
   mkdir -p "$(dirname "$_profile")"
+  profile_appended=1
   {
     printf '%s\n' "$PATH_ANCHOR_START"
     if [ "$_shell" = fish ]; then
@@ -228,6 +236,13 @@ install_shims() {
 # failures (mv / shim creation / index cache / profile backup / toolchain).
 rollback() {
   set +e
+  if [ "${profile_appended:-0}" = 1 ]; then
+    if [ -n "${profile_backup:-}" ]; then
+      cp "$profile_backup" "$profile_path"
+    elif [ "${profile_created:-0}" = 1 ]; then
+      rm -f "$profile_path"
+    fi
+  fi
   [ -n "${home:-}" ] || return 0
   if [ "${home_was_absent:-0}" = 1 ]; then
     rm -rf "$home"
@@ -262,6 +277,10 @@ main() {
   bin_dir=
   shims_dir=
   index_cache=
+  profile_path=
+  profile_backup=
+  profile_created=0
+  profile_appended=0
   for arg in "$@"; do
     case "$arg" in
       --force) force=1 ;;
