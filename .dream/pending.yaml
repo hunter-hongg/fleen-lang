@@ -195,3 +195,21 @@
   last_verified_at: null
   hit_count: 0
   expires_after: 2027-03-31
+
+- id: pend-bootstrap-rollback-not-directly-tested
+  rule: "The `fleenup-init.sh` no-half-finished-artifacts path (`cleanup`/`rollback`) is implemented and shell-checked but no dynamic test injects post-verification local failure (mv/shim/index/profile/toolchain); add failure-injection tests asserting no half home, scratch cleanup, and rollback."
+  tags: [uncertain, testing, shell, fleenup, rollback]
+  confidence: medium
+  source_case: cases/2026-12-06-fleenup-t09-review-fix-push.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2027-03-31
+
+- id: pend-profile-restore-not-directly-tested
+  rule: "`register_path` now backs up before append and rollback restores backup or removes created profile on failure, but no test forces profile backup/append failure; add a test asserting original profile bytes are restored / no new anchor remains."
+  tags: [uncertain, testing, shell, fleenup, profile]
+  confidence: medium
+  source_case: cases/2026-12-06-fleenup-t09-review-fix-push.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2027-03-31

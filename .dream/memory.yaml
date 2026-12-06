@@ -68,7 +68,7 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t02-releases-json.md
   last_verified_at: 2026-12-05
-  hit_count: 3
+  hit_count: 4
 
 - id: mem-cargo-cache-before-new-dependency
   rule: "Before adding a Rust dependency — or hand-rolling a parser/utility for lack of one — check ~/.cargo/registry/cache and Cargo.lock; if the crate is cached locally, add it with `cargo add <crate> -p <package> --offline` instead of writing a custom implementation."
@@ -164,7 +164,7 @@
   confidence: high
   source_case: cases/2026-12-05-fleenup-t06-shim.md
   last_verified_at: 2026-12-05
-  hit_count: 0
+  hit_count: 1
 
 - id: mem-cross-crate-devdep-contract-test
   rule: "When verifying that an artifact produced by crate A is consumed by crate B, add B as a dev-dependency of A and assert with B's real public API in an integration test; keep B out of A's production dependency graph and never patch B just to make the test pass."
@@ -275,5 +275,13 @@
   tags: [reusable-pattern, process, verification, rust]
   confidence: high
   source_case: cases/2026-12-05-fleenup-t08-review-fix-push.md
+  last_verified_at: 2026-12-06
+  hit_count: 1
+
+- id: mem-child-process-env-explicit-propagation
+  rule: "When a POSIX shell script resolves a home/path as `var=${X:-default}`, do not rely on that shell variable to configure a child CLI; explicitly pass `X=\"$resolved\"` (and related cache env) on child invocations, because shell assignments are not exported; test custom X + child calls."
+  tags: [reusable-pattern, env-fact, shell, fleenup, testing]
+  confidence: high
+  source_case: cases/2026-12-06-fleenup-t09-review-fix-push.md
   last_verified_at: 2026-12-06
   hit_count: 0
