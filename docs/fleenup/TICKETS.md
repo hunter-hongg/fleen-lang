@@ -343,7 +343,7 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > Linux / macOS 的 bootstrap 脚本。
 
-- [x] 探测 OS / 架构 → 六目标 shortname；Linux x86_64 用 `ldd --version` 判断是否 musl。
+- [x] 探测 OS / 架构 → 五个 Unix shortname；Windows/MINGW/MSYS/CYGWIN 显式拒绝并指向 T10 的 `fleenup-init.ps1`；Linux x86_64 用 `ldd --version` 判断是否 musl。
 - [x] 查 `releases.json` 取最新 fleenup → 下载 → SHA256 校验 → 安装到 `~/.fleenup/bin/`。
 - [x] 注册 shims 目录到 PATH（写 profile，可跳过）；写前备份 profile。
 - [x] 可选：`FLEENUP_TOOLCHAIN` 指定后顺带 `fleenup install` + `fleenup use`。

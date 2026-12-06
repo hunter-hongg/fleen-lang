@@ -30,7 +30,6 @@
 
 set -eu
 
-SITE_BASE="https://fleen-lang.github.io"
 RELEASES_URL="${FLEENUP_RELEASES_URL:-https://fleen-lang.github.io/releases.json}"
 MANAGER_BIN="fleenup"
 SHIM_BIN="fleenup-shim"
@@ -223,8 +222,46 @@ install_shims() {
   done
 }
 
+# No half-finished artifacts: roll back anything this run created if it does
+# not complete, and always remove the scratch dir. Verification already happens
+# before anything is materialized; this also covers post-verification local
+# failures (mv / shim creation / index cache / profile backup / toolchain).
+rollback() {
+  set +e
+  [ -n "${home:-}" ] || return 0
+  if [ "${home_was_absent:-0}" = 1 ]; then
+    rm -rf "$home"
+    return 0
+  fi
+  [ -n "${bin_dir:-}" ] || return 0
+  rm -f "$bin_dir/$MANAGER_BIN" "$bin_dir/$SHIM_BIN"
+  if [ -n "${shims_dir:-}" ]; then
+    for _tool in $SHIM_TOOLS; do
+      rm -f "$shims_dir/$_tool"
+    done
+  fi
+  [ -n "${index_cache:-}" ] && rm -f "$index_cache"
+}
+
+cleanup() {
+  _status=$?
+  set +e
+  [ -n "${tmp_dir:-}" ] && rm -rf "$tmp_dir"
+  if [ "${committed:-0}" != 1 ] && [ "${created_artifacts:-0}" = 1 ]; then
+    rollback
+  fi
+}
+
 main() {
   force=0
+  committed=0
+  created_artifacts=0
+  home_was_absent=0
+  tmp_dir=
+  home=
+  bin_dir=
+  shims_dir=
+  index_cache=
   for arg in "$@"; do
     case "$arg" in
       --force) force=1 ;;
@@ -249,6 +286,11 @@ main() {
   bin_dir="$home/bin"
   shims_dir="$home/shims"
 
+  if [ -n "${FLEENUP_TOOLCHAIN:-}" ]; then
+    is_version "$FLEENUP_TOOLCHAIN" ||
+      usage_die "invalid FLEENUP_TOOLCHAIN: $FLEENUP_TOOLCHAIN"
+  fi
+
   if [ -f "$bin_dir/$MANAGER_BIN" ] && [ "$force" -eq 0 ]; then
     msg "fleenup is already installed at $bin_dir/$MANAGER_BIN."
     msg "run \`fleenup self update\` to update it, or re-run with --force to reinstall."
@@ -258,7 +300,8 @@ main() {
   # Everything below happens in a scratch dir; nothing is installed unless the
   # download verifies, so a failed bootstrap leaves no half-written home.
   tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/fleenup-init.XXXXXX") || die "mktemp failed"
-  trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+  trap cleanup EXIT
+  trap 'exit 1' HUP INT TERM
 
   msg "fetching release index from $RELEASES_URL"
   index_path="$tmp_dir/releases.json"
@@ -312,6 +355,10 @@ main() {
   [ -n "$manager_src" ] || die "$mgr_file contains no $MANAGER_BIN binary"
   shim_src=$(find "$extract_dir" -type f -name "$SHIM_BIN" | head -n 1)
 
+  if [ ! -e "$home" ]; then
+    home_was_absent=1
+  fi
+  created_artifacts=1
   mkdir -p "$bin_dir" || die "cannot create $bin_dir"
   mv "$manager_src" "$bin_dir/$MANAGER_BIN" || die "cannot install the manager binary"
   chmod 755 "$bin_dir/$MANAGER_BIN"
@@ -331,22 +378,21 @@ main() {
   index_cache="$home/releases.json"
   cp "$index_path" "$index_cache" || die "cannot write $index_cache"
 
+  if [ -n "${FLEENUP_TOOLCHAIN:-}" ]; then
+    msg "installing toolchain $FLEENUP_TOOLCHAIN via fleenup"
+    FLEENUP_HOME="$home" FLEENUP_RELEASES_JSON="$index_cache" "$bin_dir/$MANAGER_BIN" install "$FLEENUP_TOOLCHAIN" ||
+      die "fleenup install $FLEENUP_TOOLCHAIN failed"
+    FLEENUP_HOME="$home" FLEENUP_RELEASES_JSON="$index_cache" "$bin_dir/$MANAGER_BIN" use "$FLEENUP_TOOLCHAIN" ||
+      die "fleenup use $FLEENUP_TOOLCHAIN failed"
+  fi
+
   if [ "${FLEENUP_NO_MODIFY_PATH:-}" = "1" ]; then
     msg "FLEENUP_NO_MODIFY_PATH is set; skipping PATH registration"
   else
     register_path "$shims_dir" "$bin_dir"
     warn_path_conflicts
   fi
-
-  if [ -n "${FLEENUP_TOOLCHAIN:-}" ]; then
-    is_version "$FLEENUP_TOOLCHAIN" ||
-      usage_die "invalid FLEENUP_TOOLCHAIN: $FLEENUP_TOOLCHAIN"
-    msg "installing toolchain $FLEENUP_TOOLCHAIN via fleenup"
-    FLEENUP_RELEASES_JSON="$index_cache" "$bin_dir/$MANAGER_BIN" install "$FLEENUP_TOOLCHAIN" ||
-      die "fleenup install $FLEENUP_TOOLCHAIN failed"
-    FLEENUP_RELEASES_JSON="$index_cache" "$bin_dir/$MANAGER_BIN" use "$FLEENUP_TOOLCHAIN" ||
-      die "fleenup use $FLEENUP_TOOLCHAIN failed"
-  fi
+  committed=1
 
   msg ""
   msg "fleenup $version installed:"

@@ -58,6 +58,7 @@ function makeFixture(dir, { version = '9.9.9', withManager = true, withShim = tr
   const managerStub = [
     '#!/bin/sh',
     'printf \'%s\\n\' "$*" >> "${FLEENUP_STUB_LOG:-/dev/null}"',
+    'printf \'FLEENUP_HOME=%s FLEENUP_RELEASES_JSON=%s\\n\' "${FLEENUP_HOME:-}" "${FLEENUP_RELEASES_JSON:-}" >> "${FLEENUP_STUB_ENV_LOG:-/dev/null}"',
     'echo stub-fleenup',
     '',
   ].join('\n');
@@ -82,6 +83,33 @@ function makeFixture(dir, { version = '9.9.9', withManager = true, withShim = tr
   const indexPath = join(dir, 'releases.json');
   writeFileSync(indexPath, index);
   return { indexPath, managerStub, version };
+}
+
+// Two-version fixture: `latest` (no manager) + `oldVersion` (with manager).
+// Shared by the FLEENUP_VERSION selection / unknown-version tests.
+function makeTwoVersionFixture(dir, { latest = '9.9.9', oldVersion = '8.8.8' } = {}) {
+  const target = expectedTarget();
+  const src = join(dir, 'src');
+  const pkg = join(src, `fleenup-${oldVersion}-${target}`);
+  mkdirSync(join(pkg, 'bin'), { recursive: true });
+  writeFileSync(join(pkg, 'bin', 'fleenup'), '#!/bin/sh\necho old-manager\n', { mode: 0o755 });
+  const file = `fleenup-${oldVersion}-${target}.tar.gz`;
+  const archive = join(dir, file);
+  const t = spawnSync('tar', ['czf', archive, '-C', src, `fleenup-${oldVersion}-${target}`]);
+  assert.equal(t.status, 0, 'tar fixture build failed');
+  const index = `// index\n${JSON.stringify({
+    latest,
+    versions: [
+      { version: latest, codename: 'X', date: '2026-12-01' },
+      {
+        version: oldVersion, codename: 'Old', date: '2026-11-01',
+        manager: { target, file, url: pathToFileURL(archive).href, sha256: sha256File(archive), size: 1 },
+      },
+    ],
+  }, null, 2)}\n`;
+  const indexPath = join(dir, 'releases.json');
+  writeFileSync(indexPath, index);
+  return { indexPath, oldVersion, latest };
 }
 
 function runInit(args, env) {
@@ -317,28 +345,8 @@ test('FLEENUP_VERSION selects a non-latest version', () => {
   const fixtureDir = mkdtempSync(join(tmpdir(), 't09-fixture-'));
   try {
     // Index with two versions; only 8.8.8 carries a manager artifact.
-    const target = expectedTarget();
-    const src = join(fixtureDir, 'src');
-    const pkg = join(src, 'fleenup-8.8.8-' + target);
-    mkdirSync(join(pkg, 'bin'), { recursive: true });
-    writeFileSync(join(pkg, 'bin', 'fleenup'), '#!/bin/sh\necho old-manager\n', { mode: 0o755 });
-    const file = `fleenup-8.8.8-${target}.tar.gz`;
-    const archive = join(fixtureDir, file);
-    spawnSync('tar', ['czf', archive, '-C', src, `fleenup-8.8.8-${target}`]);
-    const index = `// index\n${JSON.stringify({
-      latest: '9.9.9',
-      versions: [
-        { version: '9.9.9', codename: 'X', date: '2026-12-01' },
-        {
-          version: '8.8.8', codename: 'Old', date: '2026-11-01',
-          manager: { target, file, url: pathToFileURL(archive).href, sha256: sha256File(archive), size: 1 },
-        },
-      ],
-    }, null, 2)}\n`;
-    const indexPath = join(fixtureDir, 'releases.json');
-    writeFileSync(indexPath, index);
-
-    const res = runInit([], baseEnv(home, { releasesUrl: pathToFileURL(indexPath).href, version: '8.8.8' }));
+    const { indexPath, oldVersion } = makeTwoVersionFixture(fixtureDir);
+    const res = runInit([], baseEnv(home, { releasesUrl: pathToFileURL(indexPath).href, version: oldVersion }));
     assert.equal(res.status, 0, `stderr: ${res.stderr}\nstdout: ${res.stdout}`);
     assert.match(res.stdout, /fleenup 8\.8\.8 installed/);
   } finally {
@@ -352,27 +360,7 @@ test('unknown FLEENUP_VERSION fails clearly on a fresh machine', () => {
   const home = freshHome('verbad');
   const fixtureDir = mkdtempSync(join(tmpdir(), 't09-fixture-'));
   try {
-    const target = expectedTarget();
-    const src = join(fixtureDir, 'src');
-    const pkg = join(src, 'fleenup-8.8.8-' + target);
-    mkdirSync(join(pkg, 'bin'), { recursive: true });
-    writeFileSync(join(pkg, 'bin', 'fleenup'), '#!/bin/sh\necho old-manager\n', { mode: 0o755 });
-    const file = `fleenup-8.8.8-${target}.tar.gz`;
-    const archive = join(fixtureDir, file);
-    spawnSync('tar', ['czf', archive, '-C', src, `fleenup-8.8.8-${target}`]);
-    const index = `// index\n${JSON.stringify({
-      latest: '9.9.9',
-      versions: [
-        { version: '9.9.9', codename: 'X', date: '2026-12-01' },
-        {
-          version: '8.8.8', codename: 'Old', date: '2026-11-01',
-          manager: { target, file, url: pathToFileURL(archive).href, sha256: sha256File(archive), size: 1 },
-        },
-      ],
-    }, null, 2)}\n`;
-    const indexPath = join(fixtureDir, 'releases.json');
-    writeFileSync(indexPath, index);
-
+    const { indexPath } = makeTwoVersionFixture(fixtureDir);
     const bad = runInit([], baseEnv(home, { releasesUrl: pathToFileURL(indexPath).href, version: '7.7.7' }));
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /unknown version/);
@@ -399,20 +387,51 @@ test('FLEENUP_TOOLCHAIN drives fleenup install + use with the cached index', () 
     assert.equal(res.status, 0, `stderr: ${res.stderr}\nstdout: ${res.stdout}`);
     const calls = readFileSync(stubLog, 'utf8').trim().split('\n');
     assert.deepEqual(calls, ['install 9.9.9', 'use 9.9.9'], 'bootstrap must run install then use');
-    // An invalid FLEENUP_TOOLCHAIN is rejected before any fleenup call; the
-    // manager itself is already installed by then (the toolchain step is last).
-    const home2 = freshHome('toolchain-bad');
-    try {
-      const bad = runInit([], baseEnv(home2, {
-        releasesUrl: pathToFileURL(indexPath).href, toolchain: '../evil', stubLog: join(home2, 'log'),
-      }));
-      assert.equal(bad.status, 2, 'invalid FLEENUP_TOOLCHAIN is a usage error');
-      assert.match(bad.stderr, /invalid FLEENUP_TOOLCHAIN/);
-      assert.ok(existsSync(join(home2, '.fleenup', 'bin', 'fleenup')));
-      assert.ok(!existsSync(join(home2, 'log')), 'fleenup must not be invoked');
-    } finally {
-      rmSync(home2, { recursive: true, force: true });
-    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(fixtureDir, { recursive: true, force: true });
+  }
+});
+
+test('custom FLEENUP_HOME is propagated to toolchain install + use', () => {
+  if (expectedTarget() === null) return;
+  const home = freshHome('customhome');
+  const fixtureDir = mkdtempSync(join(tmpdir(), 't09-fixture-'));
+  try {
+    const { indexPath } = makeFixture(fixtureDir);
+    const customHome = join(home, 'custom-fleenup');
+    const envLog = join(home, 'env-log');
+    const env = baseEnv(home, { releasesUrl: pathToFileURL(indexPath).href, toolchain: '9.9.9' });
+    env.FLEENUP_HOME = customHome;
+    env.FLEENUP_STUB_ENV_LOG = envLog;
+    const res = runInit([], env);
+    assert.equal(res.status, 0, `stderr: ${res.stderr}\nstdout: ${res.stdout}`);
+    assert.ok(existsSync(join(customHome, 'bin', 'fleenup')), 'manager installs under custom FLEENUP_HOME');
+    const indexCache = join(customHome, 'releases.json');
+    const envLines = readFileSync(envLog, 'utf8').trim().split('\n');
+    assert.deepEqual(envLines, [
+      `FLEENUP_HOME=${customHome} FLEENUP_RELEASES_JSON=${indexCache}`,
+      `FLEENUP_HOME=${customHome} FLEENUP_RELEASES_JSON=${indexCache}`,
+    ], 'install + use must run against the custom FLEENUP_HOME');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(fixtureDir, { recursive: true, force: true });
+  }
+});
+
+test('invalid FLEENUP_TOOLCHAIN is rejected before any install', () => {
+  if (expectedTarget() === null) return;
+  const home = freshHome('toolchain-bad');
+  const fixtureDir = mkdtempSync(join(tmpdir(), 't09-fixture-'));
+  try {
+    const { indexPath } = makeFixture(fixtureDir);
+    const bad = runInit([], baseEnv(home, {
+      releasesUrl: pathToFileURL(indexPath).href, toolchain: '../evil', stubLog: join(home, 'log'),
+    }));
+    assert.equal(bad.status, 2, 'invalid FLEENUP_TOOLCHAIN is a usage error');
+    assert.match(bad.stderr, /invalid FLEENUP_TOOLCHAIN/);
+    assert.ok(!existsSync(join(home, '.fleenup', 'bin', 'fleenup')), 'nothing is installed');
+    assert.ok(!existsSync(join(home, 'log')), 'fleenup must not be invoked');
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(fixtureDir, { recursive: true, force: true });
