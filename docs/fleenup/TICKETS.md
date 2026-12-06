@@ -5,11 +5,11 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T08 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
+> **Status: T01–T09 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
 > T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection +
 > T06's shim binary / version dispatch + T07's `std` compat-link verification +
-> T08's `update` / `self update` with reinstall/repair + sweep); T01's
-> fleenup-binary portion and T09–T13 are `- [ ]`.
+> T08's `update` / `self update` with reinstall/repair + sweep + T09's
+> `fleenup-init.sh` bootstrap); T01's fleenup-binary portion and T10–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -343,13 +343,61 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > Linux / macOS 的 bootstrap 脚本。
 
-- [ ] 探测 OS / 架构 → 六目标 shortname；Linux x86_64 用 `ldd --version` 判断是否 musl。
-- [ ] 查 `releases.json` 取最新 fleenup → 下载 → SHA256 校验 → 安装到 `~/.fleenup/bin/`。
-- [ ] 注册 shims 目录到 PATH（写 profile，可跳过）；写前备份 profile。
-- [ ] 可选：`FLEENUP_TOOLCHAIN` 指定后顺带 `fleenup install` + `fleenup use`。
-- [ ] 脚本支持两步法：下载脚本后用 `.sha256` 校验再执行（同时产出 `.sha256` 文件）。
-- [ ] 幂等：已安装时提示改用 `fleenup self update`，除非 `--force`。
-- [ ] 验收：各目标平台探测映射正确；校验失败不留半成品；重复运行不重复写 profile。
+- [x] 探测 OS / 架构 → 六目标 shortname；Linux x86_64 用 `ldd --version` 判断是否 musl。
+- [x] 查 `releases.json` 取最新 fleenup → 下载 → SHA256 校验 → 安装到 `~/.fleenup/bin/`。
+- [x] 注册 shims 目录到 PATH（写 profile，可跳过）；写前备份 profile。
+- [x] 可选：`FLEENUP_TOOLCHAIN` 指定后顺带 `fleenup install` + `fleenup use`。
+- [x] 脚本支持两步法：下载脚本后用 `.sha256` 校验再执行（同时产出 `.sha256` 文件）。
+- [x] 幂等：已安装时提示改用 `fleenup self update`，除非 `--force`。
+- [x] 验收：各目标平台探测映射正确；校验失败不留半成品；重复运行不重复写 profile。
+
+> **Note**：脚本落位 `website/public/fleenup-init.sh`（PLAN §5，随站点部署到
+> `https://fleen-lang.github.io/fleenup-init.sh`），POSIX sh，下载统一走 `curl`
+> （与 T04 `install::download_to` 一致）。Windows / MINGW / MSYS / CYGWIN 显式拒绝并
+> 指向 T10 的 `fleenup-init.ps1`；`.sh` 只映射五个 Unix shortname。
+> musl 判定按卡面用 `ldd --version`（musl 的 ldd 输出含 "musl"），并以
+> `/lib/ld-musl-x86_64.so*` 兜底（无 ldd 的镜像）。
+>
+> **Note（releases.json 消费与 T08 对齐）**：管理器制品读生成的 `releases.json` 里
+> T08/D8 形状的 `manager` 条目（target/file/url/sha256），不自行拼 URL；条目缺失时报
+> "manager artifact for <v> is not published yet"，不假装成功（与 `self update` 同口径；
+> T01 的 fleenup 打包落地后端到端即通）。解析不用 jq（bootstrap 环境不保证有），而是
+> 面向生成布局（T02 `JSON.stringify` 2 空格缩进 + `//` 头行）的严格行级 reader：
+> 版本条目按 4 空格 `{`/`}` 边界截取、`manager` 按 6 空格边界截取，字段值经格式校验
+> （sha256 64 位小写 hex、url 带 scheme、file 为裸文件名），布局不符一律 fail-closed。
+> 哈希工具 sha256sum → shasum -a 256 → openssl 三级回退（macOS 无 sha256sum）。
+> 版本事实全部来自 JSON（`latest` / `FLEENUP_VERSION`），脚本零手写版本号（D6）。
+>
+> **Note（安装与 PATH 语义）**：全部动作在唯一 scratch 目录完成（trap 清理）：
+> 下载 → SHA256 → 解压 → 定位二进制 → 落地，校验失败/解压失败时不创建 `$FLEENUP_HOME`、
+> 不写 profile（不留半成品）。`fleenup-shim` 与 `fleenup` 一并装入 `bin/`，四个 shim
+> 入口按 T06 `create_shim_entries` 约定硬链接 → 符号链接 → 复制（链接目标是永久的
+> `bin/fleenup-shim`，不是 scratch，避免 EXIT 清理后悬空）。PATH 注入按 `$SHELL` 选
+> profile（zsh→`~/.zshrc`、bash→`~/.bashrc`、fish→`conf.d/fleenup.fish`、其余→
+> `~/.profile`），锚点块按 D7 固定格式；默认 home 下逐字写 D7 的 canonical export 行，
+> 自定义 `FLEENUP_HOME` 写具体路径（T11 的移除按锚点匹配，两者兼容）；写前备份到
+> `~/.fleenup-backup-<timestamp>-<profile名>`，锚点已存在则跳过（幂等）；
+> `FLEENUP_NO_MODIFY_PATH=1` 完全跳过并顺带做 PLAN §6 的同名工具遮蔽警告。
+> `--force` 重装；已安装时 exit 0 并提示 `fleenup self update`（提示在任何网络访问之前，
+> 早期退出零下载）。新增 `--print-target`（输出探测 shortname 后退出），供映射验收与
+> T12 的 CI 静态断言使用。
+>
+> **Note（FLEENUP_TOOLCHAIN 的 index 缓存）**：T04 的 releases 索引路径是仓库相对的
+> `website/public/releases.json`（dev-only），bootstrap 在任意 cwd 运行时直接调
+> `fleenup install` 会读不到索引；因此脚本把索引缓存到 `$FLEENUP_HOME/releases.json`
+> 并以 `FLEENUP_RELEASES_JSON=<缓存>` 注入子进程调用 `fleenup install` + `fleenup use`。
+> `FLEENUP_TOOLCHAIN` 值先按 semver 格式校验（usage 错误，退出码 2）。
+>
+> **Note（两步法 sidecar 与测试）**：`fleenup-init.sh.sha256` 由构建期脚本
+> `website/scripts/fleenup-init.js` 对脚本本体重算生成（沿用 T01 sidecar 格式
+> `<hash>  <bare-name>`），挂进 `npm run build`，gitignore（防陈旧 sidecar 出货）；
+> 本机 `sha256sum -c` 实测 OK。测试 `website/tests/fleenup-init.mjs`（13 项，加入
+> `npm test`）：静态断言五目标映射、D7 锚点/环境变量/shim 名、零手写版本号、sidecar
+> 格式与哈希一致；动态用 `file://` fixture 索引 + 桩归档端到端实测：全新安装
+> （manager+shims+profile 单锚点块+备份+scratch 清理）、SHA256 不匹配零残留、
+> 已装提示 self update、`--force` 不重复写块、`NO_MODIFY_PATH`、缺 manager 报错、
+> `FLEENUP_VERSION` 选版与未知版本、`FLEENUP_TOOLCHAIN` 驱动 `install`/`use` 且非法值
+> 拒绝。`npm test` 全套 85/85 绿。本卡未新增 crate 或顶层结构，`SPEC.md` §1 无需改动。
 
 ---
 

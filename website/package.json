@@ -9,9 +9,9 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "node scripts/build-docs.js && node scripts/homepage.js && node scripts/fleen-grammar.js && node scripts/download.js && node scripts/releases.js && node scripts/examples.js && node scripts/std.js && node scripts/roadmap.js && node scripts/internals.js && node scripts/build-playground.js && astro build",
+    "build": "node scripts/build-docs.js && node scripts/homepage.js && node scripts/fleen-grammar.js && node scripts/download.js && node scripts/releases.js && node scripts/fleenup-init.js && node scripts/examples.js && node scripts/std.js && node scripts/roadmap.js && node scripts/internals.js && node scripts/build-playground.js && astro build",
     "build-docs": "node scripts/build-docs.js",
-    "test": "node --test tests/build-docs.mjs tests/homepage.mjs tests/fleen-grammar.mjs tests/download.mjs tests/releases.mjs tests/releases-index.mjs tests/examples.mjs tests/std.mjs tests/roadmap.mjs",
+    "test": "node --test tests/build-docs.mjs tests/homepage.mjs tests/fleen-grammar.mjs tests/download.mjs tests/releases.mjs tests/releases-index.mjs tests/fleenup-init.mjs tests/examples.mjs tests/std.mjs tests/roadmap.mjs",
     "test-static": "node tests/static-output.mjs && node tests/t15-static.mjs dist && node --test tests/link-anchors.mjs && node --test tests/a11y-budget.mjs",
     "preview": "astro preview",
     "check": "astro check",
