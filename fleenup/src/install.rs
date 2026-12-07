@@ -528,8 +528,10 @@ pub fn env_releases_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("website/public/releases.json"))
 }
 
-/// Compute the SHA256 of `file`; `Ok(false)` means a real hash mismatch.
-pub fn verify_sha256(file: &Path, expected: &str) -> Result<bool, String> {
+/// Lowercase SHA256 hex of `file`, using the platform hash tool
+/// (Get-FileHash on Windows, `sha256sum` elsewhere). Shared with the tests so
+/// an index fixture never embeds a hash produced by a different tool.
+pub fn sha256_hex(file: &Path) -> Result<String, String> {
     let output = if cfg!(windows) {
         // Windows has no sha256sum; mirror the release pipeline's Get-FileHash.
         let command = format!(
@@ -555,7 +557,12 @@ pub fn verify_sha256(file: &Path, expected: &str) -> Result<bool, String> {
     } else {
         text.split_whitespace().next().unwrap_or("")
     };
-    Ok(hash.eq_ignore_ascii_case(expected))
+    Ok(hash.to_ascii_lowercase())
+}
+
+/// Compute the SHA256 of `file`; `Ok(false)` means a real hash mismatch.
+pub fn verify_sha256(file: &Path, expected: &str) -> Result<bool, String> {
+    Ok(sha256_hex(file)?.eq_ignore_ascii_case(expected))
 }
 
 pub(crate) fn extract_tar(archive: &Path, dest: &Path) -> bool {
@@ -1026,15 +1033,7 @@ mod tests {
     }
 
     fn sha256_of(path: &Path) -> String {
-        let out = Command::new("sha256sum")
-            .arg(path)
-            .output()
-            .expect("sha256sum");
-        String::from_utf8_lossy(&out.stdout)
-            .split_whitespace()
-            .next()
-            .expect("hash")
-            .to_string()
+        sha256_hex(path).expect("hash")
     }
 
     static INSTALL_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -1094,9 +1093,16 @@ mod tests {
             .expect("tar");
         assert!(st.success());
         let hash = sha256_of(&archive);
+        // A JSON-safe file URL: Windows paths use `\`, and a drive path needs
+        // the `file:///D:/...` form (three slashes).
+        let path = archive.display().to_string().replace('\\', "/");
+        let url = if path.starts_with('/') {
+            format!("file://{path}")
+        } else {
+            format!("file:///{path}")
+        };
         let index = format!(
-            r#"{{"latest":"{version}","versions":[{{"version":"{version}","targets":[{{"target":"{target}","file":"{archive_name}","url":"file://{url}","sha256":"{hash}","size":1}}]}}]}}"#,
-            url = archive.display(),
+            r#"{{"latest":"{version}","versions":[{{"version":"{version}","targets":[{{"target":"{target}","file":"{archive_name}","url":"{url}","sha256":"{hash}","size":1}}]}}]}}"#,
         );
         let index_path = dl.join("releases.json");
         fs::write(&index_path, index).expect("index");

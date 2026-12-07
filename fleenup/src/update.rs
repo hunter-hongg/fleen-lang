@@ -326,7 +326,6 @@ mod tests {
     use crate::settings::FleenupHome;
     use crate::testutil::temp_root;
     use std::io::Write;
-    use std::process::Command;
 
     /// The detected target, so test indexes carry a matching `manager` entry.
     fn this_target() -> String {
@@ -345,19 +344,13 @@ mod tests {
         )
     }
 
-    /// Write `content` to `path` and return its real sha256 hex.
+    /// Write `content` to `path` and return its real sha256 hex. Uses the same
+    /// platform hash tool as `verify_sha256` (Get-FileHash on Windows), so the
+    /// index fixture and the later verification always agree.
     fn stage(path: &Path, content: &[u8]) -> String {
         let mut f = fs::File::create(path).expect("create file");
         f.write_all(content).expect("write file");
-        let out = Command::new("sha256sum")
-            .arg(path)
-            .output()
-            .expect("run sha256sum");
-        String::from_utf8_lossy(&out.stdout)
-            .split_whitespace()
-            .next()
-            .expect("hash output")
-            .to_string()
+        crate::install::sha256_hex(path).expect("hash output")
     }
 
     #[test]
