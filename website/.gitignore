@@ -39,6 +39,8 @@ public/releases.json
 
 # fleenup T09 (D7): generated fleenup-init.sh checksum sidecar (from scripts/fleenup-init.js).
 public/fleenup-init.sh.sha256
+# fleenup T10 (D7): generated fleenup-init.ps1 checksum sidecar (from scripts/fleenup-init.js).
+public/fleenup-init.ps1.sha256
 
 # T13: generated examples data (from scripts/examples.js, D2).
 src/config/examples.js

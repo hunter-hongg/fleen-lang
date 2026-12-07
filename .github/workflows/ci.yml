@@ -32,3 +32,60 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo doc --no-deps
+
+  fleenup-init-windows:
+    name: fleenup-init.ps1 bootstrap (Windows) [T10]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: build fleenup + fleen-vm
+        run: cargo build --release -p fleenup -p fleen-vm
+      - name: prepare fixture release indexes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '9.9.9'
+          $tmp = Join-Path $env:RUNNER_TEMP 'fleenup-ci'
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $pkg = Join-Path $tmp "fleenup-$version-x86_64-windows"
+          New-Item -ItemType Directory -Force -Path (Join-Path $pkg 'bin') | Out-Null
+          Copy-Item target/release/fleenup.exe (Join-Path $pkg 'bin' 'fleenup.exe')
+          Copy-Item target/release/fleenup-shim.exe (Join-Path $pkg 'bin' 'fleenup-shim.exe')
+          $zip = Join-Path $tmp "fleenup-$version-x86_64-windows.zip"
+          Compress-Archive -Path (Join-Path $pkg '*') -DestinationPath $zip -Force
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          $zipUrl = ([System.Uri]::new($zip)).AbsoluteUri
+          $index = @{
+            latest = $version
+            versions = @(@{
+              version = $version
+              manager = @{
+                target = 'x86_64-windows'
+                file = "fleenup-$version-x86_64-windows.zip"
+                url = $zipUrl
+                sha256 = $sha
+                size = 1
+              }
+            })
+          } | ConvertTo-Json -Depth 6
+          $indexPath = Join-Path $tmp 'releases.json'
+          Set-Content -Path $indexPath -Value ("// ci`n" + $index) -Encoding UTF8
+          # Same index with a tampered sha256: the bootstrap must fail closed.
+          $badPath = Join-Path $tmp 'releases-bad.json'
+          Set-Content -Path $badPath -Value ("// ci`n" + ($index -replace $sha, ('0' * 64))) -Encoding UTF8
+          $indexUrl = ([System.Uri]::new($indexPath)).AbsoluteUri
+          $badUrl = ([System.Uri]::new($badPath)).AbsoluteUri
+          "FLEENUP_CI_INDEX_URL=$indexUrl" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "FLEENUP_CI_BAD_INDEX_URL=$badUrl" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: bootstrap + PATH + shims (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./website/tests/fleenup-init-windows.ps1 -IndexUrl $env:FLEENUP_CI_INDEX_URL -BadIndexUrl $env:FLEENUP_CI_BAD_INDEX_URL -HomeDir (Join-Path $env:RUNNER_TEMP 'fleenup-home-ps51') -FleenVmExe target/release/fleen-vm.exe
+      - name: bootstrap + PATH + shims (PowerShell 7)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./website/tests/fleenup-init-windows.ps1 -IndexUrl $env:FLEENUP_CI_INDEX_URL -BadIndexUrl $env:FLEENUP_CI_BAD_INDEX_URL -HomeDir (Join-Path $env:RUNNER_TEMP 'fleenup-home-ps7') -FleenVmExe target/release/fleen-vm.exe

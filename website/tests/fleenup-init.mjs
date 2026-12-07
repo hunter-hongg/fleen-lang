@@ -10,22 +10,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { TARGETS, sha256File } from '../scripts/download.js';
 import { buildInitChecksum } from '../scripts/fleenup-init.js';
+import { WEBSITE_DIR, SHIM_TOOLS, assertChecksumSidecar } from './fleenup-init-helpers.mjs';
 
-const WEBSITE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT_PATH = join(WEBSITE_DIR, 'public', 'fleenup-init.sh');
-const SHIM_TOOLS = ['fleen-vm', 'fleen-compiler', 'fleen-verify', 'flint-cli'];
-
-function sha256(bufOrString) {
-  return createHash('sha256').update(bufOrString).digest('hex');
-}
 
 // --- host target expectation (mirrors the script's D7 map; used to check
 // --print-target and to build fixture indexes that match this host).
@@ -183,18 +177,12 @@ test('static: D7 anchor block, env vars, shim names, URL, no hardcoded versions'
 });
 
 test('sidecar: buildInitChecksum writes <hash>  fleenup-init.sh matching the script file', () => {
-  const dir = mkdtempSync(join(tmpdir(), 't09-sidecar-'));
-  try {
-    const root = join(dir, 'website');
-    mkdirSync(join(root, 'public'), { recursive: true });
-    writeFileSync(join(root, 'public', 'fleenup-init.sh'), readFileSync(SCRIPT_PATH));
-    const { sha256: hash, outPath } = buildInitChecksum({ websiteDir: root, outPath: join(dir, 'out.sha256') });
-    assert.equal(hash, sha256(readFileSync(join(root, 'public', 'fleenup-init.sh'))));
-    assert.equal(readFileSync(outPath, 'utf8'), `${hash}  fleenup-init.sh\n`);
-    assert.throws(() => buildInitChecksum({ websiteDir: join(dir, 'missing') }), /not found/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  assertChecksumSidecar({
+    build: buildInitChecksum,
+    scriptName: 'fleenup-init.sh',
+    scriptPath: SCRIPT_PATH,
+    tag: 't09',
+  });
 });
 
 test('print-target maps this host to the expected shortname', () => {

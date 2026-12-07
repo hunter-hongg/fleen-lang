@@ -9,7 +9,8 @@
 > T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection +
 > T06's shim binary / version dispatch + T07's `std` compat-link verification +
 > T08's `update` / `self update` with reinstall/repair + sweep + T09's
-> `fleenup-init.sh` bootstrap); T01's fleenup-binary portion and T10–T13 are `- [ ]`.
+> `fleenup-init.sh` bootstrap + T10's `fleenup-init.ps1` bootstrap, pending its first
+> windows-latest CI run); T01's fleenup-binary portion and T11–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -405,12 +406,57 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > Windows bootstrap 脚本。
 
-- [ ] PowerShell 脚本：下载 `.zip`、校验 SHA256、解压安装本体。
-- [ ] 设置用户级 PATH（含 shims 与 bin 目录），不依赖改 profile 文件。
-- [ ] shim 用 `.exe` + `.cmd` 包装，保证 `argv[0]` 分发在 Windows 可用。
-- [ ] 与 T09 对齐的环境变量：`FLEENUP_HOME` / `FLEENUP_VERSION` / `FLEENUP_TOOLCHAIN` /
+- [x] PowerShell 脚本：下载 `.zip`、校验 SHA256、解压安装本体。
+- [x] 设置用户级 PATH（含 shims 与 bin 目录），不依赖改 profile 文件。
+- [x] shim 用 `.exe` + `.cmd` 包装，保证 `argv[0]` 分发在 Windows 可用。
+- [x] 与 T09 对齐的环境变量：`FLEENUP_HOME` / `FLEENUP_VERSION` / `FLEENUP_TOOLCHAIN` /
       `FLEENUP_NO_MODIFY_PATH`。
-- [ ] 验收：Windows CI job 跑通 bootstrap → `fleenup --version` → shim 调用。
+- [ ] 验收：Windows CI job 跑通 bootstrap → `fleenup --version` → shim 调用（待 windows-latest 首跑）。
+
+> **Note**：脚本落位 `website/public/fleenup-init.ps1`（D7 随站点部署
+> `https://fleen-lang.github.io/fleenup-init.ps1`），Windows x86_64 only（release target
+> `x86_64-windows`，D6 `.zip` manager 制品 `fleenup-<v>-x86_64-windows.zip`），
+> Windows PowerShell 5.1 + PowerShell 7 兼容（不用 PS7-only 语法、不用 `Write-Error`、
+> 不依赖 `??`/`?:`）。非 Windows / 非 AMD64 显式拒绝并指向 `fleenup-init.sh`。
+> **与 T09 对齐**：`FLEENUP_HOME`（默认 `%USERPROFILE%\.fleenup`，须为完整限定路径：
+> drive-qualified `C:\...`/`C:/...` 或 UNC；`C:foo` 这类 drive-relative 路径被拒绝）/
+> `FLEENUP_VERSION`（默认 `latest`，semver 校验，零手写版本号 D6）/ `FLEENUP_TOOLCHAIN`
+> （semver 校验后 `fleenup install` + `fleenup use`，带 `FLEENUP_HOME` +
+> `FLEENUP_RELEASES_JSON=<home>\releases.json` 索引缓存注入）/ `FLEENUP_NO_MODIFY_PATH=1`
+> 跳过 PATH 写入；`FLEENUP_RELEASES_URL` 镜像 seam；`-Force` 重装；已安装 exit 0 并提示
+> `fleenup self update`（早期退出零下载）；参数手写解析（未知参数 exit 2，而非 PowerShell
+> binder 的 exit 1）；exit 0/1/2。
+> **D6/T08 releases.json 消费**：剥离 T02 生成的行首 `//` 注释再 `ConvertFrom-Json`
+> （PS5.1 非严格 JSON）；读 `latest` + 找 version + `manager`（target/file/url/sha256，
+> fail-closed 字段校验、sha256 64 位小写 hex、file 裸文件名、url scheme、
+> `manager.target == x86_64-windows`），缺 manager 报 "manager artifact for <v> is not
+> published yet"。`manager` 解析不依赖 jq（PS 原生）。**下载→SHA256→解压**顺序：
+> `Get-FileHash -Algorithm SHA256 -LiteralPath`（PS5.1 无 sha256sum，`ToLowerInvariant()`，
+> mem: mem-release-sha256-sidecar-format）校验通过才 `Expand-Archive`；
+> `file://` URL / 本地路径回退（镜像 + 测试 seam）。**全程 scratch**（`$env:TEMP\fleenup-init.<guid>`，
+> `try/finally` 清理）+ 失败回滚（已装产物移除、空 home 移除，不留半成品）。
+> **PATH（T10，非 profile）**：`[Environment]::GetEnvironmentVariable('PATH','User')` +
+> `[Environment]::SetEnvironmentVariable('PATH', ..., 'User')` 用户级写，shims→bin 前置，
+> 大小写不敏感去重 + 幂等 + 当前会话 `$env:PATH` 同步；写入前记录旧值，失败回滚时恢复
+> user PATH 与会话 PATH；不写 profile（T11 的锚点/T11
+> `self uninstall` 是 Unix profile 路径，与本卡正交）；`Warn-PathConflicts`（PLAN §6 遮蔽警告）。
+> **shims（D3，`.cmd` 包装归 T10）**：`fleenup-shim.exe` 落 `bin\`，四 shim 名复制为
+> `shims\<tool>.exe`（Windows 复制回退，无需 symlink 权限，T06 `create_shim_entries`
+> Windows 同口径）+ `shims\<tool>.cmd` 包装 `@ECHO OFF` + `"%~dp0<tool>.exe" %*`
+> （CRLF、ASCII），`.cmd` 重新 invoke sibling `.exe` 保 argv[0]；Rust
+> `fleenup::shim::tool_name_from_argv0` 已剥 `.exe`/`.cmd`/`.bat` + `\`/`/` 分隔，argv[0]
+> 分发不变；**本卡未改 fleenup crate**。
+> **two-step**：`<hash>  fleenup-init.ps1` sidecar `fleenup-init.ps1.sha256`，构建期
+> `website/scripts/fleenup-init.js::buildPs1InitChecksum`（T09 `buildInitChecksum` 同款，
+> `npm run build` 挂点；gitignore `public/fleenup-init.ps1.sha256`；头注文档化
+> `Get-FileHash` + `ToLowerInvariant` 验证；与 `.sh` sidecar 格式一致）。
+> **测试**：`website/tests/fleenup-init-ps1.mjs`（静态 + sidecar，加入 `npm test`）；
+> `website/tests/fleenup-init-windows.ps1`（动态：损坏归档 exit 1 且零残留、fresh install、
+> 已安装早退、`-Force` 幂等 PATH、`FLEENUP_NO_MODIFY_PATH`、未知参数 exit 2、shim `.exe`/`.cmd`）。
+> `.github/workflows/ci.yml` 的 `fleenup-init-windows` job（windows-latest，timeout-minutes L8）
+> 依次在 **Windows PowerShell 5.1** 与 **PowerShell 7** 下跑同一 harness（5.1/7 兼容性由双
+> shell 实跑证明）；fixture 由 `prepare fixture release indexes` 步骤生成（T12 的六目标冒烟仍独立）。
+> 本机无 Windows/pwsh，语法由人工复核 + 本 job 首跑验证。
 
 ---
 
