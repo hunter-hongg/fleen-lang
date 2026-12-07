@@ -5,12 +5,12 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T09 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
+> **Status: T01–T10 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
 > T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection +
 > T06's shim binary / version dispatch + T07's `std` compat-link verification +
 > T08's `update` / `self update` with reinstall/repair + sweep + T09's
-> `fleenup-init.sh` bootstrap + T10's `fleenup-init.ps1` bootstrap, pending its first
-> windows-latest CI run); T01's fleenup-binary portion and T11–T13 are `- [ ]`.
+> `fleenup-init.sh` bootstrap + T10's `fleenup-init.ps1` bootstrap); T01's fleenup-binary
+> portion and T11–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -411,7 +411,7 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 - [x] shim 用 `.exe` + `.cmd` 包装，保证 `argv[0]` 分发在 Windows 可用。
 - [x] 与 T09 对齐的环境变量：`FLEENUP_HOME` / `FLEENUP_VERSION` / `FLEENUP_TOOLCHAIN` /
       `FLEENUP_NO_MODIFY_PATH`。
-- [ ] 验收：Windows CI job 跑通 bootstrap → `fleenup --version` → shim 调用（待 windows-latest 首跑）。
+- [x] 验收：Windows CI job 跑通 bootstrap → `fleenup --version` → shim 调用（windows-latest 双 shell 绿）。
 
 > **Note**：脚本落位 `website/public/fleenup-init.ps1`（D7 随站点部署
 > `https://fleen-lang.github.io/fleenup-init.ps1`），Windows x86_64 only（release target
@@ -456,7 +456,7 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 > `.github/workflows/ci.yml` 的 `fleenup-init-windows` job（windows-latest，timeout-minutes L8）
 > 依次在 **Windows PowerShell 5.1** 与 **PowerShell 7** 下跑同一 harness（5.1/7 兼容性由双
 > shell 实跑证明）；fixture 由 `prepare fixture release indexes` 步骤生成（T12 的六目标冒烟仍独立）。
-> 本机无 Windows/pwsh，语法由人工复核 + 本 job 首跑验证。
+> 本机无 Windows/pwsh，语法与行为已由 windows-latest 的 PS5.1/PS7 双 shell 实跑验证。
 
 ---
 
