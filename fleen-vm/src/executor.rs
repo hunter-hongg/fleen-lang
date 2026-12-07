@@ -94,11 +94,15 @@ impl Scheduler {
 
     /// Promote every timer task whose deadline has passed onto the ready queue.
     ///
-    /// `Vec::remove` (not `swap_remove`) keeps the remaining timers in place
-    /// and promotes due timers in insertion order, so tasks whose deadlines
-    /// land on the same millisecond wake in the order they went to sleep —
-    /// the scheduler stays deterministic for equal deadlines.
+    /// Due timers are promoted in deadline order: a shorter sleep wakes first
+    /// even when a scheduling delay made several deadlines pass at once.
+    /// `sort_by_key` is stable and `Vec::remove` (not `swap_remove`) keeps the
+    /// remaining timers in place, so tasks whose deadlines land on the same
+    /// millisecond still wake in the order they went to sleep — the scheduler
+    /// stays deterministic for equal deadlines.
     fn promote_timers(&mut self, now_ms: i64) {
+        self.timers
+            .sort_by_key(|task| task.ready_at_ms.unwrap_or(i64::MAX));
         let mut i = 0;
         while i < self.timers.len() {
             if self.timers[i].ready_at_ms.is_some_and(|d| d <= now_ms) {
@@ -148,5 +152,51 @@ impl Scheduler {
             self.promote_timers(i64::MAX);
         }
         self.ready.pop_front()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parked(deadline: i64) -> Task {
+        Task {
+            chain: Vec::new(),
+            ready_at_ms: Some(deadline),
+        }
+    }
+
+    #[test]
+    fn promote_timers_orders_by_deadline_not_insertion_order() {
+        let mut scheduler = Scheduler::new();
+        for deadline in [30, 10, 20] {
+            scheduler.enqueue(parked(deadline));
+        }
+        // Nothing is due yet; the pass still puts the timers in deadline order,
+        // so a delayed wake promotes 10 before 30 instead of insertion order.
+        scheduler.promote_timers(0);
+        let order: Vec<i64> = scheduler
+            .timers
+            .iter()
+            .map(|task| task.ready_at_ms.expect("parked"))
+            .collect();
+        assert_eq!(order, vec![10, 20, 30]);
+    }
+
+    #[test]
+    fn promote_timers_moves_every_due_task_to_ready() {
+        let mut scheduler = Scheduler::new();
+        for deadline in [30, 10, 20] {
+            scheduler.enqueue(parked(deadline));
+        }
+        scheduler.promote_timers(100);
+        assert!(scheduler.timers.is_empty());
+        assert_eq!(scheduler.ready.len(), 3);
+        assert!(
+            scheduler
+                .ready
+                .iter()
+                .all(|task| task.ready_at_ms.is_none())
+        );
     }
 }
