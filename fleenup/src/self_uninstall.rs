@@ -39,11 +39,13 @@ const SHIM_BINARY: &str = "fleenup-shim";
 #[cfg(test)]
 const INIT_SH: &str = include_str!("../../website/public/fleenup-init.sh");
 
-/// Errors from a self-uninstall. Kept as data so the CLI maps IO/usage to
-/// exit code 2 and state errors to exit code 1.
+/// Errors from a self-uninstall. Kept as data so the CLI can map them to
+/// exit codes: state-class failures (a malformed anchor block) exit 1, IO
+/// failures exit 2 (usage-class problems never reach this command).
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum UninstallError {
-    /// IO / usage problem (exit code 2).
+    /// IO problem (exit code 2).
     Io(String),
     /// A profile carries a start anchor without a matching end anchor, or a
     /// nested start anchor (exit code 1). The profile is never written.
@@ -216,7 +218,11 @@ pub fn apply_profile_cleanup(changes: &[ProfileChange]) -> Result<(), UninstallE
 }
 
 /// Platform file name for a manager/shim binary (`fleenup.exe` on Windows).
-fn binary_file_name(base: &str) -> String {
+///
+/// Mirrors `crate::update::manager_binary_name` and `crate::shim::tool_file_name`
+/// for a base name plus the `.exe` suffix; shared so the e2e tests can reuse
+/// the same naming instead of mirroring it by hand.
+pub fn binary_file_name(base: &str) -> String {
     #[cfg(windows)]
     {
         format!("{base}.exe")

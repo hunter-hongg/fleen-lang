@@ -5,6 +5,8 @@
 //! asserts the user-visible contract: the anchor block disappears, a backup
 //! remains, manager artifacts are removed and installed toolchains survive.
 
+use fleenup::self_uninstall::binary_file_name;
+use fleenup::shim::tool_file_name;
 use fleenup::testutil::temp_root;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,21 +23,14 @@ fn write(path: &Path, text: &str) {
 }
 
 /// Mirror the manager/shim binary naming the command removes on this target.
+/// (`self_uninstall::binary_file_name` is the shared source of truth.)
 fn bin_name(base: &str) -> String {
-    if cfg!(windows) {
-        format!("{base}.exe")
-    } else {
-        base.to_string()
-    }
+    binary_file_name(base)
 }
 
 /// Mirror the shim entry naming (`shim::tool_file_name`).
 fn shim_name(tool: &str) -> String {
-    if cfg!(windows) {
-        format!("{tool}.exe")
-    } else {
-        tool.to_string()
-    }
+    tool_file_name(tool)
 }
 
 fn uninstall(root: &Path) -> std::process::Output {

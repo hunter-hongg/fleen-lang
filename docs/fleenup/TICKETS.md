@@ -488,8 +488,10 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 > 删除边界沿用 D2/D8：仅 `$FLEENUP_HOME/bin/fleenup[.exe]`、`fleenup-shim[.exe]`、
 > `shims/<tool>`（Windows 另删 `.cmd` 包装）；不动 `$FLINT_HOME/toolchains`、
 > `settings.toml`、pin 与 `releases.json` 缓存。Windows 运行中的 exe 无法直删时，改名
-> `<name>.old` 并写入 `fleenup.pending-update` marker，交回 T08 的
-> `sweep_pending_update` 下次启动清理；Unix 直接删。二次调用幂等退出 0。
+> `<name>.old` 并写入 `fleenup.pending-update` marker（沿用 T08 的 D8 机制）；清理由
+> `main.rs` 在**每个** fleenup 命令启动时的 `sweep_pending_update` 钩子完成（T03 起即挂在
+> main 入口，并非 `self update` 专属）；Unix 直接删。二次调用幂等退出 0。
+> 退出码口径：IO 失败 2，畸形锚点块（状态类）1。
 > 测试：`cargo test -p fleenup`（lib 73 / bin 15 / `compat_link` 4 / `self_uninstall` 2，
 > 后者用真实 CLI 二进制注入 HOME 跑端到端）、`cargo clippy -p fleenup --all-targets
 > -- -D warnings`、`cargo fmt -p fleenup -- --check`、`sh -n` 全绿；
