@@ -183,12 +183,28 @@ pub fn compat_std_link_at(flint_home: &Path, version: &str) -> PathBuf {
     flint_home.join("std").join(version)
 }
 
+/// Whether `meta` is a link-like entry: a symlink, or a Windows junction /
+/// other reparse point. Junctions are plain directories to `FileType`, so
+/// `is_symlink()` alone misses them and `remove_dir_all` would walk into the
+/// target.
+fn is_link_like(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    meta.file_type().is_symlink()
+}
+
 /// Remove a file, symlink, or directory at `path`, ignoring absence. A
 /// junction/symlink is removed as the link itself, never by recursing into its
 /// target (which may already be gone, leaving a dangling reparse point).
 fn remove_link_path(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => {
+        Ok(meta) if is_link_like(&meta) => {
             // Reparse point: drop the link entry only. On Windows `remove_dir`
             // on a junction removes the junction, not the target directory.
             if meta.is_dir() {
@@ -547,8 +563,11 @@ pub fn sha256_hex(file: &Path) -> Result<String, String> {
     }
     .map_err(|e| format!("cannot run hash tool: {e}"))?;
     if !output.status.success() {
+        // certutil reports errors on stdout, sha256sum on stderr: keep both.
         return Err(format!(
-            "hash tool failed: {}",
+            "hash tool failed ({}): {}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout).trim(),
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
