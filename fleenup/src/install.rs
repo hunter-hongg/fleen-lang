@@ -205,12 +205,13 @@ fn is_link_like(meta: &fs::Metadata) -> bool {
 fn remove_link_path(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(meta) if is_link_like(&meta) => {
-            // Reparse point: drop the link entry only. On Windows `remove_dir`
-            // on a junction removes the junction, not the target directory.
-            if meta.is_dir() {
-                fs::remove_dir(path)
-            } else {
-                fs::remove_file(path)
+            // Reparse point: drop the link entry only. Try the directory form
+            // first (a junction is a directory entry even when the metadata
+            // does not report it as one); fall back to the file form for file
+            // symlinks.
+            match fs::remove_dir(path) {
+                Ok(()) => Ok(()),
+                Err(dir_err) => fs::remove_file(path).map_err(|_| dir_err),
             }
         }
         Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
@@ -243,7 +244,8 @@ pub fn create_compat_link_at(flint_home: &Path, version: &str) -> io::Result<()>
     if let Some(parent) = link.parent() {
         fs::create_dir_all(parent)?;
     }
-    remove_link_path(&link)?;
+    remove_link_path(&link)
+        .map_err(|e| io::Error::new(e.kind(), format!("remove {}: {e}", link.display())))?;
     #[cfg(unix)]
     {
         let target = Path::new("..").join("toolchains").join(version).join("std");
@@ -260,7 +262,11 @@ pub fn create_compat_link_at(flint_home: &Path, version: &str) -> io::Result<()>
             .arg(&target)
             .status()?;
         if !status.success() {
-            return Err(io::Error::other("mklink failed"));
+            return Err(io::Error::other(format!(
+                "mklink /J {} {} failed",
+                link.display(),
+                target.display()
+            )));
         }
     }
     Ok(())

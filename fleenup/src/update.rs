@@ -348,8 +348,10 @@ mod tests {
     /// platform hash tool as `verify_sha256` (Get-FileHash on Windows), so the
     /// index fixture and the later verification always agree.
     fn stage(path: &Path, content: &[u8]) -> String {
-        let mut f = fs::File::create(path).expect("create file");
-        f.write_all(content).expect("write file");
+        {
+            let mut f = fs::File::create(path).expect("create file");
+            f.write_all(content).expect("write file");
+        } // close before hashing: certutil refuses a file open for writing
         crate::install::sha256_hex(path).expect("hash output")
     }
 
