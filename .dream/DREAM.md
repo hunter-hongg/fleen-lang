@@ -17,3 +17,5 @@
 - 2026-12-05 · Fleenup T08 update / self update(两类更新分离) → 写入 5 条到 memory、1 条进 pending，案例见 cases/2026-12-05-fleenup-t08-update-self-update.md
 - 2026-12-05 · Fleenup T08 审查/修复/推送（两轴 review + 修复 + commit/push）→ 写入 3 条到 memory、1 条进 pending，8 条既有规则 hit_count +1，案例见 cases/2026-12-05-fleenup-t08-review-fix-push.md
 - 2026-12-06 · Fleenup T09 两轴审查 + 全修掉 + commit/push → 写入 1 条到 memory、2 条进 pending、3 条既有规则 hit_count +1，案例见 cases/2026-12-06-fleenup-t09-review-fix-push.md
+- 2026-12-07 · Fleenup T11 PATH 幂等/回滚 + self uninstall（分析→实现→commit/push）→ 写入 5 条到 memory、1 条进 pending、6 条既有规则 hit_count +1，commit b8a878f，案例见 cases/2026-12-07-fleenup-t11-path-rollback.md
+- 2026-12-07 · Fleenup T11 两轴代码审查 + 全修掉 + 提交推送（Standards/Spec 双轴，无 sub-agent 串行）→ 写入 2 条到 memory、1 条进 pending、mem-gate-claims-reproduced hit_count +1（并扩至 doc 机制声明），commit 1edb8cf，案例见 cases/2026-12-07-fleenup-t11-review-fix-push.md

@@ -149,7 +149,7 @@
   source_case: cases/2026-12-05-fleenup-t06-shim.md
   last_verified_at: null
   expires_after: 2027-03-31
-  hit_count: 0
+  hit_count: 1
 
 - id: pend-no-subagent-tool-here
   rule: "This harness exposes no sub-agent/Task spawn tool, so skills that assume parallel independent-context sub-agents (e.g. code-review, committee/paseo) can only be simulated by the main context splitting into separate axes; re-confirm on the next such skill trigger before relying on true parallel isolation."
@@ -210,6 +210,24 @@
   tags: [uncertain, testing, shell, fleenup, profile]
   confidence: medium
   source_case: cases/2026-12-06-fleenup-t09-review-fix-push.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2027-03-31
+
+- id: pend-windows-uninstall-branch-unrun
+  rule: "The T11 `self uninstall` Windows branch (running `.exe` rename to `.old` + `fleenup.pending-update` marker/sweep, and `.cmd` wrapper cleanup) was neither compiled nor run locally — no Windows target installed; verify it in the T12 six-target smoke, including T10 user-level PATH rollback (this card only covered Unix profile anchors)."
+  tags: [uncertain, env-fact, windows, fleenup, uninstall]
+  confidence: medium
+  source_case: cases/2026-12-07-fleenup-t11-path-rollback.md
+  last_verified_at: null
+  hit_count: 0
+  expires_after: 2027-03-31
+
+- id: pend-review-fix-push-commit-hygiene
+  rule: "Repo review/fix-push cadence: a `fix(...)` review-findings commit contains only the files under review; untracked `.dream/` case files are committed separately as `docs(dream)`. Use `git add <paths>` (never `add -A`) so the untracked retrospective does not ride along with the code fix."
+  tags: [env-fact, process, git, review]
+  confidence: medium
+  source_case: cases/2026-12-07-fleenup-t11-review-fix-push.md
   last_verified_at: null
   hit_count: 0
   expires_after: 2027-03-31
