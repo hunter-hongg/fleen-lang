@@ -172,6 +172,12 @@ test('static: D7 anchor block, env vars, shim names, URL, no hardcoded versions'
   );
   assert.ok(script.includes('sha256sum -c'), 'two-step verification instructions must be documented');
   assert.ok(script.includes('.fleenup-backup-'), 'profile writes must be backed up');
+  // T11: the anchor block must be removable from every profile the bootstrap
+  // can write, including the fish conf.d path (not just the invoking shell).
+  for (const profile of ['.zshrc', '.bashrc', '.profile', '.config/fish/conf.d/fleenup.fish']) {
+    assert.ok(script.includes(profile), `script must cover profile ${profile}`);
+  }
+  assert.ok(script.includes('fish_add_path'), 'fish profile writes must use fish_add_path');
   const versions = script.match(/0\.0\.\d+/g);
   assert.equal(versions, null, `no version may be hardcoded (D6), found: ${versions}`);
 });
@@ -270,6 +276,10 @@ test('already installed: hints self update and exits 0 without re-downloading', 
     assert.equal(second.status, 0, second.stderr);
     assert.match(second.stdout, /self update/, 'must point at fleenup self update');
     assert.equal(readFileSync(join(home, '.fleenup', 'bin', 'fleenup'), 'utf8'), before);
+    // T11: two consecutive runs must leave exactly one anchor block.
+    const bashrc = readFileSync(join(home, '.bashrc'), 'utf8');
+    assert.equal(bashrc.split('# >>> fleenup >>>').length - 1, 1, 'exactly one anchor block');
+    assert.equal(bashrc.split('# <<< fleenup <<<').length - 1, 1, 'exactly one anchor end');
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(fixtureDir, { recursive: true, force: true });

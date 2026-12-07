@@ -84,6 +84,10 @@ enum SelfCommands {
     ///
     /// Toolchains, the default, and project pins are left untouched.
     Update,
+    /// Remove the manager and shims, and undo the bootstrap PATH edit.
+    ///
+    /// Installed toolchains, the default and project pins are left untouched.
+    Uninstall,
 }
 
 #[derive(Debug)]
@@ -144,6 +148,9 @@ fn run(cli: Cli) -> Result<i32, AppError> {
         }
         Some(Commands::Update { version }) => Ok(run_update(version, cli.quiet, color)),
         Some(Commands::SelfCommand(SelfCommands::Update)) => Ok(run_self_update(cli.quiet, color)),
+        Some(Commands::SelfCommand(SelfCommands::Uninstall)) => Ok(
+            fleenup::self_uninstall::run_self_uninstall(cli.quiet, color),
+        ),
     }
 }
 
@@ -267,6 +274,35 @@ mod tests {
 
         let cli = Cli::try_parse_from(["fleenup", "current"]).expect("parse");
         assert!(matches!(cli.command, Some(Commands::Current)));
+    }
+
+    #[test]
+    fn self_subcommands_parse() {
+        let cli = Cli::try_parse_from(["fleenup", "self", "update"]).expect("parse");
+        assert!(matches!(
+            cli.command,
+            Some(Commands::SelfCommand(SelfCommands::Update))
+        ));
+        let cli = Cli::try_parse_from(["fleenup", "self", "uninstall"]).expect("parse");
+        assert!(matches!(
+            cli.command,
+            Some(Commands::SelfCommand(SelfCommands::Uninstall))
+        ));
+    }
+
+    #[test]
+    fn help_mentions_self_uninstall() {
+        let cmd = Cli::command();
+        let self_cmd = cmd
+            .get_subcommands()
+            .find(|sub| sub.get_name() == "self")
+            .expect("`self` subcommand");
+        assert!(
+            self_cmd
+                .get_subcommands()
+                .any(|sub| sub.get_name() == "uninstall"),
+            "`self` is missing the `uninstall` subcommand"
+        );
     }
 
     #[test]

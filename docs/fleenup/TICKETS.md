@@ -9,8 +9,9 @@
 > T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection +
 > T06's shim binary / version dispatch + T07's `std` compat-link verification +
 > T08's `update` / `self update` with reinstall/repair + sweep + T09's
-> `fleenup-init.sh` bootstrap + T10's `fleenup-init.ps1` bootstrap); T01's fleenup-binary
-> portion and T11–T13 are `- [ ]`.
+> `fleenup-init.sh` bootstrap + T10's `fleenup-init.ps1` bootstrap + T11's
+> PATH idempotency/rollback + `self uninstall`); T01's fleenup-binary
+> portion and T12–T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -464,14 +465,40 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > 让 bootstrap 的 PATH 改动可预测、可重复、可撤销。
 
-- [ ] 锚点格式固定：
+- [x] 锚点格式固定：
       `# >>> fleenup >>>` / `export PATH="$HOME/.fleenup/shims:$HOME/.fleenup/bin:$PATH"` /
       `# <<< fleenup <<<`。
-- [ ] 覆盖 `~/.zshrc` / `~/.bashrc` / `~/.profile` 与 fish 的 `conf.d`；重复运行靠锚点去重。
-- [ ] 写 profile 前备份到 `~/.fleenup-backup-<timestamp>`。
-- [ ] `fleenup self uninstall` 按同一锚点精确移除整块，并删除本体与 shims。
-- [ ] 验收：连续运行两次 profile 中只出现一块锚点；`self uninstall` 后锚点块完整消失、
+- [x] 覆盖 `~/.zshrc` / `~/.bashrc` / `~/.profile` 与 fish 的 `conf.d`；重复运行靠锚点去重。
+- [x] 写 profile 前备份到 `~/.fleenup-backup-<timestamp>`。
+- [x] `fleenup self uninstall` 按同一锚点精确移除整块，并删除本体与 shims。
+- [x] 验收：连续运行两次 profile 中只出现一块锚点；`self uninstall` 后锚点块完整消失、
       备份文件存在。
+
+> **Note**：新增 `fleenup/src/self_uninstall.rs` 与 CLI 子命令 `fleenup self uninstall`
+> （`SelfCommands::Uninstall`，复用 `--quiet` / `--no-color` 与 0/1/2 退出码）。锚点常量与
+> T09 的 `fleenup-init.sh` 逐字一致，并由 `#[cfg(test)] const INIT_SH = include_str!(...)`
+> 的契约测试在两端漂移时报错；内容行不参与匹配，因此默认 home canonical 行、自定义 home
+> 绝对导出行与 fish `fish_add_path` 均可移除。`remove_anchor_blocks` 是纯函数：逐行保留
+> 块前后内容与 CRLF/末行无换行的原样；仅 START 无 END 或嵌套 START 判为畸形（exit 1），
+> 不写文件、不删二进制（先校验全部 profile 再写回）。
+> profile 扫描覆盖 `~/.zshrc` / `~/.bashrc` / `~/.profile` /
+> `~/.config/fish/conf.d/fleenup.fish`（`HOME` > `USERPROFILE`，测试注入 user_home），
+> 备份沿用 T09 命名 `.fleenup-backup-<YYYYMMDDHHMMSS>-<profile名>`，写在 user home；
+> `compact_timestamp` 为纯函数（Hinnant 历法换算，无日期 crate）。
+> 删除边界沿用 D2/D8：仅 `$FLEENUP_HOME/bin/fleenup[.exe]`、`fleenup-shim[.exe]`、
+> `shims/<tool>`（Windows 另删 `.cmd` 包装）；不动 `$FLINT_HOME/toolchains`、
+> `settings.toml`、pin 与 `releases.json` 缓存。Windows 运行中的 exe 无法直删时，改名
+> `<name>.old` 并写入 `fleenup.pending-update` marker，交回 T08 的
+> `sweep_pending_update` 下次启动清理；Unix 直接删。二次调用幂等退出 0。
+> 测试：`cargo test -p fleenup`（lib 73 / bin 15 / `compat_link` 4 / `self_uninstall` 2，
+> 后者用真实 CLI 二进制注入 HOME 跑端到端）、`cargo clippy -p fleenup --all-targets
+> -- -D warnings`、`cargo fmt -p fleenup -- --check`、`sh -n` 全绿；
+> `website npm test` 95/95（静态断言补 fish profile 路径 + 连续两次运行锚点计数，
+> 直接调用脚本用 `file://` fixture 实测）。本机端到端实测：`.bashrc` 中单个锚点块被
+> 完整移除、备份文件存在、本体与 shim 入口消失、工具链保留、二次运行 exit 0。
+> `SPEC.md` §1 结构树同步 `self_uninstall.rs`；本卡未新增 workspace crate。
+> 本机未安装 Windows target，`cfg(windows)` 的 `.exe` staging/`.cmd` 清理分支只做了
+> Unix 侧编译与代码审查，需 T12 六目标冒烟实跑验证。
 
 ---
 

@@ -7,10 +7,12 @@
 //! version-selection commands (`use` / `pin` / `list` / `current`) shared with
 //! the T06 shim; `shim` prepares and dispatches a tool invocation; `update`
 //! implements the T08 `update` (toolchain) and `self update` (manager binary)
-//! commands.
+//! commands; `self_uninstall` implements the T11 PATH-anchor rollback and
+//! manager/shim removal (`self uninstall`).
 
 pub mod install;
 pub mod resolve;
+pub mod self_uninstall;
 pub mod settings;
 pub mod shim;
 pub mod update;
