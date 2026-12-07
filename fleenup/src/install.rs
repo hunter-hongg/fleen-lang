@@ -908,6 +908,7 @@ mod tests {
 
     /// Lay out a minimal installed toolchain under an injected home, with no
     /// process environment involved.
+    #[cfg(unix)]
     fn fake_install(home: &Path, version: &str) {
         let std_dir = toolchain_dir_at(home, version).join("std");
         fs::create_dir_all(&std_dir).expect("mkdir toolchain std");

@@ -24,7 +24,8 @@ function Assert-Equal($Expected, $Actual, [string]$What) {
 }
 
 function Invoke-Init([string[]]$InitArgs) {
-    & $shellExe -NoProfile -ExecutionPolicy Bypass -File $script @InitArgs
+    # Only the exit code is asserted; the success-stream output is discarded.
+    & $shellExe -NoProfile -ExecutionPolicy Bypass -File $script @InitArgs | Out-Null
     return $LASTEXITCODE
 }
 

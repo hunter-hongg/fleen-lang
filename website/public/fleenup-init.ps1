@@ -380,13 +380,13 @@ function Invoke-Main([string[]]$Arguments) {
 # Everything Rollback needs to undo this run, in one place: install
 # locations, whether the home existed before, whether artifacts were
 # materialized, and the PATH values captured before registration.
-function New-RollbackContext([string]$Home, [string]$BinDir, [string]$ShimsDir, [string]$ManagerExe) {
+function New-RollbackContext([string]$HomePath, [string]$BinDir, [string]$ShimsDir, [string]$ManagerExe) {
     return [pscustomobject]@{
-        Home = $Home
+        Home = $HomePath
         BinDir = $BinDir
         ShimsDir = $ShimsDir
         ManagerExe = $ManagerExe
-        HomeWasAbsent = -not (Test-Path -LiteralPath $Home)
+        HomeWasAbsent = -not (Test-Path -LiteralPath $HomePath)
         CreatedArtifacts = $false
         PathRegistered = $false
         PreviousUserPath = $null
