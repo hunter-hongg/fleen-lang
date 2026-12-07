@@ -529,17 +529,18 @@ pub fn env_releases_path() -> PathBuf {
 }
 
 /// Lowercase SHA256 hex of `file`, using the platform hash tool
-/// (Get-FileHash on Windows, `sha256sum` elsewhere). Shared with the tests so
-/// an index fixture never embeds a hash produced by a different tool.
+/// (`certutil` on Windows, `sha256sum` elsewhere). Shared with the tests so an
+/// index fixture never embeds a hash produced by a different tool.
 pub fn sha256_hex(file: &Path) -> Result<String, String> {
     let output = if cfg!(windows) {
-        // Windows has no sha256sum; mirror the release pipeline's Get-FileHash.
-        let command = format!(
-            "(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash.ToLowerInvariant()",
-            file.display().to_string().replace('\'', "''")
-        );
-        Command::new("powershell")
-            .args(["-NoProfile", "-Command", &command])
+        // Windows has no sha256sum. certutil ships with Windows and, unlike
+        // powershell + Get-FileHash, does not depend on the caller's
+        // PSModulePath (which a PowerShell 7 CI step can leave pointing at
+        // modules Windows PowerShell 5.1 cannot load).
+        Command::new("certutil")
+            .arg("-hashfile")
+            .arg(file)
+            .arg("SHA256")
             .output()
     } else {
         Command::new("sha256sum").arg(file).output()
@@ -553,9 +554,18 @@ pub fn sha256_hex(file: &Path) -> Result<String, String> {
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let hash = if cfg!(windows) {
-        text.trim()
+        // certutil prints a header, the hash (possibly space-separated bytes),
+        // and a footer: keep the one all-hex line.
+        text.lines()
+            .map(str::trim)
+            .find(|line| {
+                !line.is_empty() && line.chars().all(|c| c.is_ascii_hexdigit() || c == ' ')
+            })
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<String>()
     } else {
-        text.split_whitespace().next().unwrap_or("")
+        text.split_whitespace().next().unwrap_or("").to_string()
     };
     Ok(hash.to_ascii_lowercase())
 }
