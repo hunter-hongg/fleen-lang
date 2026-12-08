@@ -24,6 +24,10 @@ fi
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
 
+# fleenup T12: the four toolchain binaries are staged under `bin/` — the layout
+# the fleenup manager's install path and shim dispatch both expect after
+# extraction (`$FLINT_HOME/toolchains/<v>/bin/<tool>`, D3/D5).
+mkdir -p "$STAGING/bin"
 BINARIES=(fleen-vm fleen-compiler fleen-verify flint-cli)
 for bin in "${BINARIES[@]}"; do
     SRC="$REPO_ROOT/target/$TARGET/release/$bin"
@@ -31,7 +35,7 @@ for bin in "${BINARIES[@]}"; do
         echo "error: missing binary $SRC" >&2
         exit 1
     fi
-    cp "$SRC" "$STAGING/$bin"
+    cp "$SRC" "$STAGING/bin/$bin"
 done
 
 cp -R "$REPO_ROOT/std" "$STAGING/std"
@@ -43,16 +47,13 @@ This archive contains the Fleen $VERSION toolchain for $TARGET.
 
 ## Contents
 
-- \`fleen-vm\` — Fleen virtual machine / one-stop driver (compile, verify, execute a .fln file)
-- \`fleen-compiler\` — Fleen compiler (lex, parse, resolve, typeck, lower, codegen)
-- \`fleen-verify\` — Fleen static verification tooling
-- \`flint-cli\` — Flint package manager (flint new/build/run/test/check)
+- \`bin/\` — the four toolchain binaries (fleen-vm, fleen-compiler, fleen-verify, flint-cli)
 - \`std/\` — the Fleen standard library (must match the compiler version)
 - \`README.md\` — this file
 
 ## Install
 
-1. Add the four binaries to your PATH (copy them to a directory already on PATH).
+1. Add the four binaries to your PATH (copy \`bin/*\` to a directory already on PATH).
 2. Copy \`std/\` to \`\$FLINT_HOME/std/$VERSION/\`:
    \`mkdir -p "\$FLINT_HOME/std/$VERSION" && cp -R std/* "\$FLINT_HOME/std/$VERSION/"\`.
    The default \`\$FLINT_HOME\` is \`~/.flint\`.

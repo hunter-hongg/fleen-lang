@@ -21,6 +21,11 @@ $Staging = Join-Path ([System.IO.Path]::GetTempPath()) ("fleen-package-" + [guid
 New-Item -ItemType Directory -Path $Staging | Out-Null
 
 try {
+    # fleenup T12: the four toolchain binaries are staged under `bin\` — the layout
+    # the fleenup manager's install path and shim dispatch both expect after
+    # extraction (`$FLINT_HOME\toolchains\<v>\bin\<tool>.exe`, D3/D5).
+    $BinDir = Join-Path $Staging 'bin'
+    New-Item -ItemType Directory -Path $BinDir | Out-Null
     $Binaries = @('fleen-vm.exe', 'fleen-compiler.exe', 'fleen-verify.exe', 'flint-cli.exe')
     foreach ($Bin in $Binaries) {
         $Src = Join-Path $RepoRoot "target\$TargetTriple\release\$Bin"
@@ -28,7 +33,7 @@ try {
             Write-Error "missing binary: $Src"
             exit 1
         }
-        Copy-Item -Path $Src -Destination $Staging
+        Copy-Item -Path $Src -Destination $BinDir
     }
 
     Copy-Item -Recurse -Path (Join-Path $RepoRoot 'std') -Destination (Join-Path $Staging 'std')
@@ -40,16 +45,13 @@ This archive contains the Fleen $Version toolchain for $TargetTriple.
 
 ## Contents
 
-- `fleen-vm.exe` — Fleen virtual machine / one-stop driver (compile, verify, execute a .fln file)
-- `fleen-compiler.exe` — Fleen compiler (lex, parse, resolve, typeck, lower, codegen)
-- `fleen-verify.exe` — Fleen static verification tooling
-- `flint-cli.exe` — Flint package manager (flint new/build/run/test/check)
+- `bin\` — the four toolchain binaries (fleen-vm.exe, fleen-compiler.exe, fleen-verify.exe, flint-cli.exe)
 - `std\` — the Fleen standard library (must match the compiler version)
 - `README.md` — this file
 
 ## Install
 
-1. Add the four binaries to your PATH (copy the extracted directory onto PATH).
+1. Add the four binaries to your PATH (copy the extracted `bin\` contents onto PATH).
 2. Copy `std\` to `$env:FLINT_HOME\std\$Version\`:
    `New-Item -ItemType Directory -Force "$env:FLINT_HOME\std\$Version" | Out-Null`
    `Copy-Item -Recurse ".\std\*" "$env:FLINT_HOME\std\$Version\"`.

@@ -5,13 +5,13 @@
 > planning level** (see PLAN §1); a card may reopen one only by adding a new
 > decision entry, not by editing it silently.
 >
-> **Status: T01–T10 landed** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
+> **Status: T01–T11 landed, T12 implemented** (T01's SHA256SUMS portion + T02's `releases.json` data layer +
 > T03's CLI skeleton / `settings.toml` + T04's install/uninstall + T05's version selection +
 > T06's shim binary / version dispatch + T07's `std` compat-link verification +
 > T08's `update` / `self update` with reinstall/repair + sweep + T09's
 > `fleenup-init.sh` bootstrap + T10's `fleenup-init.ps1` bootstrap + T11's
-> PATH idempotency/rollback + `self uninstall`); T01's fleenup-binary
-> portion and T12–T13 are `- [ ]`.
+> PATH idempotency/rollback + `self uninstall` + T12's CI 挂接与六目标冒烟);
+> T01's fleenup-binary portion and T13 are `- [ ]`.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -508,12 +508,60 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > 把 fleenup 纳入仓库 CI，并在六个发布目标上做端到端冒烟。
 
-- [ ] fleenup 的 `cargo test` / `cargo clippy -- -D warnings` 进入 `.github/workflows/ci.yml`。
-- [ ] 六目标冒烟：`fleenup install` → `fleenup use` → 经 shim 调用
+- [x] fleenup 的 `cargo test` / `cargo clippy -- -D warnings` 进入 `.github/workflows/ci.yml`。
+- [x] 六目标冒烟：`fleenup install` → `fleenup use` → 经 shim 调用
       `fleen-vm` / `flint-cli` 各一次（沿用发布流水线已有的目标矩阵）。
-- [ ] bootstrap 脚本的静态断言（锚点、环境变量名、URL 构造）进入 CI。
-- [ ] 版本解析优先级测试进入 CI（T06 的用例）。
+- [x] bootstrap 脚本的静态断言（锚点、环境变量名、URL 构造）进入 CI。
+- [x] 版本解析优先级测试进入 CI（T06 的用例）。
 - [ ] 验收：上述 job 全绿；缺任一目标时流水线失败并指出目标名。
+
+> **Note（打包布局修正）**：本卡落地时发现并修复了一处真实集成缝隙：shim 按
+> `$FLINT_HOME/toolchains/<v>/bin/<tool>` 定位目标二进制（T06 `plan`），而
+> `scripts/package-release.sh` / `.ps1` 原把四个二进制打在归档顶层——真实发布归档装出来
+> 后 shim 必报 `MissingBinary`。两个打包脚本已改为 `bin/` 布局并同步归档内 README
+> 安装说明（`std/`、`README.md` 仍在顶层；extract 的 `--strip-components=1` 与 zip 的
+> flatten 路径均按预期落到 `bin/`）。
+
+> **Note（六目标冒烟设计）**：新增 `scripts/smoke-six-targets.sh`（Unix 五目标）与
+> `scripts/smoke-six-targets.ps1`（x86_64-windows），由 ci.yml 新 job
+> `fleenup-smoke`（6 entry 矩阵，覆盖 release.yml 四个 build job 的全部六个发布目标；
+> shortname 口径与 `website/scripts/download.js` 的 `TARGETS` 一致——release.yml 本身
+> 只有 Linux 三目标矩阵，macOS/Windows 是独立 job）逐目标调用。每个 job：
+> 按目标三元组构建 fleenup（manager+shim）与工具链 → `package-release` 出归档 →
+> `file://` fixture releases.json（`//` 头行格式同 T02 生成）→ bootstrap 同构布局
+> （`bin/fleenup` + `bin/fleenup-shim` + 四个 shim 入口硬链接→符号链接 / Windows 复制，
+> PATH 前置 bin 后 shims）→ `fleenup install <v>`（断言 toolchains/<v>/bin 与 std 兼容
+> 链接）→ `fleenup use <v>` → 经 shim 实跑 `fleen-vm`（hello.fln 编译+运行断言输出）与
+> `flint-cli check --std`（断言 `Std version: <v>`）。跨架构执行对宿主透明：
+> aarch64-linux 由 `qemu-user-static` binfmt、x86_64-macos 由 Rosetta（CI 步骤安装），
+> musl 为静态二进制直接跑。**musl 特例**：`detect_target()` 是运行时探测
+> （`/lib/ld-musl-*` 启发式），glibc host 上 musl 构建的 fleenup 仍报
+> `x86_64-linux-gnu`，故 harness 的 fixture target 按实际探测值标注（归档**内容**才是
+> 被测对象）。本机 x86_64-linux-gnu 目标端到端实测通过（install/use/shim 全绿）。
+>
+> **Note（其余两项的既有覆盖）**：fleenup 是 workspace 成员，`check` job 的
+> `cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo test --workspace`
+>（三 OS 矩阵）已覆盖 fleenup 的 cargo test / clippy 与 T06 的版本解析优先级用例
+>（`resolve.rs` 的 `resolve_prefers_pin_over_default` /
+> `resolve_falls_back_to_default_after_pin_removed`），故不另加重复 job，在此记录。
+> bootstrap 静态断言此前不在 CI：新增 `fleenup-init-static` job（ubuntu，node 24，
+> 直接 `node --test website/tests/fleenup-init.mjs website/tests/fleenup-init-ps1.mjs`，
+> 零 npm install）。**缺目标守卫**：新增 `scripts/check-smoke-targets.sh`（挂进
+> `versions` job），冒烟矩阵少任一 shortname 即失败并指出目标名（已实测缺失路径报
+> `MISSING six-target smoke entry: aarch64-macos`）。本卡未新增 crate，`SPEC.md` §1
+> 无需改动。
+>
+> **Note（T12 审查修正）**：代码审查发现并修正三处实现缝隙与一处文案错误：
+> (1) ci.yml `fleenup-smoke` job 原未安装 musl/aarch64 交叉链接器（release.yml 有
+> `musl-tools` / `gcc-aarch64-linux-gnu` 安装步骤，冒烟 job 只抄了 linker env 没抄
+> 安装，musl/aarch64 entry 首跑必挂）——已补同一 apt 步骤；(2) `check-smoke-targets.sh`
+> 原对整个 ci.yml grep `shortname:`，无关行可假通过守卫——已用 awk 限定
+> `fleenup-smoke` job 块，GNU 专有的 `\s` 换成可移植的 `[[:space:]]`；(3) Rosetta
+> 安装步骤的 `|| true` 静默吞掉安装失败——改为 `::warning::` 标注，模拟缺失时冒烟
+> 步骤仍硬失败；(4) 上文 Note 原称冒烟矩阵"与 release.yml 目标一一对应"，实际
+> release.yml 只有 Linux 三目标矩阵——已更正为 download.js TARGETS 口径。
+> 同步把"验收"checkbox 回退为 `[ ]`：六个 T12 job 尚未在 CI 实跑（本机仅
+> x86_64-linux-gnu 端到端验证），首次 `fleenup-smoke` 全绿后再勾。
 
 ---
 

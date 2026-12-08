@@ -17,6 +17,8 @@ jobs:
         run: bash scripts/check-versions.sh
       - name: validate release/<version>/meta.json (website T03)
         run: bash scripts/validate-meta.sh
+      - name: six-target smoke matrix guard (fleenup T12)
+        run: bash scripts/check-smoke-targets.sh
 
   check:
     strategy:
@@ -89,3 +91,81 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./website/tests/fleenup-init-windows.ps1 -IndexUrl $env:FLEENUP_CI_INDEX_URL -BadIndexUrl $env:FLEENUP_CI_BAD_INDEX_URL -HomeDir (Join-Path $env:RUNNER_TEMP 'fleenup-home-ps7') -FleenVmExe target/release/fleen-vm.exe
+
+  # fleenup T12: bootstrap static assertions (D7 anchors, env var names, shim
+  # names, URL construction, sidecar format) for both init scripts.
+  fleenup-init-static:
+    name: bootstrap static assertions [T12]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: fleenup-init.sh / .ps1 static + sidecar assertions
+        run: node --test website/tests/fleenup-init.mjs website/tests/fleenup-init-ps1.mjs
+
+  # fleenup T12: six-target end-to-end smoke. Each entry mirrors a release.yml
+  # build target: build the manager AND toolchain for the target arch, package
+  # via scripts/package-release.sh, and run fleenup install -> use -> shim
+  # (fleen-vm compile+run, flint-cli --std). A target-arch fleenup binary maps
+  # detect_target() to its own shortname, so cross-arch entries run the full
+  # stack under qemu-user-static (aarch64-linux) / Rosetta (x86_64-macos).
+  # fleenup's own cargo test/clippy and the T06 version-priority tests ride in
+  # the workspace-wide `check` job above (fleenup is a workspace member).
+  fleenup-smoke:
+    name: fleenup six-target smoke [T12] (${{ matrix.shortname }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            shortname: x86_64-linux-gnu
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            shortname: x86_64-linux-musl
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            shortname: aarch64-linux
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            shortname: x86_64-macos
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            shortname: aarch64-macos
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            shortname: x86_64-windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Same cross-compilation linkers release.yml installs (musl-tools,
+      # gcc-aarch64-linux-gnu): smoke-six-targets.sh exports them as cargo
+      # linkers, so without this step the musl/aarch64 entries fail at build.
+      - name: install cross-compilation linkers (same as release.yml)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools gcc-aarch64-linux-gnu
+      - name: install qemu-user-static (aarch64 emulation)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static
+      - name: install Rosetta (x86_64 emulation)
+        if: matrix.target == 'x86_64-apple-darwin'
+        # No `|| true`-style swallow: a failed install surfaces as a warning
+        # marker, and the x86_64 smoke step itself fails loudly if emulation
+        # is actually missing.
+        run: softwareupdate --install-rosetta --agree-to-license || echo "::warning::Rosetta install failed - x86_64 emulation may be missing"
+      - name: six-target smoke (unix)
+        if: runner.os != 'Windows'
+        run: bash scripts/smoke-six-targets.sh ${{ matrix.target }} ${{ matrix.shortname }}
+      - name: six-target smoke (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/smoke-six-targets.ps1 -TargetTriple ${{ matrix.target }} -ShortName ${{ matrix.shortname }}
