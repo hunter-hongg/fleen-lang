@@ -133,6 +133,34 @@ Three toolchain executables plus the package manager:
 
 Exit code contract: `0` success / `1` compile·verify·runtime error / `2` usage·IO error.
 
+### fleenup quick start (toolchain manager)
+
+Instead of building from source, install a released toolchain with fleenup:
+
+```bash
+# Bootstrap fleenup (Linux / macOS)
+curl -fsSL https://fleen-lang.github.io/fleenup-init.sh | sh
+
+# Or on Windows (PowerShell)
+# https://fleen-lang.github.io/fleenup-init.ps1
+
+# Install the latest toolchain
+fleenup install
+
+# Select it as the default
+fleenup use
+
+# Run a Fleen program through the version-selected shim
+fleen-vm tests/e2e/valid/fib.fln
+
+# Pin a project to a specific version
+fleenup pin 0.0.11
+```
+
+The `fleenup`/`fleenup-shim` entry points dispatch `fleen-vm`, `fleen-compiler`,
+`fleen-verify`, and `flint-cli` per the selected version. The original
+`cargo build --release` path remains the developer entry point.
+
 ### flint quick start (0.0.3)
 
 `flint` builds whole projects: a `flint.toml` manifest, optional git-only dependencies pinned

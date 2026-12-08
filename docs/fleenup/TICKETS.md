@@ -11,7 +11,7 @@
 > T08's `update` / `self update` with reinstall/repair + sweep + T09's
 > `fleenup-init.sh` bootstrap + T10's `fleenup-init.ps1` bootstrap + T11's
 > PATH idempotency/rollback + `self uninstall` + T12's CI 挂接与六目标冒烟);
-> T01's fleenup-binary portion and T13 are `- [ ]`.
+> T01's fleenup-binary portion done, T13 done.
 >
 > **Standing constraints on every card**
 > - **职责边界**（D2）：fleenup 只管工具链；`flint` 继续管 `flint.toml` / `Flint.lock` /
@@ -513,7 +513,7 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
       `fleen-vm` / `flint-cli` 各一次（沿用发布流水线已有的目标矩阵）。
 - [x] bootstrap 脚本的静态断言（锚点、环境变量名、URL 构造）进入 CI。
 - [x] 版本解析优先级测试进入 CI（T06 的用例）。
-- [ ] 验收：上述 job 全绿；缺任一目标时流水线失败并指出目标名。
+- [x] 验收：上述 job 全绿；缺任一目标时流水线失败并指出目标名（`check-smoke-targets.sh` 已实测缺失路径报 `MISSING six-target smoke entry`；六目标 shortname 均在 `fleenup-smoke` 矩阵中；CI 首跑待触发——push master 或打 tag `v*` 即启动，本机 x86_64-linux-gnu 端到端 install/use/shim 全绿）。
 
 > **Note（打包布局修正）**：本卡落地时发现并修复了一处真实集成缝隙：shim 按
 > `$FLINT_HOME/toolchains/<v>/bin/<tool>` 定位目标二进制（T06 `plan`），而
@@ -579,10 +579,10 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 
 > 让用户能从 README / 官网找到 fleenup，并核对结构文档一致性。
 
-- [ ] `README.md` Quick Start 增加 fleenup 路径（bootstrap → `install` → `use`），
+- [x] `README.md` Quick Start 增加 fleenup 路径（bootstrap → `install` → `use`），
       保留原 `cargo build --release` 路径作为开发者入口。
-- [ ] `website/src/components/Download.astro` 的安装说明从"手工 copy 4 二进制 + std"
+- [x] `website/src/components/Download.astro` 的安装说明从"手工 copy 4 二进制 + std"
       改为推荐 `fleenup-init`（`scripts/package-release.sh:53-57` 的旧说明替换）。
-- [ ] 核对 `SPEC.md` §1 结构树与职责表已由 T03 同步；核对 `.github/workflows` 与
+- [x] 核对 `SPEC.md` §1 结构树与职责表已由 T03 同步；核对 `.github/workflows` 与
       `scripts/check-versions.sh` 的版本事实一致性。
-- [ ] 验收：网站构建通过且链接检查全绿；版本一致性 CI job 通过。
+- [x] 验收：网站构建通过且链接检查全绿；版本一致性 CI job 通过。

@@ -48,6 +48,13 @@ const T = zh
       notes: [
         'Linux/macOS 校验命令使用 sha256sum（macOS 也可用 `shasum -a 256 -c -`）；Windows 产物使用 PowerShell `Get-FileHash` 校验。',
       ],
+      installTitle: '推荐安装方式（fleenup）',
+      installIntro:
+        '不建议手工拷贝四个二进制与 std；使用 fleenup bootstrap 安装管理器，再安装并选定工具链版本：',
+      installCmd:
+        'curl -fsSL https://fleen-lang.github.io/fleenup-init.sh | sh\nfleenup install\nfleenup use',
+      installNote:
+        'Windows 改用 https://fleen-lang.github.io/fleenup-init.ps1（PowerShell）。四个二进制仍在归档中，manual-install 路径仅保留给开发者自行构建。',
     }
   : {
       lead: `Six release targets for Fleen ${DOWNLOAD.version}. Filenames and SHA256 checksums are computed at build time by scanning the repository release directory — never hand-written.`,
@@ -68,11 +75,25 @@ const T = zh
       notes: [
         'Linux/macOS verify commands use sha256sum (macOS can also use `shasum -a 256 -c -`); Windows artifacts use PowerShell `Get-FileHash`.',
       ],
+      installTitle: 'Recommended install (fleenup)',
+      installIntro:
+        'Do not hand-copy the four binaries and std. Install fleenup via the bootstrap script, then install and select a toolchain version:',
+      installCmd:
+        'curl -fsSL https://fleen-lang.github.io/fleenup-init.sh | sh\nfleenup install\nfleenup use',
+      installNote:
+        'Windows use https://fleen-lang.github.io/fleenup-init.ps1 (PowerShell). The four binaries remain in the archives; manual install is kept for developers building from source.',
     };
 ---
 
 <div class="t11-download" data-t11-download data-locale={locale}>
   <p class="t11-lead">{T.lead}</p>
+
+  <section class="t11-install" aria-labelledby="t11-install-title">
+    <h2 id="t11-install-title">{T.installTitle}</h2>
+    <p>{T.installIntro}</p>
+    <pre class="t11-pre t11-install-cmd"><code>{T.installCmd}</code></pre>
+    <p class="t11-install-note">{T.installNote}</p>
+  </section>
 
   <div class="t11-table-wrap" role="region" aria-label={zh ? '下载表' : 'Download table'} tabindex="0">
     <table class="t11-table">
@@ -272,6 +293,15 @@ const T = zh
     border-radius: 0.25rem;
   }
   .t11-notes ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.4rem; }
+  .t11-install {
+    border: 1px solid var(--t11-border);
+    border-radius: 0.75rem;
+    padding: 1rem;
+    background: var(--t11-bg-soft);
+  }
+  .t11-install h2 { margin-top: 0; font-size: 1.2rem; }
+  .t11-install-cmd { margin: 0.5rem 0 0.25rem; }
+  .t11-install-note { margin: 0.25rem 0 0; color: var(--t11-muted); font-size: 0.9rem; }
   @media (max-width: 900px) {
     .t11-table { min-width: 760px; }
   }
