@@ -16,10 +16,11 @@
 #   - x86_64-macos:  Rosetta (installed by the CI job)
 #   - musl:          static binaries run on the glibc host as-is
 #
-# musl nuance: detect_target() is a RUNTIME probe (/lib/ld-musl-*), so a musl
-# build running on a glibc host still reports x86_64-linux-gnu. The fixture
-# therefore labels the artifact with what the binary actually detects; the
-# archive CONTENT (musl build) is what is under test.
+# musl nuance: detect_target() is a RUNTIME probe (musl loader heuristic), so
+# the harness labels the fixture with what the binary actually detects (see
+# the DETECTED block below); the archive CONTENT (musl build) is what is under
+# test. The same applies to the gnu entry on a host that ships a musl loader
+# (as ubuntu-latest does since resolute): the probe wins over the build target.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -49,10 +50,22 @@ ARCHIVE="$REPO_ROOT/target/release-artifacts/fleen-$VERSION-$SHORTNAME.tar.gz"
 SHA="$(cut -d' ' -f1 "$ARCHIVE.sha256")"
 
 # The shortname the target-arch fleenup binary reports at runtime (see header).
+# Mirror the manager's detect_target() probe EXACTLY (fleenup/src/install.rs:
+# musl loader at EITHER /lib/ld-musl-x86_64.so.1 or /lib/ld-musl-x86_64.so —
+# the first CI run failed because the harness only checked .so.1 while the
+# runner image ships the latter, so the binary asked for a musl artifact the
+# fixture labelled gnu). Whatever the probe says, the fixture labels; the
+# archive CONTENT is what is under test.
 DETECTED="$SHORTNAME"
-if [ "$SHORTNAME" = "x86_64-linux-musl" ] && [ ! -e /lib/ld-musl-x86_64.so.1 ]; then
-    DETECTED="x86_64-linux-gnu"
-fi
+case "$TARGET" in
+    x86_64-unknown-linux-*)
+        if [ -e /lib/ld-musl-x86_64.so.1 ] || [ -e /lib/ld-musl-x86_64.so ]; then
+            DETECTED="x86_64-linux-musl"
+        else
+            DETECTED="x86_64-linux-gnu"
+        fi
+        ;;
+esac
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

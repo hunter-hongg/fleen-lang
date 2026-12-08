@@ -562,6 +562,16 @@ T03 提供的 fleenup 二进制；T09/T10 的 bootstrap 依赖 T06 的 shim 与 
 > release.yml 只有 Linux 三目标矩阵——已更正为 download.js TARGETS 口径。
 > 同步把"验收"checkbox 回退为 `[ ]`：六个 T12 job 尚未在 CI 实跑（本机仅
 > x86_64-linux-gnu 端到端验证），首次 `fleenup-smoke` 全绿后再勾。
+>
+> **Note（T12 首跑修正）**：首次 CI 实跑（run 48058085410）暴露两处、均已修正：
+> (1) ubuntu-latest 已切到 "resolute" 镜像，`qemu-user-static` 成虚拟包无安装候选
+> （exit 100）——apt 改为先装 `qemu-user-static`、失败再装 `qemu-user-binfmt`；
+> (2) x86_64-linux-gnu entry 失败："no artifact for 0.0.11 on x86_64-linux-musl"——
+> `detect_target()` 探测的是 musl loader 的两个路径（`ld-musl-x86_64.so.1` **或**
+> `.so`，fleenup/src/install.rs:19-20），而 harness 只查 `.so.1`；resolute runner
+> 恰好只带后者，二进制报 musl、fixture 标 gnu。harness 的 DETECTED 块改为完全镜像
+> `detect_target()` 的双路径探测，fixture 标签永远等于二进制实际探测值（gnu entry
+> 在带 musl loader 的宿主上同样按探测值标注，被测对象是归档内容）。
 
 ---
 
