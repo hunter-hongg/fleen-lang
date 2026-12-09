@@ -34,25 +34,66 @@
 
 ### A-T01 — Decision recap + PLAN.md landing (D1–D12)
 
-- [ ] Verify the 12 decisions in PLAN §1 Board A are complete and
+- [x] Verify the 12 decisions in PLAN §1 Board A are complete and
       non-overlapping (D2's legacy-function-type ambiguity is the
       load-bearing one — it must name the syntactic disambiguator, the
       presence of `->`).
-- [ ] Land `docs/0.1.0/PLAN.md` (already drafted at planning time — this
+- [x] Land `docs/0.1.0/PLAN.md` (already drafted at planning time — this
       card closes when the PLAN is committed).
-- [ ] Confirm the 0.1.0 / 0.1.1 split table (PLAN §0.1) covers every
+- [x] Confirm the 0.1.0 / 0.1.1 split table (PLAN §0.1) covers every
       historical "deferred to 0.1.0" item in `docs/0.0.2`–`docs/0.0.11`.
+      Audit found two 0.0.7 §8 items missing from the table; both added
+      (struct parameterization `struct Pair<A, B>` → 0.1.1; higher-kinded
+      types `enum Functor<F, T>` → not planned). All other historical rows
+      (0.0.2–0.0.11) verified present and correctly destinationed.
+
+> **Recap audit (this card)**: the 12 decisions rest on machinery that
+> already exists and is verified in code — D10's recursive-pattern grammar
+> and D11's `DuplicateBinding` reuse the 0.0.7 attempt chain
+> (`fleen-compiler/src/typeck/infer.rs` `collect_pattern_bindings` /
+> `patterns_are_total`; `resolver/error.rs` `DuplicateBinding`);
+> D5's `is_copy` conjunction reuses the struct rule (`ast_type_is_copy`,
+> "a struct is Copy iff every field is Copy", `infer.rs`). D2 is the only
+> genuinely new disambiguation (parenthesized type list + `->` vs a tuple
+> type) and is resolved at parse time; D3's `()` = `unit` is a type-position
+> alias only. No decision overlaps another: D1/D2 are form rules, D4–D9 are
+> type rules, D10–D12 are pattern/destructuring rules.
 
 ### A-T02 — EBNF: tuple literal, tuple type, tuple pattern, destructuring binding
 
-- [ ] `docs/SYNTAX.ebnf` gains: `tuple_expr = "(" expr "," expr ("," expr)* ")"`,
+- [x] `docs/SYNTAX.ebnf` gains: `tuple_expr = "(" expr "," expr ("," expr)* ")"`,
       `tuple_type = "(" type "," type ("," type)* ")"`,
       `tuple_pattern = "(" pattern "," pattern ("," pattern)* ")"`,
       and the destructuring-binding statement form `tuple_pattern "=" expr ";"`.
-- [ ] Note the D1 rule (`n ≥ 2`; `(e)` is grouping) and the D2 rule
-      (`(T₁, …, Tₙ) -> T` stays a function type) in the EBNF comments.
-- [ ] The `for` loop-variable position gains an **irrefutable pattern** slot
-      (D17) — `for (k, v) in expr { … }`.
+      As-built: the literal rule is named `tuple_literal` (it is a primary; the
+      ticket's `tuple_expr` name is not used). The destructuring binding is a
+      standalone statement rule `destructure_stmt = destructure_lhs , "=" , expr
+      , [ ";" ]` (A-T04's `Stmt::Destructure`, NOT `Stmt::Assign`), with
+      `destructure_lhs = tuple_pattern | "(" pattern ")"` — the second
+      alternative admits ANY 0.0.7 pattern inside `( )` (or-pattern, nested
+      enum, type guard), which a bare `tuple_pattern` cannot express. It joins
+      `declaration` (top level, like `break`/`continue`) and `block`. The
+      ordinary assignment target is narrowed back to `assign_target = logic_or`
+      so a parenthesized pattern can never enter `assign_expr` (a grouped
+      expression on an assignment LHS is not 0.1.0 behavior).
+- [x] Note the D1 rule (`n ≥ 2`; `(e)` is grouping) and the D2 rule
+      (`(T₁, …, Tₙ) -> T` stays a function type) in the EBNF comments —
+      each with its PARSER disambiguator spelled out: D1 keys on the first
+      comma (a grouping `(expr)` has no top-level comma); D2 keys on the
+      token after the closing `)` (a `->` makes it a function type).
+- [x] The `for` loop-variable position gains an **irrefutable pattern** slot
+      (D17) — `for_binding = ident | irrefutable_pattern`, where
+      `irrefutable_pattern = ident | "_" | tuple_pattern`.
+
+> **Audit note (this card)**: the 0.1.0 block, `tuple_type` / `tuple_pattern`
+> / `tuple_literal` / `for_binding` + `irrefutable_pattern` rules and the
+> D1/D2 comments were already drafted in the planning commit (b8e1518). This
+> card's substantive work was (1) promoting the destructuring binding from an
+> assignment-target alternative to a distinct statement rule so it matches
+> A-T04's `Stmt::Destructure` and admits any parenthesized pattern, and (2)
+> recording the three PARSER lookaheads (`->`, first comma, `=` after `)`)
+> that make the forms unambiguous at parse time. Comment-closure verified by
+> a scanner (depth returns to 0, never negative).
 
 ### A-T03 — Lexer: no change, but regression-pins
 

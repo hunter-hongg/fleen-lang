@@ -142,6 +142,7 @@ declaration     = [ "pub" ] , ( const_decl
                 | var_binding )
                 | break_stmt
                 | continue_stmt
+                | destructure_stmt
                 | expr_stmt ;
 
 (* 0.0.3 V02: user-defined aggregate declaration; a struct declaration takes
@@ -265,6 +266,17 @@ type_atom       = base_type
    presence of `->`. A one-element `(T)` is NOT a tuple type — it is `T`
    (grouping); `()` is the `unit` alias (D3). *)
 tuple_type      = "(" , type , "," , type , { "," , type } , [ "," ] , ")" ;
+(* D2 PARSER DISAMBIGUATION (lookahead over `->`): when the parser is in type
+   position at a `(`, it scans the parenthesized list and LOOKS AHEAD past the
+   closing `)`. If the very next token is `->`, the whole `(T₁, …, Tₙ)` is a
+   FUNCTION type (the legacy 0.0.8 `func_type` LHS) — `(int, int) -> int` is a
+   two-parameter function, right-associative like every arrow. If the next
+   token is NOT `->`, the same spelling is a TUPLE type. The `->` is the sole
+   disambiguator — no ambiguity is left to the semantic phases. A one-element
+   `(T)` is NEVER a tuple type: with a following `->` it is a one-parameter
+   function type (grouping on the left of `->`), without `->` it is simply `T`
+   (parenthesized grouping). `()` is the `unit` alias (D3), recognized only in
+   type position. *)
 
 base_type       = "int" | "float" | "bool" | "string" | "unit" ;
 
@@ -340,7 +352,7 @@ continue_stmt   = "continue" , [ ";" ] ;
    otherwise clauses themselves carry no semicolon *)
 (* Only a choose used as a whole expression statement takes a trailing semicolon *)
 
-block           = "{" , { declaration | expr_stmt } , "}" ;
+block           = "{" , { declaration | expr_stmt | destructure_stmt } , "}" ;
 
 
 (* ---------- Expressions ---------- *)
@@ -354,8 +366,30 @@ expr            = if_expr
 
 assign_expr     = assign_target , [ "=" , assign_expr ] ;
 
-assign_target   = logic_or
-                | tuple_pattern ;
+(* 0.1.0 board A (D11/D12): the destructuring binding is a STATEMENT, not an
+   assignment-expression target — `(a, b) = expr;` parses as a distinct
+   `Stmt::Destructure` (A-T04), separate from `Stmt::Assign`. Its LHS is a
+   parenthesized PATTERN: either a tuple pattern `(a, b)` (the common case) or
+   a single parenthesized pattern `(...) = expr;` holding ANY 0.0.7 pattern (a
+   binding, wildcard, or-pattern `a | b`, a nested enum pattern `Ok((a, b))`, a
+   type guard). Only IRREFUTABLE patterns are accepted here — a refutable one
+   (an enum pattern with a non-wildcard payload) is rejected by typeck
+   (`NonExhaustiveDestructure`); use `choose` for the refutable case (D11).
+   The semantic phases disambiguate binding-vs-assignment: every name
+   pre-bound → assignment; any new name → a fresh binding; a mix →
+   `DestructureMixedNewExisting` (D12 — no mixed new/existing destructure in
+   0.1.0; split into two statements). Each element's value follows D6
+   (Copy → copy; owned → deep copy); binding names must be distinct
+   (`DuplicateBinding`). A parenthesized pattern CANNOT start an
+   assignment-expression (`assign_target` stays `logic_or`), so the two forms
+   are unambiguous: `(a, b) = expr;` is always a `Stmt::Destructure`, never
+   `(grouping) = rhs`. *)
+destructure_stmt = destructure_lhs , "=" , expr , [ ";" ] ;
+
+destructure_lhs = tuple_pattern
+                | "(" , pattern , ")" ;
+
+assign_target   = logic_or ;
 (* 0.0.2: the assignment target is extended to deref b (writes the value inside
    the box; no type annotation allowed)
    0.0.3 V02–V03: the target also includes `p.f` (field write, one level) and
@@ -367,12 +401,10 @@ assign_target   = logic_or
    0.0.11 T02: the target also includes `m[k]` (map index write; the semantic
    phases dispatch on the target's type — a map goes to `MapSet`, an array
    stays on `ArrSet`)
-   0.1.0 board A (D11/D12): the target may be a TUPLE PATTERN
-   `(a, b) = expr;` — a destructuring binding (a new binding per position) or
-   an assignment into already-bound names. The grammar accepts the shape; the
-   semantic phases disambiguate (every name pre-bound → assignment; any new
-   name → binding; a mix → `DestructureMixedNewExisting`; a refutable pattern
-   → `NonExhaustiveDestructure`). *)
+   0.1.0 board A (D11/D12): the assignment target is UNCHANGED here — a
+   destructuring binding `(a, b) = expr;` is a separate statement
+   (`destructure_stmt`), not an assignment-expression target, so a
+   parenthesized pattern never enters the `assign_expr` layer. *)
 
 if_expr         = "if" , expr , block
                   , { "elif" , expr , block }
@@ -548,6 +580,14 @@ primary         = literal
    `primary`. Element types / Copy-vs-owned field reads are checked by the
    semantic phases (D5/D6). *)
 tuple_literal   = "(" , expr , "," , expr , { "," , expr } , [ "," ] , ")" ;
+(* D1 PARSER DISAMBIGUATION (lookahead over the first comma): in primary
+   position at a `(`, the parser scans forward for the token AFTER the matching
+   `)`. A `,` between the first two elements (i.e. `(e,`) commits to a tuple
+   literal — unambiguous, since a grouping `(expr)` can contain no top-level
+   comma. `(e)` (no comma) is grouping. The comma after element one is the
+   sole disambiguator. `()` is NOT a tuple literal (it is the `unit` alias,
+   accepted only in TYPE position, D3) — a `()` where an expression is
+   expected is `TupleNeedsAtLeastTwoElements` (A-T04). *)
 
 (* 0.0.6 T02: an enum constructor needs NO new grammar rule — it is the
    existing `ident` primary followed by the dotted path and the call
