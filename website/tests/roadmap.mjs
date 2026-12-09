@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // Drive the data layer from scripts/ (src/config/roadmap.js is generated; the tests run the script directly, avoiding dependency on generation timing).
-const { readRoadmap, buildRoadmap, POST_010 } = await import('../scripts/roadmap.js');
+const { readRoadmap, buildRoadmap, POST_011 } = await import('../scripts/roadmap.js');
 const { readRepoUrl, listReleaseVersionDirs } = await import('../scripts/lib/repo.js');
 const { extractPhasesTable, extractBytecodeVersionTable, extractSection, buildInternals } =
   await import('../scripts/internals.js');
@@ -68,7 +68,7 @@ test('readRoadmap: release/ 全集 = meta.json 节点 ∪ 0.0.1–0.0.3 的 RELE
   }
 });
 
-test('readRoadmap: 0.1.0 之后三件套（generics / operator overloading / FFI）无日期', () => {
+test('readRoadmap: 0.1.1 之后三件套（generics / operator overloading / FFI）无日期', () => {
   const dir = mkdtempSync(join(tmpdir(), 't15-roadmap-'));
   try {
     writeFileSync(join(dir, 'Cargo.toml'), '[workspace]\n');
@@ -78,10 +78,10 @@ test('readRoadmap: 0.1.0 之后三件套（generics / operator overloading / FFI
     writeFileSync(join(dir, 'release', '0.0.9', 'RELEASE_NOTES.md'), '## 0.0.9 — Small Repairs (2026-06-20)\n\nrepairs\n');
     writeFileSync(join(dir, 'release', '0.0.9', 'meta.json'), meta('0.0.9', 'Small Repairs'));
     const data = readRoadmap({ root: dir });
-    const names = POST_010.map((p) => p.name);
+    const names = POST_011.map((p) => p.name);
     assert.deepEqual(names, ['Generics', 'Operator overloading', 'FFI']);
-    for (const p of POST_010) assert.ok(p.item.length > 0, `${p.name} has an item description`);
-    for (const p of POST_010) assert.ok(!('date' in p) || p.date === null, `${p.name} has no date (T09)`);
+    for (const p of POST_011) assert.ok(p.item.length > 0, `${p.name} has an item description`);
+    for (const p of POST_011) assert.ok(!('date' in p) || p.date === null, `${p.name} has no date (T09)`);
     assert.ok(data.length >= 1, 'at least one timeline node');
   } finally {
     rmSync(dir, { recursive: true, force: true });

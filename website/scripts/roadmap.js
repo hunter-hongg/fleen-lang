@@ -113,8 +113,11 @@ export function readRoadmap(opts = {}) {
   return nodes.sort((a, b) => semverDesc(b.version, a.version));
 }
 
-// 诚实现状（PLAN §7.8）：0.1.0 之后的三件套，只标 "0.1.0 之后"，不给日期。
-export const POST_010 = [
+// 诚实现状（0.1.0 PLAN §0.1）：Generics / Operator overloading 需要 abstraction
+// machinery，已从历史上的 "0.1.0" label 移到 0.1.1；FFI 排在 0.1.1 之后。
+// 0.1.0 本身是 feature-completion（tuples / map write / string escapes /
+// channel close+select）。三件套只标 "0.1.1 之后"，不给日期。
+export const POST_011 = [
   { name: 'Generics', item: 'user-defined type constructors with unconstrained parameters' },
   { name: 'Operator overloading', item: 'operator overloading for user-defined types' },
   { name: 'FFI', item: 'foreign function interface' },
@@ -134,7 +137,7 @@ export function buildRoadmap(opts = {}) {
   const data = {
     nodes,
     repoUrl,
-    post010: POST_010,
+    post010: POST_011,
     metaSince,
     // 时间线第一个节点 = 最新版本（升序）。latest / era 由此推导，不写死。
     latest: nodes[nodes.length - 1].version,
