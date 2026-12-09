@@ -85,7 +85,7 @@ The most common compile errors, with their fixes:
 | `UnclosedInterpolation` (0.0.10) | EOF inside `${…}` — no matching `}` | close the embedded expression before the closing quote |
 | `InvalidEscape` (0.0.10) | a `\` escape other than the seven valid ones (chapter 01 §1.4) | use a valid escape; write `\\` for a backslash, `\$` for a dollar |
 | `ComplexGlobalInit` | a global initializer is not a simple expression — including an interpolating string (0.0.10) | move the computation into a function body |
-| `MapKeyNotComparable` (0.0.11) | a `map[K, V]` key type is not in the whitelist `{int, bool, string}` | use a whitelisted key type (deep `==` for other keys arrives with 0.1.0) |
+| `MapKeyNotComparable` (0.0.11) | a `map[K, V]` key type is not in the whitelist `{int, bool, string}` | use a whitelisted key type (deep `==` for other keys arrives with 0.1.1) |
 
 ## 15.4 Runtime error summary
 

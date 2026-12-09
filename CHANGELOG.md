@@ -1,5 +1,90 @@
 ## [Unreleased]
 
+### 0.1.0 — planned: the feature-completion release (not started)
+
+> **NOTE**: this is the **planning record** for the next release, parked under
+> `[Unreleased]` because the version number is **not bumped yet**
+> (`scripts/check-versions.sh` treats the first `## [X.Y.Z]` heading as the
+> current released version; the `## [0.1.0]` heading is added at the version
+> bump, `docs/0.1.0/TICKETS.md` E-T09).
+>
+> 0.1.0 is the **feature-completion release** — the last feature release
+> before the abstraction machinery. Four boards: **tuples**, **map mutable
+> write + iteration**, **string escape + intrinsic completion**, and
+> **channel `close` + `select`**. Bytecode **v10** by the **generalized**
+> content-driven rule.
+>
+> **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0
+> is. 0.1.0 closes every historical "deferred to 0.1.0" item that needs **no
+> abstraction machinery**; the items that need generics / traits / closures
+> move to **0.1.1** (see `docs/0.1.0/PLAN.md §0.1`).
+>
+> **Status: planning complete, not started.** See `docs/0.1.0/PLAN.md`
+> (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (57 cards).
+
+#### Planned — Board A: Tuples (D1–D12)
+- Tuple literal `(e₁, …, eₙ)` with `n ≥ 2`; `(e)` stays grouping (there is no
+  one-tuple); `()` = `unit` alias (D1/D3).
+- Tuple type `(T₁, …, Tₙ)`; the 0.0.8 legacy function type `(int, int) -> int`
+  is disambiguated syntactically by the presence of `->` (D2).
+- Positional field access `t.i`; out-of-range → `TupleIndexOutOfRange` (D4).
+- `is_copy` = conjunction of elements (D5); field read copies / deep-copies
+  (D6); `==` and `as string` rejected (D7/D8); tuple as map key rejected
+  and as value accepted iff all-Copy (D9).
+- Tuple patterns in `choose` (D10) and the destructuring binding
+  `(a, b) = expr;` (D11); no mixed new/existing destructuring (D12).
+- Bytecode: `TupleNew` 0xA7 / `TupleGet` 0xA8 / `TupleIs` 0xA9 /
+  `TuplePayload` 0xAA; `FieldTypeTag::Tuple = 14`.
+
+#### Planned — Board B: map mutable write + iteration (D13–D17)
+- `m[k] = v` in-place **upsert**; the target must be a **place** (D13/D14);
+  the write produces no value (D15); the value-slot ownership rule extends to
+  the write (D16).
+- `std.map.entries(m) -> [(K, V)]` — the ninth `std.map` intrinsic — so
+  `for (k, v) in std.map.entries(m)` walks a map in insertion order (D17).
+  `for x in m` stays 0.1.1 (needs the `for`-over-user-type protocol).
+- Bytecode: `MapSet` 0xA6.
+
+#### Planned — Board C: string escapes + intrinsics (D18–D25)
+- Four new scalar escapes `\0` `\b` `\f` `\uXXXX` (exactly four hex digits,
+  no surrogates) — **breaking**: these previously lexed as `InvalidEscape`
+  (D18/D19).
+- `\xHH` is **dropped** (not planned): a byte escape cannot coexist with the
+  scalar-unit invariant that `std.str.len` already maintains (D20).
+- `std.str.substring(s, start, end)` (end-exclusive, `Result`),
+  `std.str.slice(s, start, len)` (`Result`), `std.str.chars(s) -> [string]`
+  (per-scalar; the escape hatch for the 0.1.1 `for`-over-`string` decision)
+  — all zero-opcode VM intrinsics (D21–D25).
+
+#### Planned — Board D: channel `close` + `select` (D26–D32)
+- `std.concurrent.close(ch)` — idempotent; after close, `send` →
+  `SendOnClosedChannel`; `recv` drains residuals then returns **`unit`** as
+  EOF (the alternative — `recv` returning `Result` — would break every call
+  site). `close` is a module-path builtin, **not** a keyword (D26–D28).
+- `select { when ch1 { … } when ch2 { … } otherwise { … } }` — `select` a
+  **reserved word** (**breaking**); an expression returning the ready arm's
+  `int` tag (`-1` for `otherwise`); suspends when no arm is ready and no
+  `otherwise` (D29–D32). `ChannelDeadlock` extends (D32).
+- Bytecode: `ChanClose` 0xCF / `Select` 0xD0.
+
+#### Planned — Bytecode v10
+- Seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7, `TupleGet` 0xA8,
+  `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF, `Select` 0xD0),
+  `FieldTypeTag::Tuple = 14`, **no new table** — the v1–v9 layout stays
+  byte-identical.
+- **Generalized content-driven rule**: a module is v10 iff its MIR contains
+  at least one of `MapSet` / `TupleNew` / `ChanClose` / `Select`; every other
+  module stays at its 0.0.11 version and is byte-identical.
+- Verify: the `0xA6–0xAA` block sits inside the v2 opcode range, so the
+  version check needs an explicit set-membership test (not a range
+  comparison).
+
+#### Planned — Breaking changes
+- **`select` becomes a reserved word** — a program naming a binding / type /
+  function `select` must rename.
+- **`\0` `\b` `\f` `\uXXXX` become valid escapes** — previously
+  `InvalidEscape`; the only source-visible change.
+
 ## [0.0.11] - T01-T08 implemented (Cartographer Ant 🗺️)
 
 > T01-T08 implemented and green: `map` type + literals + `std.map` intrinsics

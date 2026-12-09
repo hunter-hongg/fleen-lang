@@ -118,8 +118,9 @@ Design notes (D3):
   of every string, and is found at `Ok(0)`.
 - `replace` never splits a scalar value and an empty `from` is a no-op —
   deliberately not Rust's insert-at-every-boundary behavior.
-- `substring` / `slice` / `chars` are **not** provided in 0.0.9 (deferred to
-  the 0.1.0 string work); neither is iterating a string with `for`.
+- `substring` / `slice` / `chars` are **not** provided in 0.0.9 (they arrive in
+  0.1.0); neither is iterating a string with `for` (`for` over `string` stays
+  0.1.1).
 
 ## 13.3 std.num — numbers
 

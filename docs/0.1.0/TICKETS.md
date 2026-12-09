@@ -1,0 +1,630 @@
+# 0.1.0 — Feature-Completion Release (Tickets)
+
+> Companion to `docs/0.1.0/PLAN.md`. One card = one unit of work, closed with
+> tests. Decisions referenced here (D1–D12, D13–D17, D18–D25,
+> D26–D32) are **settled at planning level** (PLAN §1); a card may reopen
+> one only by adding a new decision entry, not by editing it silently.
+>
+> **Status**: planning complete; **no card started**.
+>
+> **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
+> `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
+> `Select` 0xD0), one new `FieldTypeTag` (`Tuple = 14`), no new table.
+> Version **v10 by the generalized content-driven rule** (PLAN §2): a module
+> is v10 iff its MIR contains at least one of `MapSet` / `TupleNew` /
+> `ChanClose` / `Select`; every other module stays at its 0.0.11 version and
+> is byte-identical. Every card that touches a shared path keeps
+> non-feature behavior byte-identical; the full e2e suite is the standing
+> regression net and must stay green with unchanged output throughout.
+>
+> **Regression-test-first rule** (SPEC §7) applies to the two
+> source-visible changes: `select` becoming a reserved word (board D) and
+> the four escapes `\0` `\b` `\f` `\uXXXX` becoming valid (board C). The
+> pinning fixtures are written at the merge-base before the lexer change,
+> then flipped to the expected new behavior in the same commit (the 0.0.11
+> T01 precedent).
+>
+> **Boards are order-independent** at the card level except where a card
+> names an explicit dependency (e.g. B-T09 depends on A-T12). Within a
+> board, cards are ordered by dependency.
+
+---
+
+## Board A — Tuples (15 cards)
+
+### A-T01 — Decision recap + PLAN.md landing (D1–D12)
+
+- [ ] Verify the 12 decisions in PLAN §1 Board A are complete and
+      non-overlapping (D2's legacy-function-type ambiguity is the
+      load-bearing one — it must name the syntactic disambiguator, the
+      presence of `->`).
+- [ ] Land `docs/0.1.0/PLAN.md` (already drafted at planning time — this
+      card closes when the PLAN is committed).
+- [ ] Confirm the 0.1.0 / 0.1.1 split table (PLAN §0.1) covers every
+      historical "deferred to 0.1.0" item in `docs/0.0.2`–`docs/0.0.11`.
+
+### A-T02 — EBNF: tuple literal, tuple type, tuple pattern, destructuring binding
+
+- [ ] `docs/SYNTAX.ebnf` gains: `tuple_expr = "(" expr "," expr ("," expr)* ")"`,
+      `tuple_type = "(" type "," type ("," type)* ")"`,
+      `tuple_pattern = "(" pattern "," pattern ("," pattern)* ")"`,
+      and the destructuring-binding statement form `tuple_pattern "=" expr ";"`.
+- [ ] Note the D1 rule (`n ≥ 2`; `(e)` is grouping) and the D2 rule
+      (`(T₁, …, Tₙ) -> T` stays a function type) in the EBNF comments.
+- [ ] The `for` loop-variable position gains an **irrefutable pattern** slot
+      (D17) — `for (k, v) in expr { … }`.
+
+### A-T03 — Lexer: no change, but regression-pins
+
+- [ ] Confirm no lexer change is needed (`(` `)` `,` `.` digits all exist).
+- [ ] **Regression-first** (the `\0`/`\b`/`\f`/`\uXXXX` pins live in board C,
+      not here — board A has no lexer-visible change): no action beyond
+      confirming.
+
+### A-T04 — Parser: tuple literal / tuple type / tuple pattern / destructuring binding
+
+- [ ] `Expr::Tuple(Vec<Expr>)` with `n ≥ 2` enforced at parse (a single
+      `(e)` stays `Expr::Group`); a parse error
+      `TupleNeedsAtLeastTwoElements` for the `()` spelling when it appears
+      where an expression is expected (the `()` = `unit` alias is accepted
+      only in **type** position, D3 — a parser-level distinction).
+- [ ] `Type::Tuple(Vec<Type>)` with the D2 disambiguator: a parenthesized
+      type list followed by `->` parses as the legacy function type; without
+      `->` it parses as `Type::Tuple`.
+- [ ] `Pattern::Tuple(Vec<Pattern>)` joining the 0.0.7 recursive pattern
+      grammar.
+- [ ] The destructuring-binding statement `(pattern) = expr;` — parsed as a
+      new `Stmt::Destructure { pattern, expr, span }`, distinct from
+      `Stmt::Assign`.
+- [ ] The `for` loop-variable irrefutable-pattern slot (D17 dependency).
+
+### A-T05 — AST nodes
+
+- [ ] `ExprTuple { elements: Vec<Expr>, span }`, `TypeTuple { elements:
+      Vec<Type>, span }`, `PatternTuple { elements: Vec<Pattern>, span }`,
+      `StmtDestructure { pattern: Pattern, expr: Expr, span }`.
+- [ ] Every node carries a `Span` (SPEC §5).
+- [ ] `Box` for recursive elements; `Vec` for the element list.
+
+### A-T06 — Resolver: tuple pattern names, `DuplicateBinding`
+
+- [ ] A tuple pattern's binding names are collected and checked for
+      duplicates **within the pattern** (`DuplicateBinding`, the 0.0.7
+      precedent).
+- [ ] A destructuring binding `(a, b) = expr;` introduces each name as a
+      fresh binding; a name already bound in scope makes the statement an
+      assignment (D12) — the resolver distinguishes the two cases and
+      reports `DestructureMixedNewExisting` for a mix.
+- [ ] A `for (k, v) in …` loop variable's names join the loop scope
+      (D17).
+
+### A-T07 — Typeck: tuple type, field index, `is_copy`
+
+- [ ] Type inference for `Expr::Tuple` → `Type::Tuple` of the element types.
+- [ ] Field access `t.i`: `i` must be a valid index into the tuple arity;
+      out-of-range is `TupleIndexOutOfRange` (compile-time when the arity is
+      statically known — always, since tuple arity is part of the type).
+- [ ] `is_copy((T₁, …, Tₙ)) = conjunction of elements` (D5); the
+      argument-dependent rule (0.0.7 D2) carries over for tuples containing
+      type-parameter elements.
+- [ ] `()` in type position unifies with `unit` (D3).
+
+### A-T08 — Typeck: `==` and `as string` rejections
+
+- [ ] `==` on a tuple → `EqNotComparable` (D7); hint: "deep equality
+      arrives with 0.1.1".
+- [ ] `as string` on a tuple → `ToStrUnsupported` (D8); also rejected as
+      an interpolation operand (`InterpUnsupportedType`, 0.0.10 D5
+      extension).
+
+### A-T09 — Typeck: tuple in map K/V slots
+
+- [ ] Tuple as map **key** → `MapKeyNotComparable` (the whitelist
+      `{int, bool, string}` is unchanged, D9).
+- [ ] Tuple as map **value** → accepted iff every element is Copy; otherwise
+      `MapValueNotOwned` (D9). The element-Copy check reuses the D5
+      `is_copy` rule.
+
+### A-T10 — Lower: `TupleNew` / `TupleGet`; tuple pattern attempt chain
+
+- [ ] `TupleNew` lowering: evaluate each element in source order, then emit
+      `TupleNew n`.
+- [ ] `TupleGet` lowering for `t.i`: evaluate `t`, push the index `i`, emit
+      `TupleGet`.
+- [ ] Tuple pattern in `choose`: reuse the 0.0.7 attempt chain — a
+      `TupleIs` guard then one `TuplePayload` per bound position (the same
+      slot discipline as `EnumIs` / `EnumPayload`).
+- [ ] The destructuring binding `(pattern) = expr;` lowers to: evaluate
+      `expr` once into a temp slot, then one field read per position (D6:
+      Copy → copy; owned → deep copy).
+
+### A-T11 — Bytecode v10: the four tuple opcodes + `FieldTypeTag::Tuple`
+
+- [ ] `TupleNew` **`0xA7`**: operand `u16 n`, stack `−n+1`. Verify checks
+      `n ≥ 2` (D1). VM pushes a fresh `Tuple` value.
+- [ ] `TupleGet` **`0xA8`**: stack `t i → v`. Verify checks the index
+      operand `0 ≤ i < n` when the arity is known from the type table.
+      Runtime re-check (`TupleIndexOutOfRange`).
+- [ ] `TupleIs` **`0xA9`**: stack `t → t` (peek, always true — the attempt
+      chain's slot-filler, mirroring `EnumIs`).
+- [ ] `TuplePayload` **`0xAA`**: stack `t → v` (the value form of
+      `TupleGet`, mirroring `EnumPayload`).
+- [ ] `FieldTypeTag::Tuple = 14` in `fleen-compiler/src/codegen/bytecode.rs`
+      (alongside `Map = 13`); the `.flnc` reader accepts `{0..=14}`.
+- [ ] The `Tuple` runtime value is **not serialized** (the `Map` / `Enum`
+      posture).
+- [ ] The v10 content-driven trigger set includes `TupleNew` (PLAN §2).
+
+### A-T12 — Lower: destructuring binding
+
+- [ ] `StmtDestructure` lowers to: evaluate `expr` into a temp slot; for
+      each pattern position, emit the field read (a tuple position reads
+      with `TupleGet`; a nested enum position reuses the 0.0.7 attempt
+      chain); bind the result.
+- [ ] The assignment form (D12, all names pre-bound) lowers to field
+      reads followed by ordinary assignments into the existing slots.
+- [ ] This card is the dependency for B-T09 (`for (k, v)`).
+
+### A-T13 — Tuple invalid fixtures
+
+- [ ] `tests/typeck/invalid/tuple_eq.fln` (`EqNotComparable`).
+- [ ] `tests/typeck/invalid/tuple_tostring.fln` (`ToStrUnsupported`).
+- [ ] `tests/typeck/invalid/tuple_as_map_key.fln` (`MapKeyNotComparable`).
+- [ ] `tests/typeck/invalid/tuple_index_oob.fln` (`TupleIndexOutOfRange`).
+- [ ] `tests/typeck/invalid/tuple_bad_field.fln` (named access `t.x` — the
+      diagnostic is the field-not-found form, not `TupleIndexOutOfRange`).
+- [ ] `tests/typeck/invalid/tuple_owned_in_map.fln`
+      (`MapValueNotOwned`).
+- [ ] `tests/parser/invalid/tuple_single.fln` (`(1)` is grouping, not a
+      one-tuple — the fixture asserts `(1)` still means "the expression `1`").
+- [ ] `tests/resolver/invalid/destructure_dup.fln` (`DuplicateBinding`).
+- [ ] `tests/resolver/invalid/destructure_mixed.fln`
+      (`DestructureMixedNewExisting`).
+- [ ] `tests/parser/invalid/destructure_refutable.fln`
+      (`NonExhaustiveDestructure` — a refutable enum pattern in a
+      destructuring binding).
+
+### A-T14 — Tuple valid e2e
+
+- [ ] `tests/e2e/valid/tuple_demo.fln` + `.expected`: construct, index,
+      pass to a function, return from a function.
+- [ ] `tests/e2e/valid/tuple_pattern.fln` + `.expected`: `choose` over a
+      tuple scrutinee with a nested enum pattern inside.
+- [ ] `tests/e2e/valid/tuple_destructure.fln` + `.expected`: the
+      destructuring binding, both the Copy-tuple and owned-tuple paths.
+- [ ] `tests/e2e/valid/tuple_copy_vs_owned.fln` + `.expected`: `is_copy`
+      behavior difference observable through a function that takes the tuple
+      by value.
+
+### A-T15 — 0.0.7 pattern regression (tuple must not break choose)
+
+- [ ] The full existing `choose` exhaustiveness suite stays green.
+- [ ] A tuple pattern's arity must not leak into enum exhaustiveness (an
+      `enum` scrutinee's arms are unaffected by tuple pattern presence
+      elsewhere in the same function).
+- [ ] A tuple pattern nested inside an enum payload pattern
+      (`when Ok((a, b))`) works — the 0.0.7 nested-pattern rule extended to
+      tuples.
+
+---
+
+## Board B — Map mutable write + iteration (9 cards)
+
+### B-T01 — Decision recap: `m[k] = v` (D13–D16)
+
+- [ ] Confirm D13 (upsert), D14 (place requirement), D15 (no `Result` on
+      write), D16 (value-slot ownership rule) are complete.
+- [ ] Confirm the breaking-set does **not** include `m[k] = v` (it is new
+      syntax, additive).
+
+### B-T02 — Decision recap: `std.map.entries` + tuple (D17)
+
+- [ ] Confirm D17 (`entries` returns `[(K, V)]`, the ninth `std.map`
+      intrinsic; `for x in m` stays 0.1.1).
+- [ ] Confirm the `for` loop-variable irrefutable-pattern slot (board A
+      dependency) is the mechanism, not a `for`-over-user-type protocol.
+
+### B-T03 — Parser: assignment LHS with an index suffix
+
+- [ ] The assignment LHS accepts `expr[index] = rhs;` where `expr` is a
+      place. Reuses the `AssignIndex` path (`fleen-compiler/src/lower/
+      slots.rs`); the parser emits `AssignIndex { target, index, rhs }`.
+- [ ] The array case `a[i] = v` is unchanged (existing behavior); the map
+      case is dispatched by the target's type at typeck.
+
+### B-T04 — Typeck: `MapValueNotOwned` + place check
+
+- [ ] The map-case write checks the target is a **place** (mutable local /
+      mutable global); otherwise `MapIndexAssignNonPlace` (D14).
+- [ ] The value-slot rule extends to the write: `Future` / `channel` /
+      `ptr` values are `MapValueNotOwned` (D16).
+- [ ] The key type is re-checked against the whitelist (the write cannot
+      introduce a non-whitelist key).
+
+### B-T05 — Lower: `MapSet`
+
+- [ ] `m[k] = v` lowers to: evaluate `m` (the place's address), evaluate
+      `k`, evaluate `v` (with the ordinary ownership transfer rules), emit
+      `MapSet`.
+- [ ] The array case still lowers to `ArrSet` (unchanged).
+
+### B-T06 — Bytecode v10: `MapSet` + verify + VM
+
+- [ ] `MapSet` **`0xA6`**: stack `m k v → m`. Upsert semantics in the VM
+      (key present → overwrite in place; absent → append at tail,
+      insertion order preserved).
+- [ ] Verify checks the stack shape (`pops 3, pushes 1`).
+- [ ] The v10 content-driven trigger set includes `MapSet` (PLAN §2).
+
+### B-T07 — std: `std.map.entries` (ninth intrinsic)
+
+- [ ] `std.map.entries(m) -> [(K, V)]` VM intrinsic; returns the entries in
+      insertion order as an array of 2-tuples.
+- [ ] `std/map.fln` documentation gains the `entries` entry (and the `for
+      (k, v)` example).
+- [ ] The builtins table (`fleen-compiler/src/typeck/builtins.rs`) gains the
+      schematic signature.
+- [ ] The VM implementation (`fleen-vm/src/`) gains the intrinsic; no new
+      opcode (it is a `Call std.map.entries`).
+
+### B-T08 — Map-write invalid + valid fixtures
+
+- [ ] `tests/typeck/invalid/map_set_non_place.fln`
+      (`MapIndexAssignNonPlace`).
+- [ ] `tests/typeck/invalid/map_set_owned_violation.fln`
+      (`MapValueNotOwned` — a `channel` value in the `V` slot).
+- [ ] `tests/e2e/valid/map_mutable.fln` + `.expected`: upsert overwrite,
+      upsert insert, insertion-order preservation observable through
+      `std.map.keys`.
+
+### B-T09 — `for (k, v)` valid e2e (depends on A-T12)
+
+- [ ] `tests/e2e/valid/map_entries_for.fln` + `.expected`:
+      `for (k, v) in std.map.entries(m) { … }` walks the map in insertion
+      order; the loop body uses both `k` and `v`.
+- [ ] `tests/e2e/valid/map_entries_empty.fln` + `.expected`: `entries` of
+      an empty map is `[]`; the loop body does not run.
+
+---
+
+## Board C — String escapes + intrinsics (7 cards)
+
+### C-T01 — Decision recap (D18–D25)
+
+- [ ] Confirm the four escapes, `\u` strictness, the `\xHH` drop, the three
+      intrinsics' signatures, the `Result` failure mode, and the zero-opcode
+      rule are complete.
+
+### C-T02 — Lexer: the four escapes (regression-first)
+
+- [ ] **Regression-first**: pin today's `InvalidEscape` for `\0` `\b` `\f`
+      `\uXXXX` at the merge-base (four fixtures, one per escape), then flip
+      to the expected acceptance in the same commit.
+- [ ] `\0` → `U+0000`, `\b` → `U+0008`, `\f` → `U+000C` (D18).
+- [ ] `\uXXXX` → exactly four hex digits (D19). A surrogate-range code
+      point (`D800`–`DFFF`) is `InvalidEscape`. Fewer than four hex digits
+      or a non-hex digit is `InvalidEscape`.
+- [ ] `\xHH` remains `InvalidEscape` (D20) — a fixture pins this stays an
+      error.
+
+### C-T03 — `substring` / `slice` / `chars` intrinsics
+
+- [ ] `std.str.substring(s, start, end) -> Result[string, string]`
+      (end-exclusive, scalar indices, D21).
+- [ ] `std.str.slice(s, start, len) -> Result[string, string]` (D22).
+- [ ] `std.str.chars(s) -> [string]` (D23).
+- [ ] The builtins table gains the three signatures; the VM gains the three
+      implementations. No new opcode (D25).
+
+### C-T04 — `std/str.fln` documentation
+
+- [ ] `std/str.fln` gains doc comments for the three new intrinsics,
+      following the 0.0.9 T05 batch template (signature + failure mode +
+      a one-line example).
+
+### C-T05 — String invalid fixtures
+
+- [ ] `tests/lexer/invalid/escape_bad_u.fln` (surrogate `D800`).
+- [ ] `tests/lexer/invalid/escape_short_u.fln` (`\u00` + EOF).
+- [ ] `tests/lexer/invalid/escape_x.fln` (`\x41` is still `InvalidEscape`).
+- [ ] `tests/e2e/invalid/str_substring_reversed.fln` + `.exit` + `.stderr`
+      (the `Err` path surfaces through `?` or `choose`).
+- [ ] `tests/e2e/invalid/str_slice_oob.fln` + `.exit` + `.stderr`.
+
+### C-T06 — String valid e2e
+
+- [ ] `tests/e2e/valid/string_escapes.fln` + `.expected`: a string built
+      with `\0` `\b` `\f` `\uXXXX` prints its `std.str.len` (scalar count,
+      not byte count).
+- [ ] `tests/e2e/valid/str_substring.fln` + `.expected`: the `Ok` path, the
+      `start == end` empty path.
+- [ ] `tests/e2e/valid/str_chars.fln` + `.expected`: `chars("") == []`; a
+      multi-scalar string splits per scalar (a ZWJ emoji sequence splits —
+      the D23 documented behavior).
+
+### C-T07 — DESIGN §18 roadmap row narrowing
+
+- [ ] `docs/DESIGN.md` §18's 0.1.0 row drops `\xHH` from the escape list
+      (D20) and points at `docs/0.1.0/PLAN.md` board C.
+
+---
+
+## Board D — Channel `close` + `select` (10 cards)
+
+### D-T01 — Decision recap (D26–D32)
+
+- [ ] Confirm `close` semantics (idempotent, `recv` EOF returns `unit`,
+      `send` rejects), the `unit`-sentinel choice over `Result` (D27), and
+      the `select` tag semantics (D29).
+
+### D-T02 — Bytecode slot confirmation
+
+- [ ] Confirm `0xCF` (ChanClose) and `0xD0` (Select) are free in BYTECODE.md
+      §4.2 (both sit in reserved groups; verified at planning time).
+- [ ] Confirm neither aliases an operand byte of an existing instruction in
+      a way that breaks the structural MIR-scan version trigger (the 0.0.8
+      D16 / 0.0.11 D7 concern).
+
+### D-T03 — Lexer: `select` reserved word (regression-first)
+
+- [ ] **Regression-first**: pin today's behavior (a program that names a
+      binding / type / function `select` compiles) at the merge-base, then
+      flip to the expected rejection in the same commit (§0.3 breaking set).
+- [ ] `select` becomes `TokenKind::Select`; joins `is_keyword()` /
+      `keyword_str()`; joins the ASI `can_start_stmt` set (it can begin a
+      `select { … }` expression statement).
+- [ ] `close` is **not** a keyword (D28) — it stays `std.concurrent.close`.
+
+### D-T04 — Parser: `select { when … otherwise … }`
+
+- [ ] `ExprSelect { arms: Vec<(Expr /*channel*/, Block)>, otherwise:
+      Option<Block>, span }`.
+- [ ] Each arm's condition is a channel place expression; the arm body is a
+      block. `otherwise` is optional.
+- [ ] The whole `select` is an expression returning `int` (D29).
+
+### D-T05 — Resolver + typeck: `select`
+
+- [ ] Each arm's condition must be a channel place (a mutable local /
+      global / parameter of channel type); otherwise
+      `SelectNonChannelPlace`.
+- [ ] All arm bodies must have the same type (they all evaluate to the
+      `int` tag — the arm bodies are statements that end in the tag
+      expression; typeck enforces the tag-returning convention). Arm-type
+      mismatch is `SelectArmTypeMismatch`.
+- [ ] The `otherwise` arm, when present, also returns the tag (`-1`).
+
+### D-T06 — Lower / CFG: `Select`
+
+- [ ] `Select` lowers to a CFG block that emits `Select n` (the arm count),
+      then a jump table over the tag; each arm's body is a CFG block; the
+      `otherwise` arm is the default target.
+- [ ] No-ready-and-no-`otherwise` lowers to the suspension path (the same
+      `Suspend` machinery as `recv` on an empty channel, 0.0.4 T07a).
+
+### D-T07 — Bytecode v10: `ChanClose` + `Select` + verify
+
+- [ ] `ChanClose` **`0xCF`**: stack `ch → unit`. Verify checks the stack
+      shape.
+- [ ] `Select` **`0xD0`**: operand `u16 n`, then `n` channel operands are
+      popped (`−n+1`); pushes the `int` tag. Verify checks `n ≥ 1` and the
+      stack shape.
+- [ ] Both are rejected in v1–v9 modules (`OpcodeNotAllowedInVersion`).
+- [ ] The v10 content-driven trigger set includes both (PLAN §2).
+
+### D-T08 — VM: closed-channel state, EOF sentinel, `SendOnClosedChannel`
+
+- [ ] A channel value gains a `closed: bool` flag (set by `ChanClose`,
+      idempotent).
+- [ ] `send` on a closed channel → runtime error `SendOnClosedChannel`.
+- [ ] `recv` on a closed channel: drains residuals first; once empty,
+      returns `unit` (D26). The `recv` signature in the type system is
+      unchanged (D27) — the `unit` sentinel is a runtime fact, and the
+      `RecvOnClosedChannelTypeMismatch` backstop fires only when a
+      closed-drained `unit` flows into a `T`-typed slot.
+- [ ] `select` polls each arm's channel for readiness (D30); the first
+      ready arm in declaration order wins; no-ready + `otherwise` → tag
+      `-1`; no-ready + no `otherwise` → suspend (D30).
+
+### D-T09 — Concurrency invalid fixtures
+
+- [ ] `tests/e2e/invalid/send_on_closed.fln` + `.exit` + `.stderr`
+      (`SendOnClosedChannel`).
+- [ ] `tests/e2e/invalid/select_deadlock.fln` + `.exit` + `.stderr`
+      (`ChannelDeadlock` — every task blocked in a no-`otherwise` `select`,
+      D32).
+- [ ] `tests/e2e/invalid/recv_type_mismatch.fln` + `.exit` + `.stderr`
+      (`RecvOnClosedChannelTypeMismatch` backstop).
+- [ ] `tests/typeck/invalid/select_non_channel.fln`
+      (`SelectNonChannelPlace`).
+- [ ] `tests/typeck/invalid/select_arm_type_mismatch.fln`
+      (`SelectArmTypeMismatch`).
+- [ ] `tests/resolver/invalid/select_reserved.fln` (the regression pin: a
+      binding named `select`).
+
+### D-T10 — Concurrency valid e2e
+
+- [ ] `tests/e2e/valid/select_demo.fln` + `.expected`: two channels, one
+      producer each, a `select` consumer that merges them; the output order
+      is deterministic (declaration-order tiebreak).
+- [ ] `tests/e2e/valid/select_otherwise.fln` + `.expected`: the
+      `otherwise` arm taken when no channel is ready.
+- [ ] `tests/e2e/valid/close_drain.fln` + `.expected`: a producer closes,
+      the consumer drains the residuals then observes the `unit` EOF.
+
+---
+
+## Board E — Documentation refactor (10 cards)
+
+### E-T01 — `docs/0.1.0/PLAN.md` (done at planning time)
+
+- [ ] Landed with decisions D1–D12 / D13–D17 / D18–D25 / D26–D32,
+      the 0.1.0/0.1.1 split table (§0.1), the version-semantics note (§0.2),
+      the breaking set (§0.3), the bytecode v10 section (§2), and the test
+      matrix (§5).
+
+### E-T02 — `docs/0.1.0/TICKETS.md` (this file)
+
+- [ ] Landed with 57 cards. This card closes when the last implementation
+      card closes and the release is cut.
+
+### E-T03 — `docs/DESIGN.md` §17 Feature Matrix
+
+- [ ] Add a `0.1.0` column.
+- [ ] Mark `✅` in the `0.1.0` column for: tuples, map mutable write,
+      `std.map.entries`, string escapes (`\0`/`\b`/`\f`/`\uXXXX`),
+      `substring`/`slice`/`chars`, channel `close`, channel `select`.
+- [ ] `Generics (function-level)` and `Operator overloading` move their
+      `❌` marker from `(0.1.0)` to `(0.1.1)`.
+
+### E-T04 — `docs/DESIGN.md` §18 Roadmap
+
+- [ ] The `0.1.0` row is rewritten to the four boards (tuples / map
+      mutable + `entries` / string escapes + intrinsics / channel `close` +
+      `select`) with a pointer to `docs/0.1.0/PLAN.md`.
+- [ ] A new `0.1.1` row lists the abstraction machinery: function-level
+      generics / traits / `impl` / operator overloading / closures /
+      recursive types revisit / full `as` matrix / file I/O / `for` over
+      user types / lazy iterators.
+- [ ] `\xHH` is dropped from the escape list (D20, board C-T07).
+
+### E-T05 — `SPEC.md` §15 Feature Matrix
+
+- [ ] Mirror E-T03: the `0.1.0` column + the `Generics`/`Operator
+      overloading` rows move to `(0.1.1)`.
+
+### E-T06 — `SPEC.md` §13 Versioning + §14 roadmap cards
+
+- [ ] §13: `0.1.0` joins the released-version list once the release is cut.
+- [ ] §14: a new `**0.1.0 goal**` card (the four boards) is added; the
+      existing `**0.0.x goal**` cards are unchanged; a `**0.1.1 goal**`
+      card is added for the abstraction machinery.
+- [ ] The version-semantics note (PLAN §0.2) is reflected: 0.1.x is **not**
+      a semver stability promise; 1.0.0 is.
+
+### E-T07 — `docs/BYTECODE.md`
+
+- [ ] §2: `FieldTypeTag::Tuple = 14` in the tag table.
+- [ ] §4.2: the seven new opcode slots are removed from the reserved groups
+      (`0xA6–0xAA` and `0xCF–0xD0`).
+- [ ] §5.20 `MapSet`, §5.21 `TupleNew`, §5.22 `TupleGet`, §5.23 `TupleIs` /
+      `TuplePayload`, §5.24 `ChanClose`, §5.25 `Select`.
+- [ ] §8 verify: the v10 opcode range checks.
+- [ ] §9: the v10 row in the version-evolution table, with the
+      **generalized** content-driven rule (four triggers).
+- [ ] The header "v0.1.0 additions" note.
+
+### E-T08 — `docs/SYNTAX.ebnf`
+
+- [ ] Tuple literal / tuple type / tuple pattern / destructuring binding
+      (A-T02 dependency).
+- [ ] `select` expression (D-T04 dependency).
+- [ ] The four escapes in the string-literal production (C-T02 dependency).
+- [ ] The `for` loop-variable irrefutable-pattern slot (D17).
+
+### E-T09 — `CHANGELOG.md [0.1.0]` + version bump
+
+- [ ] `CHANGELOG.md` gains a `[0.1.0]` section: the four boards, the seven
+      opcodes, `FieldTypeTag::Tuple`, the two breaking changes (`select`
+      reserved; four escapes now valid), and the version-semantics note
+      (PLAN §0.2) at the top of the section.
+- [ ] `Cargo.toml` `version = "0.1.0"`.
+- [ ] `std/VERSION` → `0.1.0`.
+- [ ] `scripts/check-versions.sh` passes (five-place agreement: `Cargo.toml`
+      / `std/VERSION` / `CHANGELOG` / `release/` / `lang_docs/`).
+
+### E-T10 — `lang_docs/0.1.0/{en,zh}/`
+
+- [ ] Copy `lang_docs/0.0.11/{en,zh}/` to `lang_docs/0.1.0/{en,zh}/`
+      (16 chapters each).
+- [ ] `01-lexical-structure.md`: the four escapes.
+- [ ] `04-types.md`: the tuple type (literal, `is_copy`, `==`/`as string`
+      rejections, map-slot rules); the map K/V table row for tuples.
+- [ ] `05-operators.md`: `m[k] = v`; the tuple field access `t.i`.
+- [ ] `06-control-flow.md`: `for (k, v) in std.map.entries(m)`; the
+      destructuring binding.
+- [ ] `11-channels.md`: `std.concurrent.close`; the `select` expression; the
+      `unit` EOF sentinel.
+- [ ] `13-standard-library.md`: `std.map.entries`; `std.str.substring` /
+      `slice` / `chars`.
+- [ ] `15-appendix.md`: the new diagnostics (`EqNotComparable` tuple row,
+      `ToStrUnsupported` tuple row, `TupleIndexOutOfRange`,
+      `DestructureMixedNewExisting`, `NonExhaustiveDestructure`,
+      `MapIndexAssignNonPlace`, `SelectNonChannelPlace`,
+      `SelectArmTypeMismatch`, `SendOnClosedChannel`,
+      `RecvOnClosedChannelTypeMismatch`, `OpcodeNotAllowedInVersion` v10
+      rows).
+- [ ] **Historical-version references updated in the 0.1.0 copy only**: the
+      0.0.11 strings "deep `==` arrives with 0.1.0" → "0.1.1";
+      "the 0.1.0 string work" → "the 0.1.0 string intrinsics are here; the
+      `for`-over-`string` decision is 0.1.1"; "推迟到 0.1.0 的字符串" →
+      "已在 0.1.0 提供 substring/slice/chars；for over string 仍在 0.1.1".
+
+---
+
+## Historical-PLAN annotations (optional, 3 cards)
+
+> The historical PLAN / TICKETS files are **immutable decision records** and
+> are not edited (PLAN §0.1). These cards add a short **append-only
+> annotation** at the end of each file pointing at the split; they are
+> optional and can be skipped without blocking the release.
+
+### H-T01 — `docs/0.0.2`–`docs/0.0.11/PLAN.md` end-of-file annotation
+
+- [ ] Append a one-paragraph note: "The historical 'deferred to 0.1.0' items
+      in this plan were split at 0.1.0 planning time — see
+      `docs/0.1.0/PLAN.md §0.1`. Items needing generics/traits/closures
+      moved to 0.1.1; items needing no abstraction machinery landed in 0.1.0."
+
+### H-T02 — `docs/0.0.2`–`docs/0.0.11/TICKETS.md` end-of-file annotation
+
+- [ ] Same note as H-T01, pointing at the same section.
+
+### H-T03 — `docs/0.0.3/TICKETS.md` specific 0.1.0 lines
+
+- [ ] `docs/0.0.3/TICKETS.md:973` (`version = "0.1.0"` in a `flint.toml`
+      example) and `:1259` (the "0.1.0" carries list) get a one-line
+      bracketed annotation: `[0.1.0 split: see docs/0.1.0/PLAN.md §0.1]`.
+
+---
+
+## Release / CI (3 cards)
+
+### R-T01 — Release pipeline + `release/0.1.0/`
+
+- [ ] Cut the `v0.1.0` tag; the six-target release pipeline (0.0.5 T09)
+      builds the archives.
+- [ ] `release/0.1.0/` mirrors the 0.0.11 layout (the previous version's
+      `RELEASE_NOTES.md` + archives + `meta.json`).
+- [ ] `scripts/check-smoke-targets.sh` passes on all six targets.
+
+### R-T02 — Website roadmap regeneration
+
+> NOTE: the content-correctness portion (the stale "0.1.0 之后" trio label) was
+> done EARLY, ahead of the release, because the label was wrong the moment
+> 0.1.0's scope was re-homed (Generics / overloading / FFI → 0.1.1) — see
+> L2. The regeneration is repeated here at the release so the timeline also
+> picks up the freshly cut `release/0.1.0/` node.
+
+- [x] `website/src/config/roadmap.js` is regenerated by
+      `website/scripts/roadmap.js` (not hand-edited — the file header says
+      "Do not edit by hand"). *(done early; re-run at the release)*
+- [x] The `POST_010` constant (`website/scripts/roadmap.js`) is renamed
+      to `POST_011` (the `post010` OUTPUT field name is kept, so the config
+      shape is unchanged) — its items (Generics /
+      Operator overloading / FFI) are now "0.1.1 or later", not "0.1.0 or
+      later".
+- [x] `RoadmapContent.astro`'s "0.1.0 之后" / "After 0.1.0" copy becomes
+      "0.1.1 之后" / "After 0.1.1" (and `nextBody` now names 0.1.0 as the
+      feature-completion set).
+- [x] `website/tests/roadmap.mjs` passes (import updated to `POST_011`); the
+      full `npm test` suite is 95/95 (the 8 `build-docs` failures this work
+      surfaced were caused by `docs/0.1.0/PLAN.md` not yet using the repo
+      convention of `### D<n>` decision headings — fixed by renumbering the
+      32 board cards to a continuous D1–D32).
+
+### R-T03 — Version-consistency gate
+
+- [ ] `scripts/check-versions.sh` passes (the five-place agreement).
+- [ ] `cargo fmt --check` / `cargo clippy -- -D warnings` / `cargo test` /
+      `cargo doc --no-deps` all pass (SPEC §2 build checks).

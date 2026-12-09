@@ -1,0 +1,567 @@
+# 0.1.0 — The Feature-Completion Release
+
+> **Codename**: to be settled at the release gate (lineage 0.0.1 Swift Fox 🦊,
+> 0.0.2 Hermit Crab 🐚, 0.0.3 Busy Beaver 🦫, 0.0.4 Patient Ants 🐜, 0.0.5
+> Careful Hedgehog 🦔, 0.0.6 Busy Beaver 🦫, 0.0.7 Mantis Shrimp 🦐, 0.0.8
+> Cheeky Hamster 🐹, 0.0.9 Mending Weaverbird 🪡, 0.0.10 Loom Spider 🕸️,
+> 0.0.11 Cartographer Ant 🗺️).
+>
+> **Goal**: the last feature release before the abstraction machinery. Four
+> boards — **tuples**, **map mutable write + iteration**, **string escape +
+> intrinsic completion**, and **channel `close` + `select`** — close every
+> item the historical 0.0.x roadmaps parked under the label "0.1.0" **that
+> does not depend on generics / traits / closures**. Bytecode moves to **v10**
+> via the content-driven rule: a module is v10 iff it encodes at least one of
+> `TupleNew` / `MapSet` / `ChanClose` / `Select`; every module that touches
+> none of the four stays v8/v9 and byte-identical to 0.0.11.
+>
+> **Theme**: fill the remaining structural gaps the language feels in daily
+> use — composite destructuring (`(a, b) = expr`), an in-place map write, a
+> way to walk a map with `for`, the four missing scalar escapes, the three
+> missing string intrinsics, and the two missing channel operations — without
+> opening the generics / traits / closures box.
+
+---
+
+## 0. Relationship to adjacent versions
+
+| Version | Scope |
+|---------|-------|
+| 0.0.11 | complete (release publication pending at planning time) |
+| **0.1.0** | **four boards**: (A) tuples — literal, type, pattern, destructuring `let`; (B) map mutable write `m[k] = v` + `std.map.entries` for `for (k, v)`; (C) string — `\0`/`\b`/`\f`/`\uXXXX` escapes + `substring`/`slice`/`chars`; (D) concurrency — channel `close` + `select`. Bytecode v10 by the content-driven rule over four trigger opcodes |
+| 0.1.1 | **the abstraction machinery** — function-level generics / traits / `impl` blocks / operator overloading / closures / recursive types revisit / full `as` conversion matrix / file I/O / `for` over user types / lazy iterators / tuples of arbitrary arity revisit (arity is fixed here) |
+
+### 0.1 Relationship to the historical 0.1.0 label
+
+Every 0.0.x PLAN from 0.0.2 onward carries a line of the shape
+"**0.1.0** = function-level generics / traits / operator overloading / closures
+/ …". Those plans were correct at the time — "0.1.0" was a *label* for "the
+abstraction-machinery release", not a scope.
+
+This release **re-labels** that work: the label "0.1.0" now refers to **this**
+feature-completion release; the abstraction machinery moves to **0.1.1**. The
+historical PLAN files (`docs/0.0.2/PLAN.md` … `docs/0.0.11/PLAN.md`) are
+**immutable decision records** and are not edited; the split is recorded here
+and in `docs/DESIGN.md §18`.
+
+The split rule is mechanical and applies to every historical "deferred to
+0.1.0" item:
+
+| Rule | Destination |
+|------|-------------|
+| Needs **generics, traits, closures, or the deep-`==` recursion rule** | **0.1.1** |
+| Needs **no abstraction machinery** (a new opcode, a new intrinsic, a new escape, a new keyword, a new lowering rule) | **0.1.0** (this release) |
+
+Applied to the historical cards:
+
+| Historical "0.1.0" item | Source | Dest |
+|--------------------------|--------|------|
+| function-level generics `func id<T>(x: T): T` | 0.0.7 D1 | **0.1.1** |
+| traits / `impl` / type-param bounds | 0.0.7 D1/D2 | **0.1.1** |
+| operator overloading | 0.0.7 §8 | **0.1.1** |
+| closures `(x) => …` / free-variable capture | 0.0.8 §8 | **0.1.1** |
+| recursive types revisit (`RecursiveEnum`, recursive struct) | 0.0.6 §8 | **0.1.1** |
+| full `as` conversion matrix (`int as float`, From-like, user conversions) | 0.0.2 §8 | **0.1.1** |
+| user-defined `Drop`; `ref` at local/global/return position | 0.0.2 §8 | **0.1.1** |
+| `for` over user types / iterator protocol | 0.0.3 §8 | **0.1.1** |
+| lazy iterators (`std.collection.iter` generalization) | 0.0.3 §8 | **0.1.1** |
+| file I/O | 0.0.4 §9 | **0.1.1** |
+| `async {}` blocks / `select!` / `join!` fan-out | 0.0.4 §9 | **0.1.1** (needs closures) |
+| multi-thread executor / `Send` | 0.0.4 §9 | **0.1.1** (needs generics) |
+| ptr across channels/await, even in `unsafe` | 0.0.5 §8 | **0.1.1** (needs 0.1.1 cross-task heap) |
+| generic unsafe (`UnsafeCell<T>`) | 0.0.5 §8 | **0.1.1** |
+| `==` on struct / array / enum / `Result` | 0.0.3 §8, 0.0.6 §8 | **0.1.1** (traits) |
+| `map == map`, non-whitelist map keys | 0.0.11 §8 | **0.1.1** (traits) |
+| `for x in m` (map directly as iterable) | 0.0.11 §8 | **0.1.1** (needs `for`-over-user-type protocol) |
+| method-call syntax / method sugar `m.get(k)` | 0.0.3 §8, 0.0.11 §8 | **0.1.1** (traits) |
+| higher-order map helpers `std.map.map`/`filter`/`fold` | 0.0.11 §8 | **0.1.1** (needs closures) |
+| `Result` → std migration | 0.0.7 D9 | **done in 0.0.10** (D1) — no longer a 0.1.x item |
+| **tuples** `(T1, …, Tn)` + destructuring | 0.0.3 §8, 0.0.11 D3 | **0.1.0** (this release, board A) |
+| **mutable map `m[k] = v`** | 0.0.11 D2 | **0.1.0** (board B) |
+| **`for (k, v)` over a map (via `std.map.entries`)** | 0.0.11 D3 | **0.1.0** (board B — via std, no `for`-over-user-type needed) |
+| **extended escapes `\0` `\b` `\f` `\uXXXX`** | 0.0.9 D3, 0.0.10 §8 | **0.1.0** (board C; `\xHH` is **dropped**, see D20) |
+| **`substring` / `slice` / `chars`** | 0.0.9 D3 | **0.1.0** (board C) |
+| **channel `close`** | 0.0.4 §9 ("deferred", not "0.1.0 with traits") | **0.1.0** (board D) |
+| **channel `select`** | 0.0.4 §9 ("deferred") | **0.1.0** (board D) |
+| `for` over `string` | 0.0.9 D5 | **0.1.1** (scalar-vs-string-of-length-1 type decision; `chars` is the 0.1.0 escape hatch) |
+| `\xHH` byte escape | (never actually promised; DESIGN §18 said "extended escapes") | **not planned** (see D20) |
+| FFI | 0.0.2 §8, website roadmap | **post-0.1.1** (unchanged, the website "post-0.1.x" trio) |
+
+### 0.2 Version-semantics note
+
+The 0.0.x → 0.1.x bump is **not** a semver stability promise. `0.1.0` is the
+last feature-completion release of the pre-abstraction era; `0.1.1` carries
+the abstraction machinery; `0.1.2+` continue the incremental cadence. Stable
+API is **1.0.0**, unchanged. The CHANGELOG `[0.1.0]` entry opens with the
+same note so external observers do not read "0.1.0" as "1.0 is near".
+
+### 0.3 Breaking set
+
+Two source-visible breaks, both following the 0.0.9/0.0.10/0.0.11
+reserved-word precedent:
+
+1. **`select` becomes a reserved word** (board D). A program that names a
+   binding / type / function `select` must rename.
+2. **`\0` `\b` `\f` `\uXXXX` become valid escapes** (board C). A string that
+   previously lexed as `InvalidEscape` for one of these sequences now lexes
+   cleanly — the only source-visible change; programs that *relied* on the
+   error (none in the test suite, none in `examples/`) must drop the
+   backslash.
+
+Everything else is additive: tuple literals `(a, b)` could not previously
+parse as an expression (a parenthesized single expression is grouping, D1),
+`m[k] = v` could not previously appear on an assignment LHS, and channel
+`close` / `select` did not exist.
+
+---
+
+## 1. Decisions
+
+### Board A — Tuples (D1–D12)
+
+### D1 — Literal form
+
+`(e₁, e₂, …, eₙ)`, `n ≥ 2`. A parenthesized single
+expression `(e)` is grouping, **not** a one-tuple. There is **no** one-tuple.
+
+### D2 — Type form and the 0.0.8 legacy ambiguity
+
+`(T₁, …, Tₙ)`, `n ≥ 2`.
+The 0.0.8 D4 legacy tuple function type `(int, int) -> int` keeps its
+meaning **when it appears as the LHS of a `->`** in a function-type position.
+In every other type position (parameter annotation, binding annotation,
+struct field, enum payload, `map[K, V]` K/V slot, tuple element) `(int, int)`
+is a **tuple type**. The ambiguity is resolved syntactically by the presence
+of `->`: with `->` it is a function parameter list, without `->` it is a
+tuple.
+
+### D3 — `()` = `unit`
+
+The empty tuple spelling `()` is accepted as an
+alias for `unit`; it does **not** introduce a distinct type.
+
+### D4 — Field access
+
+Positional only: `t.0`, `t.1`, …, `t.(n-1)`.
+Out-of-range is a typeck error (`TupleIndexOutOfRange`). No named access.
+
+### D5 — `is_copy`
+
+`is_copy((T₁, …, Tₙ)) = is_copy(T₁) ∧ … ∧ is_copy(Tₙ)`
+(struct rule, 0.0.3 V02). The argument-dependent rule of 0.0.7 D2 carries
+over: `is_copy` of a tuple with type-parameter elements is decided at the
+use site once the parameters are known.
+
+### D6 — Field read
+
+Copy tuple: reading `t.i` is a **copy**. Owned tuple:
+reading `t.i` is a **deep copy** (struct rule, 0.0.3 D4). The tuple itself is
+never partially moved — `(String, int)`'s `.0` cannot be moved out; use
+`clone` or `move` on the whole tuple.
+
+### D7 — `==` rejected
+
+`EqNotComparable` (same posture as struct / array /
+enum, 0.0.3 §8 / 0.0.6 §8 / 0.0.11 D5). Deep equality waits for the 0.1.1
+traits work.
+
+### D8 — `as string` rejected
+
+`ToStrUnsupported` (same posture as enum,
+0.0.6). Tuple does not stringify.
+
+### D9 — Tuple as map key / value
+
+Rejected in both slots. `K`: the
+whitelist `{int, bool, string}` is unchanged (0.0.11 D5) and a tuple key
+would need deep `==` (0.1.1). `V`: a tuple containing a non-Copy element is
+rejected by `MapValueNotOwned` (board D16 extension); a tuple of all-Copy
+elements is accepted in the `V` slot.
+
+### D10 — Tuple in choose patterns
+
+`(p₁, …, pₙ)` joins the 0.0.7 recursive
+pattern grammar. A tuple pattern is **always exhaustive** for its own arity
+(a tuple has no variants), so exhaustiveness reduces to whether each element
+position's pattern covers its type. Nested enum patterns inside a tuple
+element reuse the 0.0.7 attempt chain; the lowering walks the tuple in order
+with `TupleIs` / `TuplePayload` in the same slot discipline as `EnumIs` /
+`EnumPayload`.
+
+### D11 — Destructuring binding
+
+Fleen's binding is `x = expr;` with no
+keyword (DESIGN §3), so destructuring takes the **declaration-with-pattern**
+form `(a, b) = expr;` — a new binding per pattern position, each immutable
+(the mutability of the declaration site, as today). Each element's value follows D6
+(Copy → copy; owned → deep copy). Binding names must be distinct
+(`DuplicateBinding` on repeat). The form is
+**`(pattern) = expr;`** as a statement, where `pattern` is any 0.0.7
+pattern (tuple, nested enum, or-pattern). A pattern that cannot fail (a
+pure binding pattern) compiles to field reads; a pattern that can fail (an
+enum pattern with a non-wildcard payload) is rejected at the statement
+position with `NonExhaustiveDestructure` — destructuring-binding only
+accepts irrefutable patterns. Use `choose` for the refutable case.
+
+### D12 — No `let` keyword, no mixed new/existing destructuring
+
+Fleen has
+no binding keyword (DESIGN §3), so `(a, b) = expr;` is the destructuring
+form and D11 governs it. Assignment destructuring — `(a, b) = expr;`
+assigning into existing `a`/`b` — is **not** supported in 0.1.0; rebind
+instead. A pattern that mixes new and already-bound names is
+`DestructureMixedNewExisting` (split into two statements).
+
+### Board B — Map mutable write + iteration (D13–D17)
+
+### D13 — `m[k] = v` is upsert
+
+Key present → overwrite the value in place.
+Key absent → append a new entry at the tail (insertion order preserved,
+0.0.11 D8). There is no "key must exist" mode.
+
+### D14 — LHS place requirement
+
+`m` must be a **place expression** — a
+mutable local or a mutable global. `foo()[k] = v` is rejected at typeck
+(`MapIndexAssignNonPlace`). This matches the struct field-write rule
+(0.0.3 V02: "direct field of a local/global only").
+
+### D15 — No `Result` on write
+
+`m[k] = v` is a statement; it does not
+produce a value. Missing-key detection goes through `std.map.contains` /
+`std.map.get` (0.0.11 intrinsics). This matches `ArrSet`'s posture
+(BYTECODE.md §5.13).
+
+### D16 — Value-slot ownership rule extends to the write
+
+The `V` slot
+rejects `Future` / `channel` / `ptr` (0.0.11 D6). The write form
+`m[k] = v` re-checks the same rule at typeck via `MapValueNotOwned`. The
+new value transfers by the ordinary ownership rules — an owned argument
+needs `move`/`clone`, a fresh value transfers naturally.
+
+### D17 — `for (k, v) in std.map.entries(m)`
+
+`std.map.entries(m) ->
+[(K, V)]` is the **ninth** `std.map` intrinsic; it returns an array of
+`n` tuples in insertion order (board A). `for` over `[T]` is unchanged
+(0.0.3 V04); the item type is a tuple and board A's destructuring `let`
+(board D11) applies to the loop variable — the parser accepts
+`for (k, v) in expr { … }` by allowing the loop-variable position to be
+any **irrefutable** pattern. `for x in m` (the map itself as iterable) is
+**not** added — that needs the 0.1.1 `for`-over-user-type protocol
+(0.0.11 §8 carries it there).
+
+### Board C — String escapes + intrinsics (D18–D25)
+
+### D18 — Four new escapes
+
+`\0` → `U+0000`; `\b` → `U+0008`;
+`\f` → `U+000C`; `\uXXXX` → the scalar `U+XXXX`, **exactly** four hex
+digits. A string containing any of these lexes cleanly (today they are
+`InvalidEscape`).
+
+### D19 — `\u` strictness
+
+Exactly four hex digits — `\u{1F600}` and
+`\uXXXX\uYYYY` (a surrogate-pair spelling) are both `InvalidEscape`. A code
+point in the surrogate range `D800`–`DFFF` is `InvalidEscape` (it is not a
+scalar value). Non-ASCII scalars are spelled directly in the source file
+(as today) or via `\uXXXX`.
+
+### D20 — `\xHH` is dropped
+
+The historical "extended escapes" card
+(DESIGN §18) listed `\xHH` alongside `\uXXXX`. **`\xHH` is not added.**
+Rationale: `\xHH` is a *byte* escape while `\uXXXX` is a *scalar* escape,
+and the two cannot coexist without a byte-vs-scalar split running through
+the whole string type. `std.str.len` already counts **Unicode scalars**
+(0.0.3 V06, reaffirmed in `std/str.fln` and `std.str.index_of`), and the
+0.1.0 escape set keeps that invariant uniform. `\xHH` is marked
+**not planned**; if a future release needs byte literals it will add a
+distinct byte-string type rather than overload `string`.
+
+### D21 — `substring(s, start, end) -> Result[string, string]`
+End-exclusive `[start, end)` (matches `range_from(a, b)`, 0.0.3 V04).
+Indices are **Unicode scalar** indices (the same unit `std.str.len`
+counts). `end < start` → `Err("invalid range: <start>..<end>")`. Either
+bound out of `[0, len(s)]` → `Err("index out of range: <n>")`. `start ==
+end` is `Ok("")`.
+
+### D22 — `slice(s, start, len) -> Result[string, string]`
+
+`len < 0` →
+`Err("negative length: <len>")`. `start + len > std.str.len(s)` →
+`Err("index out of range: <n>")`. `slice(s, start, std.str.len(s) -
+start)` is the "to the end" spelling.
+
+### D23 — `chars(s) -> [string]`
+
+Splits `s` into a `[string]` of
+single-scalar strings in order. `chars("") == []`. A grapheme cluster
+spanning several scalars (e.g. an emoji ZWJ sequence) is **not** kept
+together — each scalar is its own element. This is the documented escape
+hatch for the 0.1.1 `for`-over-`string` decision (0.0.9 D5), not a
+grapheme-correct iterator.
+
+### D24 — Failure mode
+
+Both `substring` and `slice` return `Result` —
+never panic, never truncate silently (matches `std.str.parse_int`,
+`std.str.index_of`, `std.map.get`). `chars` cannot fail.
+
+### D25 — Zero opcodes
+
+All three are VM intrinsics (0.0.9 D6 / 0.0.11 D3
+precedent). No bytecode change from board C alone.
+
+### Board D — Channel `close` + `select` (D26–D32)
+
+### D26 — `std.concurrent.close(ch) -> unit`
+
+Closes the channel. Idempotent
+(a second `close` is a no-op). After `close`:
+
+- `send` on the closed channel → runtime error `SendOnClosedChannel`.
+- `recv` still drains the **buffered residuals** (buffered channel) or
+  completes the in-flight handoff (rendezvous). Once drained, `recv`
+  returns **`unit`** as an EOF sentinel — not a `Result`.
+
+### D27 — `recv` keeps its `T` return type
+
+Returning `unit` as EOF is the
+deliberate alternative to changing `recv` to `Result<T, string>` — the
+latter would break every existing `recv` call site in the test suite,
+examples, and std. The breaking surface of the `unit` sentinel is **zero**:
+`for` over a channel never existed (0.0.4 §9), and a `recv` on a never-closed
+channel behaves exactly as in 0.0.4. The type rule for `recv` becomes
+"returns `T`, or `unit` if the channel is closed and drained"; typeck does
+**not** require callers to handle the `unit` case — a `recv` whose result
+flows into a `T`-typed slot compiles, and a closed-drained value that flows
+into a `T`-typed slot is a **runtime** error `RecvOnClosedChannelTypeMismatch`
+(a backstop, not a primary check).
+
+### D28 — `close` is `std.concurrent.close`, not a keyword
+
+Following
+`std.concurrent.split` (0.0.4 T07e): `close` is a module-path builtin, not a
+reserved word. The breaking set is therefore limited to `select` (§0.3).
+
+### D29 — `select` syntax
+```fleen
+select {
+    when ch1 { x = ch1.recv(); … }
+    when ch2 { … }
+    otherwise { … }
+};
+```
+
+`select` becomes a **reserved word** (§0.3). Each `when` arm's condition is
+a **channel place expression** (a mutable local, a mutable global, or a
+function parameter of channel type). Each arm's body is a block. The
+`otherwise` arm is optional. The whole `select` is an expression returning
+**`int`** — the 0-based index of the first ready arm, or `-1` if `otherwise`
+was taken. A `select` used as a statement discards the tag.
+
+### D30 — `select` readiness and suspension
+
+`select` polls each arm's
+channel for readiness (buffered: non-empty buffer or a waiting receiver for
+`send`-arms; closed-and-drained: ready with `unit`; rendezvous: a waiting
+peer). The first ready arm in declaration order wins. If **no** arm is ready:
+
+- With `otherwise`: take `otherwise` immediately (the tag is `-1`).
+- Without `otherwise`: the task **suspends** until at least one arm becomes
+  ready (the same suspension machinery as `recv` on an empty channel,
+  0.0.4 T07a).
+
+### D31 — `select` arm body
+
+The arm body is responsible for actually
+calling `recv` (or `send`) on the ready channel; the tag tells the program
+*which* arm, not *what value*. This keeps `select` symmetric with `choose`
+(an arm is a block, not a binding form) and avoids embedding a recv-binding
+inside the `when` header.
+
+### D32 — `ChannelDeadlock` extends
+
+A run in which every task is blocked
+in a `select` with no `otherwise` and no other runnable task is a
+`ChannelDeadlock` runtime error (0.0.4 T07b extension).
+
+---
+
+## 2. Bytecode v10
+
+Four new opcodes, two new `FieldTypeTag` values, **no new table**. The
+content-driven rule of 0.0.8 D13/0.0.11 D7 generalizes from one trigger to
+four.
+
+| Opcode | Hex | Stack | Introduced by | § |
+|--------|-----|-------|---------------|---|
+| `MapSet` | **`0xA6`** | `m k v → m` | Board B | §5.20 |
+| `TupleNew` | **`0xA7`** | `−n+1` (`u16 n`) | Board A | §5.21 |
+| `TupleGet` | **`0xA8`** | `t i → v` | Board A | §5.22 |
+| `TupleIs` | **`0xA9`** | `t → t` | Board A | §5.23 |
+| `TuplePayload` | **`0xAA`** | `t → v` | Board A | §5.23 |
+| `ChanClose` | **`0xCF`** | `ch → unit` | Board D | §5.24 |
+| `Select` | **`0xD0`** | `−n+1` (`u16 n`, then `n` channels) | Board D | §5.25 |
+
+All seven slots were **reserved and unused** before 0.1.0 (verified against
+BYTECODE.md §4.2: `0xA6–0xAE` sit inside the v2-block gap between `0xA5 ToStr`
+and `0xAF NewMap`; `0xCF` is the first slot of the reserved `0xCF–0xDF` group
+below `0xE0–0xFF`). No previously-assigned opcode is reassigned.
+
+`FieldTypeTag` gains one variant:
+
+| Tag | Value | Meaning |
+|-----|-------|---------|
+| `Tuple` | **`14`** | a payload / field / element whose type is a tuple |
+
+`Map = 13` is unchanged. The `.flnc` reader accepts `field_types` /
+`payload_types` bytes `{0..=14}` from v10 modules; v1–v9 modules are
+unchanged and never carry `14`.
+
+**Content-driven v10 (generalized)**. A module is v10 iff its MIR contains
+at least one of `MapSet`, `TupleNew`, `ChanClose`, `Select`. The decision is
+**structural over the MIR** (not a byte scan — operand bytes can alias
+opcode bytes, 0.0.8 D16 / 0.0.11 D7). A module that encodes none of the four
+stays v8 (if it encodes a `PartialApply`) or v9 (if it encodes a `NewMap`)
+or lower, and is **byte-identical** to its 0.0.11 output. In particular:
+
+- every map-free, tuple-free, close-free, select-free module (including
+  every current `std` module except the new `std.map.entries` caller sites)
+  stays at its 0.0.11 version;
+- `std.map.entries` itself is an intrinsic call and does **not** require
+  v10 — only a `MapSet`/`TupleNew` in the same module does;
+- the `for (k, v) in std.map.entries(m)` desugar emits a `TupleNew` per
+  loop-carried element read is **not** required — `entries` returns a
+  `[(K, V)]` array whose elements are already tuples; the loop body's
+  destructuring reads them with `TupleGet`.
+
+**Verify** (§8 extension). v10 opcodes are rejected in v1–v9 modules with
+the existing range-comparison pattern (0.0.11 §8 precedent):
+
+- `MapSet` / `TupleNew` / `TupleGet` / `TupleIs` / `TuplePayload` in a
+  v1–v9 module → `OpcodeNotAllowedInVersion` (existing diagnostic).
+- `ChanClose` / `Select` in a v1–v9 module → same.
+
+`Select` verify additionally checks the arm count operand `n ≥ 1` and the
+stack shape (`pops n channels, pushes 1 int`). `TupleNew` verify checks
+`n ≥ 2` (D1). `TupleGet` verify checks the index operand `0 ≤ i < n` when
+the tuple's arity is statically known from the type table; otherwise the
+VM re-checks at runtime (`TupleIndexOutOfRange`).
+
+---
+
+## 3. Type system summary
+
+| Type | `is_copy` | `==` | `as string` | map K | map V |
+|------|-----------|------|-------------|-------|-------|
+| `(T₁, …, Tₙ)` | conjunction of elements (D5) | ❌ `EqNotComparable` (D7) | ❌ `ToStrUnsupported` (D8) | ❌ (D9) | ✅ if all elements Copy (D9) |
+
+The existing rows (scalars, `string`, `[T]`, structs, enums, `map[K, V]`,
+`Future<T>`, `channel<T>`, `ptr<T>`) are unchanged.
+
+---
+
+## 4. Std changes
+
+| Module | Change |
+|--------|--------|
+| `std/map.fln` | gains `std.map.entries(m) -> [(K, V)]` (ninth intrinsic, D17). Documentation-only for the existing eight |
+| `std/concurrent.fln` | gains `std.concurrent.close(ch) -> unit` documentation (the builtin lives in the compiler table, D28) |
+| `std/str.fln` | gains `substring` / `slice` / `chars` documentation (intrinsics live in the VM, D25) |
+| `std/collection/iter.fln` | unchanged (lazy iterators are 0.1.1) |
+| `std/result.fln` | unchanged |
+| every other `std/*.fln` | unchanged; each stays at its 0.0.11 bytecode version |
+
+---
+
+## 5. Test matrix (planned)
+
+```
+tests/
+├── lexer/
+│   ├── valid/     escape_{nul,bel,ff,u}.fln       (board C)
+│   └── invalid/   escape_bad_u.fln (surrogate)     escape_x.fln (still rejected)
+│                  escape_short_u.fln  (\u + < 4 hex)
+├── parser/
+│   ├── valid/     tuple_literal.fln   tuple_type.fln   tuple_pattern.fln
+│   │              destructure_let.fln select_basic.fln select_otherwise.fln
+│   └── invalid/   tuple_single.fln    ((1) is grouping)   select_no_arm.fln
+│                  select_refutable.fln (refutable pattern in destructure-let)
+├── resolver/
+│   ├── valid/     tuple_names.fln     destructure_distinct.fln
+│   └── invalid/   destructure_dup.fln (DuplicateBinding)
+│                  select_reserved.fln (regression: a binding named `select`)
+├── typeck/
+│   ├── valid/     tuple_copy.fln      tuple_owned.fln  map_entries_for.fln
+│   │              map_set_basic.fln   close_drain.fln
+│   └── invalid/   tuple_eq.fln        tuple_tostring.fln  tuple_as_map_key.fln
+│                  tuple_index_oob.fln tuple_bad_field.fln map_set_non_place.fln
+│                  map_set_owned_violation.fln  select_non_channel.fln
+│                  select_arm_type_mismatch.fln
+└── e2e/
+    ├── valid/     tuple_demo.fln      map_mutable.fln   map_entries_for.fln
+    │              string_escapes.fln  str_substring.fln str_chars.fln
+    │              select_demo.fln     close_drain.fln   v10_content_driven.fln
+    │              v9_still_v9.fln     (a map-only module — stays v9)
+    │              v8_still_v8.fln     (a partial-only module — stays v8)
+    └── invalid/   send_on_closed.fln  (+exit, +stderr)
+                   select_deadlock.fln recv_type_mismatch.fln
+                   tuple_index_runtime.fln
+```
+
+The **regression-first** rule (SPEC §7) applies to the two source-visible
+changes:
+
+1. **`select` reserved word** — pin today's behavior (a program that names a
+   binding `select` compiles) at the merge-base before the lexer change,
+   then flip to the expected rejection in the same commit (the 0.0.11 T01
+   precedent).
+2. **`\0` etc. become valid** — pin today's `InvalidEscape` for the four
+   sequences, then flip to the expected acceptance in the same commit.
+
+The **v10 content-driven** rule is pinned three ways: a v10-only module (all
+four triggers), a v9-only module (map, no tuple/close/select), and a v8-only
+module (partial, none of the four). Each `.flnc` output is byte-pinned.
+
+---
+
+## 6. Tickets
+
+See `docs/0.1.0/TICKETS.md` — 57 cards (41 implementation across A/B/C/D,
+10 documentation refactor, 3 release/CI, 3 optional historical-PLAN
+annotations). Decisions referenced in the cards are settled at planning
+level here; a card may reopen one only by adding a new decision entry, not
+by editing it silently.
+
+---
+
+## 7. Explicitly out of scope (0.1.0)
+
+| Item | Reason |
+|------|--------|
+| function-level generics / traits / `impl` / operator overloading / closures | **0.1.1** |
+| recursive types revisit (`RecursiveEnum`, recursive struct) | **0.1.1** |
+| full `as` conversion matrix / user-defined conversions | **0.1.1** |
+| `==` on tuple / struct / array / enum / `Result` / `map` | **0.1.1** (traits) |
+| non-whitelist map keys (tuple / enum / struct / array / `Result`) | **0.1.1** (deep `==`) |
+| `for x in m` (map directly as iterable) | **0.1.1** (`for`-over-user-type protocol) |
+| `for` over `string` | **0.1.1** (scalar-vs-string-of-length-1 type decision; `chars` is the escape hatch, D23) |
+| `\xHH` byte escape | **not planned** (D20) |
+| one-tuple `(e)` as a one-element tuple | **not planned** (D1) |
+| assignment destructuring `(a, b) = expr` into existing bindings | **not planned** (D12 — `DestructureMixedNewExisting`) |
+| `async {}` blocks / `select!` / `join!` fan-out | **0.1.1** (needs closures) |
+| multi-thread executor / `Send` | **0.1.1** (needs generics) |
+| ptr across channels/await, even in `unsafe` | **0.1.1** |
+| `recv` returning `Result<T, string>` | **not planned** (D27 — would break every call site) |
+| `for` over a channel | **0.1.1** |
+| file I/O | **0.1.1** |
+| lazy iterators (`std.collection.iter` generalization) | **0.1.1** |
+| higher-order map helpers `std.map.map`/`filter`/`fold` | **0.1.1** (needs closures) |
+| method-call syntax / method sugar | **0.1.1** (traits) |
+| FFI | **post-0.1.1** (unchanged) |

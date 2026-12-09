@@ -303,7 +303,7 @@ empty: map[string, int] = map {};            // empty literals need an annotatio
 Rules:
 
 - `map` is a **reserved word** (0.0.11) — a user identifier named `map` (variable / function / struct / enum) is a compile error.
-- Keys must be `int`, `bool`, or `string`; any other key type is `MapKeyNotComparable`. `float`, `unit`, `Range`, enums, structs, arrays, and `Result` keys are all rejected (deep `==` arrives with 0.1.0).
+- Keys must be `int`, `bool`, or `string`; any other key type is `MapKeyNotComparable`. `float`, `unit`, `Range`, enums, structs, arrays, and `Result` keys are all rejected (deep `==` arrives with 0.1.1).
 - The value slot follows the ordinary storable discipline: no `Future`, `channel`, or `ptr` inside `V` (the same rule as array elements and struct fields).
 - Duplicate literal keys overwrite in place: `map { 1 -> "a", 1 -> "b" }` has one entry, `"b"`.
 - Insertion order is preserved: `std.map.keys` / `std.map.values` return entries in source insertion order.

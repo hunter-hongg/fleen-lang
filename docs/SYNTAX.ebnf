@@ -81,6 +81,26 @@
 (* `map[K, V]` type (both spellings), and `m[k]`    *)
 (* access riding the existing index suffix (D4).    *)
 (* ============================================ *)
+(* New in 0.1.0 (planned): the feature-completion    *)
+(* release — four boards. (A) Tuples: tuple literal *)
+(* `(e₁, …, eₙ)` (n ≥ 2; `(e)` is grouping, D1),   *)
+(* tuple type `(T₁, …, Tₙ)` (the 0.0.8 legacy        *)
+(* function type `(int, int) -> int` is              *)
+(* disambiguated by the presence of `->`, D2),     *)
+(* tuple pattern (D10), and the destructuring      *)
+(* binding `(a, b) = expr;` (D11/D12). (B) map   *)
+(* mutable write `m[k] = v` (upsert; the target is a *)
+(* place, D13–D16) + `std.map.entries(m)` so       *)
+(* `for (k, v) in std.map.entries(m)` walks a map    *)
+(* (D17 — the `for` binding accepts an irrefutable  *)
+(* pattern). (C) four scalar escapes `\0` `\b` `\f`  *)
+(* `\uXXXX` (breaking; `\xHH` dropped, D20). (D)    *)
+(* channel `close` + `select` — `select` is a        *)
+(* reserved word (the 0.1.0 breaking set, D29).     *)
+(* Bytecode v10, generalized content-driven          *)
+(* (`MapSet`/`TupleNew`/`ChanClose`/`Select`).       *)
+(* See docs/0.1.0/PLAN.md.                           *)
+(* ============================================ *)
 
 (* ---------- Program ---------- *)
 
@@ -235,7 +255,16 @@ type_atom       = base_type
                 | channel_type
                 | ptr_type
                 | named_type
-                | map_type ;
+                | map_type
+                | tuple_type ;
+
+(* 0.1.0 board A (D2): a tuple type `(T₁, …, Tₙ)`, `n ≥ 2`. The legacy 0.0.8
+   tuple FUNCTION type `(int, int) -> int` keeps its meaning when it appears
+   as the LHS of a `->` (a `func_type`); without a following `->` the same
+   spelling is a tuple type. The ambiguity is resolved syntactically by the
+   presence of `->`. A one-element `(T)` is NOT a tuple type — it is `T`
+   (grouping); `()` is the `unit` alias (D3). *)
+tuple_type      = "(" , type , "," , type , { "," , type } , [ "," ] , ")" ;
 
 base_type       = "int" | "float" | "bool" | "string" | "unit" ;
 
@@ -320,9 +349,13 @@ expr            = if_expr
                 | while_expr
                 | for_expr
                 | choose_expr
+                | select_expr
                 | assign_expr ;
 
-assign_expr     = logic_or , [ "=" , assign_expr ] ;
+assign_expr     = assign_target , [ "=" , assign_expr ] ;
+
+assign_target   = logic_or
+                | tuple_pattern ;
 (* 0.0.2: the assignment target is extended to deref b (writes the value inside
    the box; no type annotation allowed)
    0.0.3 V02–V03: the target also includes `p.f` (field write, one level) and
@@ -330,7 +363,16 @@ assign_expr     = logic_or , [ "=" , assign_expr ] ;
    (a bare local/global receiver, direct field, bounds at runtime) is checked
    by the semantic phases
    0.0.5 T02: the target also includes `deref_ptr p` (write through a pointer;
-   read and write share the spelling, mirroring `deref b`) *)
+   read and write share the spelling, mirroring `deref b`)
+   0.0.11 T02: the target also includes `m[k]` (map index write; the semantic
+   phases dispatch on the target's type — a map goes to `MapSet`, an array
+   stays on `ArrSet`)
+   0.1.0 board A (D11/D12): the target may be a TUPLE PATTERN
+   `(a, b) = expr;` — a destructuring binding (a new binding per position) or
+   an assignment into already-bound names. The grammar accepts the shape; the
+   semantic phases disambiguate (every name pre-bound → assignment; any new
+   name → binding; a mix → `DestructureMixedNewExisting`; a refutable pattern
+   → `NonExhaustiveDestructure`). *)
 
 if_expr         = "if" , expr , block
                   , { "elif" , expr , block }
@@ -340,9 +382,22 @@ if_expr         = "if" , expr , block
 while_expr      = "while" , expr , block ;
 (* Note: when while_expr is used as an expression statement, 0.0.1 requires a trailing semicolon *)
 
-for_expr        = "for" , ident , "in" , expr , block ;
-(* Note: `for` is new in 0.0.3 and is a statement like `while`; as an expression
-   statement the trailing semicolon is optional from 0.0.2 (ASI), per the same rules *)
+(* 0.1.0 board D: `select` is a new reserved word (the declared breaking set)
+   and a new expression form. Each `when` arm's condition is a channel PLACE
+   expression; each arm's body is a block that performs the actual `recv` /
+   `send` (D31). `otherwise` is optional. The whole `select` is an
+   expression returning the ready arm's `int` tag (0-based), or -1 for
+   `otherwise`; readiness + suspension semantics are D30. *)
+select_expr     = "select" , "{" , { "when" , expr , block } , [ "otherwise" , block ] , "}" ;
+
+for_expr        = "for" , for_binding , "in" , expr , block ;
+(* 0.0.3: `for` iterates an array `[T]` or a `Range` with a fresh immutable
+   ident per iteration.
+   0.1.0 board B (D17): the loop variable may be an IRREFUTABLE pattern —
+   `for (k, v) in std.map.entries(m) { … }` walks a map's entries (an array
+   of tuples). A refutable pattern (an enum pattern with a non-wildcard
+   payload) in the binding position is rejected by typeck. *)
+for_binding     = ident | irrefutable_pattern ;
 (* Note: `for` and `in` are reserved keywords from 0.0.3; the loop variable is a fresh
    immutable binding per iteration; the iterable must be an array [T] or a Range,
    and is evaluated once before the loop *)
@@ -376,7 +431,26 @@ constructor_pattern
                 | literal
                 | ident
                 | result_pattern
-                | enum_pattern ;
+                | enum_pattern
+                | tuple_pattern ;
+
+(* 0.1.0 board A (D10): a tuple pattern `(p₁, …, pₙ)`, `n ≥ 2`, joins the
+   recursive pattern grammar. A tuple pattern is always exhaustive for its own
+   arity (a tuple has no variants); nested enum patterns inside an element
+   reuse the 0.0.7 attempt chain. Lowered to a `TupleIs` guard + one
+   `TuplePayload` per bound position (§5.23). *)
+tuple_pattern   = "(" , pattern , "," , pattern , { "," , pattern } , [ "," ] , ")" ;
+
+(* 0.1.0 board B (D17) / board A (D11): the irrefutable-pattern subset —
+   a binding ident, a wildcard, or a tuple of irrefutable patterns. Used in
+   the `for` binding position and the destructuring binding `(a, b) = expr;`
+   (which additionally allows assignment when every name is pre-bound, D12).
+   A refutable pattern here is rejected by typeck
+   (`NonExhaustiveDestructure`). *)
+irrefutable_pattern
+                = ident
+                  | "_"
+                  | tuple_pattern ;
 
 (* P5: choose pattern also accepts negated numeric literals *)
 neg_pattern     = "-" , (int_lit | float_lit) ;
@@ -460,11 +534,20 @@ arg_list        = expr , { "," , expr } ;
 primary         = literal
                 | ident
                 | "(" , expr , ")"
+                | tuple_literal
                 | block
                 | array_literal
                 | struct_literal
                 | channel_ctor
                 | map_literal ;
+
+(* 0.1.0 board A (D1): a tuple literal `(e₁, …, eₙ)`, `n ≥ 2`. The comma
+   after the first element makes the form unambiguous against the grouping
+   `(expr)` (D1: there is no one-tuple; `(e)` is grouping). `()` is the
+   `unit` alias and is accepted only in TYPE position (D3), so it is not a
+   `primary`. Element types / Copy-vs-owned field reads are checked by the
+   semantic phases (D5/D6). *)
+tuple_literal   = "(" , expr , "," , expr , { "," , expr } , [ "," ] , ")" ;
 
 (* 0.0.6 T02: an enum constructor needs NO new grammar rule — it is the
    existing `ident` primary followed by the dotted path and the call
@@ -527,7 +610,17 @@ string_char     = "$" , "{" , expr , "}"
                 | escape
                 | any_char - ( '"' | "\" ) ;
 
-escape          = "\" , ( "n" | "t" | "r" | "\" | "'" | '"' | "$" ) ;
+(* 0.1.0 board C (D18–D20): four new SCALAR escapes join `escape` — `\0`
+   (U+0000), `\b` (U+0008), `\f` (U+000C), and `\uXXXX` (the scalar U+XXXX,
+   exactly four hex digits, no surrogates D800–DFFF). These previously lexed as
+   `InvalidEscape`; the four sequences becoming valid is the 0.1.0 breaking set
+   (§0.3). `\xHH` is deliberately NOT added — a byte escape cannot coexist with
+   the scalar-unit invariant that `std.str.len` already maintains (D20). *)
+escape          = "\\" , ( "n" | "t" | "r" | "\\" | "'" | '"' | "$"
+                          | "0" | "b" | "f"
+                          | ( "u" , hex , hex , hex , hex ) ) ;
+
+hex             = "0" .. "9" | "a" .. "f" | "A" .. "F" ;
 
 
 (* ---------- Identifiers ---------- *)

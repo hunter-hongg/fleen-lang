@@ -85,7 +85,7 @@ box deref move clone  -  !       （一元前缀）
 | `UnclosedInterpolation`（0.0.10） | `${…}` 内遇到 EOF——没有匹配的 `}` | 在结束引号前补上嵌入表达式的 `}` |
 | `InvalidEscape`（0.0.10） | 七个合法转义之外的 `\` 序列（第 01 章 §1.4） | 使用合法转义；反斜杠写 `\\`，美元符写 `\$` |
 | `ComplexGlobalInit` | 全局初始化器不是简单表达式——包括插值字符串（0.0.10） | 把计算移入函数体 |
-| `MapKeyNotComparable`（0.0.11） | `map[K, V]` 的键类型不在白名单 `{int, bool, string}` 内 | 改用白名单内的键类型（其他键类型的深度 `==` 要等 0.1.0） |
+| `MapKeyNotComparable`（0.0.11） | `map[K, V]` 的键类型不在白名单 `{int, bool, string}` 内 | 改用白名单内的键类型（其他键类型的深度 `==` 要等 0.1.1） |
 
 ## 15.4 运行时错误速查
 

@@ -1,5 +1,11 @@
 # Fleen Bytecode Specification v0.0.7
 
+> **NOTE (0.1.0 planning)**: this document's heading still reads `v0.0.7`
+> — a known drift from the 0.0.8 cleanup; the body has tracked every
+> version since (see the per-version notes below). The 0.1.0 additions are
+> recorded here and in §4.2 / §5.20–§5.25 / §9 / §10. The heading is
+> corrected by the docs-sync ticket (`docs/0.1.0/TICKETS.md` E-T07).
+
 > **Fast, Simple, Safe, Intuitive**
 > This document defines the output format of the Fleen compiler (the `codegen`
 > stage) and the execution model of the Fleen VM (`fleen-vm`).
@@ -22,6 +28,7 @@
 > **v0.0.8 additions**: bytecode version 8 — the `PartialApply` instruction (0xCE, §5.18) and the **content-driven** version rule: a module is v8 iff it contains at least one `PartialApply`, else a flag-on file still compiles to a v7 stream (`#feature curry` without a partial call is byte-identical to 0.0.7, D16). Captured function values are runtime-only and never serialized (D14) — v8 differs from v7 by exactly this one opcode and one §10 row. Design decisions are in `docs/0.0.8/PLAN.md` (D13/D14).
 >
 > **v0.0.11 additions**: bytecode version 9 — the `NewMap` instruction (0xAF, §5.19) and the **content-driven** version rule: a module is v9 iff it contains at least one `NewMap`, else the module stays v8 (a map-free module is byte-identical to 0.0.10). The `Map` runtime value is not serialized. Design decisions are in `docs/0.0.11/PLAN.md` (D7).
+> **v0.1.0 additions**: bytecode version 10 — the **generalized** content-driven version rule: a module is v10 iff its MIR contains at least one of `MapSet` (0xA6, §5.20), `TupleNew` (0xA7, §5.21), `ChanClose` (0xCF, §5.24), or `Select` (0xD0, §5.25); every module that encodes none of the four stays at its 0.0.11 version and is byte-identical. The tuple instructions (§5.21–§5.23) come with `FieldTypeTag::Tuple = 14` (§2) and a non-serialized `Tuple` runtime value. No new table — the v1–v9 layout stays byte-identical. Design decisions are in `docs/0.1.0/PLAN.md` (A/B/C/D D-cards, §2).
 
 ---
 
@@ -183,6 +190,7 @@ pub enum FieldTypeTag {
     Result = 6, Array = 7, Box = 8,  Ref = 9,  Struct = 10, Range = 11,
     Enum = 12,  // 0.0.6 T06: a payload whose type is a user enum
     Map = 13,   // 0.0.11 T05: a field whose type is a map (always owned, D2)
+    Tuple = 14, // 0.1.0 board A: a field / payload / element whose type is a tuple (D1–D12)
 }
 
 pub struct StructDef {
@@ -374,6 +382,8 @@ Number space is reserved by functional group for easy extension (0.0.2+ instruct
 0x94–0x9F  Reserved
 0xA0–0xA4  Result / error handling (0.0.2, §5.11)
 0xA5       `as` conversion `ToStr` (0.0.2 U13, F8 §3.6)
+0xA6–0xAA  map write / tuple (0.1.0, §5.20–§5.23)
+0xAB–0xAE  Reserved
 0xAF       map literal construction `NewMap` (0.0.11 T05, §5.19)
 0xB0–0xB3  struct (0.0.3 V02, §5.12)
 0xB4–0xB8  array (0.0.3 V03, §5.13)
@@ -383,13 +393,14 @@ Number space is reserved by functional group for easy extension (0.0.2+ instruct
 0xC8–0xCA  pointer / unsafe (0.0.5 T05, §5.16)
 0xCB–0xCD  enum (0.0.6 T06, §5.17)
 0xCE      partial application (0.0.8 T07, §5.18)
-0xCF–0xDF  Reserved
+0xCF–0xD0  channel `close` / `select` (0.1.0, §5.24–§5.25)
+0xD1–0xDF  Reserved
 0xE0–0xFF  Reserved
 ```
 
 ---
 
-## 5. Instruction Set (v0.0.1 base + v0.0.2 additions + v0.0.3 additions + v0.0.6 additions + v0.0.8 additions)
+## 5. Instruction Set (v0.0.1 base + v0.0.2 additions + v0.0.3 additions + v0.0.6 additions + v0.0.8 additions + v0.1.0 additions)
 
 ### 5.1 Constants and Stack Operations
 
@@ -703,6 +714,75 @@ Rules:
 - `NewMap` takes the **free slot `0xAF` below the `0xB0` v3 block** (§4.2); the slot was reserved but unused in v1–v8
 - The version bump is **content-driven** (D7): a module is v9 iff it contains at least one `NewMap`, decided structurally over the MIR — **not** by a byte scan of the encoded stream (0xAF can appear as an operand byte of another instruction, and a false positive would break the map-free byte-identity, D7)
 - Verify validates the stack shape (`pops 2n, pushes 1`) and keeps the opcode out of v1–v8 modules (§8); executing `NewMap` in the VM lands with 0.0.11 T05 (map value construction)
+
+### 5.20 map mutable write (v0.1.0, board B)
+
+| Instruction | Operand | Delta | Effect |
+|---|---|---|---|
+| `MapSet` | — | −3+1 | Pop `v`, `k`, `m` (top is `v`); **upsert**: if `k` is present, overwrite its value in place; if absent, append a new entry at the tail (insertion order preserved, 0.0.11 D8); push the map back. Always owned (0.0.11 D2). The key type is re-checked against the `{int, bool, string}` whitelist (D9 / D16). |
+
+- `MapSet` takes the **free slot `0xA6`** inside the `0xA5`–`0xAF` gap (§4.2)
+- One of the **four v10 content-driven triggers** (§2 / §9): a module is v10 iff its MIR contains at least one of `MapSet` / `TupleNew` / `ChanClose` / `Select`, decided structurally over the MIR, **not** by a byte scan (0.0.11 D7 concern)
+- The source form is `m[k] = v;` (D13–D15): an assignment-statement LHS with an index suffix, target a **place** (mutable local / global); the write produces no value (D15)
+- Verify validates the stack shape (`pops 3, pushes 1`) and keeps the opcode out of v1–v9 modules (§8); the array case still uses `ArrSet` (§5.13, unchanged)
+
+### 5.21 tuple construction (v0.1.0, board A)
+
+| Instruction | Operand | Delta | Effect |
+|---|---|---|---|
+| `TupleNew` | `u16 n` | −n+1 | Pop `n` values in source order, push a fresh `Tuple` of arity `n`. `n ≥ 2` (D1 — there is no one-tuple; `(e)` is grouping). The `Tuple` value is a runtime-only value (**not serialized**, the `Map` / `Enum` posture). |
+
+- `TupleNew` takes the **free slot `0xA7`** (§4.2)
+- One of the **four v10 content-driven triggers** (§2 / §9)
+- The element order on the stack is source order (element `0` deepest), matching `StructNew`'s convention (§5.12)
+- Verify validates `n ≥ 2` and the stack shape (`pops n, pushes 1`) and keeps the opcode out of v1–v9 modules (§8)
+
+### 5.22 tuple field read (v0.1.0, board A)
+
+| Instruction | Operand | Delta | Effect |
+|---|---|---|---|
+| `TupleGet` | — | −2+1 | Pop `i` then `t` (top is `i`, a runtime index, not an operand); push the `i`-th element. Copy tuple: the element is **copied**; owned tuple: the element is **deep-copied** (D6). Out of range → `TupleIndexOutOfRange`. |
+
+- `TupleGet` takes the **free slot `0xA8`** (§4.2)
+- The index `i` is a **runtime stack value**, not an operand — verify can only check the stack
+  shape (`pops 2, pushes 1`); the range check `0 ≤ i < n` happens at **runtime** in the VM
+  (`TupleIndexOutOfRange`), because the index is generally not a compile-time constant
+- Field access `t.i` lowers to a `Const i` + `TupleGet` pair (D4); the destructuring binding
+  reads each position the same way (D11 / A-T12)
+
+### 5.23 tuple pattern attempt (v0.1.0, board A)
+
+| Instruction | Operand | Delta | Effect |
+|---|---|---|---|
+| `TupleIs` | — | −1+1 | Peek the top; push it back unchanged. The tuple-pattern attempt's slot-filler, mirroring `EnumIs` (§5.17) so the 0.0.7 attempt chain generalizes. |
+| `TuplePayload` | — | −1+1 | Pop a `Tuple`, push one element (the value form of `TupleGet`), mirroring `EnumPayload` (§5.17). |
+
+- `TupleIs` takes **`0xA9`**, `TuplePayload` **`0xAA`** (§4.2)
+- A tuple pattern in `choose` lowers to a `TupleIs` guard then one `TuplePayload` per bound position (D10); the lowering reuses the 0.0.6/0.0.7 enum attempt chain (A-T10)
+- Neither opcode is a v10 trigger on its own — only `TupleNew` triggers v10 (§2). But both are rejected in v1–v9 modules (§8)
+
+### 5.24 channel close (v0.1.0, board D)
+
+| Instruction | Operand | Delta | Effect |
+|---|---|---|---|
+| `ChanClose` | — | −1+1 | Pop a `Channel`, set its `closed` flag (idempotent), push `unit`. After close: `ChannelSend` on the channel → runtime error `SendOnClosedChannel`; `ChannelRecv` still drains buffered residuals, then returns `unit` as an EOF sentinel (D26). |
+
+- `ChanClose` takes the **first slot `0xCF` of the reserved `0xCF–0xDF` group** (§4.2)
+- One of the **four v10 content-driven triggers** (§2 / §9)
+- The source form is `std.concurrent.close(ch)` — a module-path builtin, **not** a keyword (D28, following `std.concurrent.split`, 0.0.4 T07e)
+- Verify validates the stack shape (`pops 1, pushes 1`) and keeps the opcode out of v1–v9 modules (§8)
+
+### 5.25 select (v0.1.0, board D)
+
+| Instruction | Operand | Delta | Effect |
+|---|---|---|---|
+| `Select` | `u16 n` | −n+1 | Pop `n` channels (declaration order, arm `0` deepest); poll each for readiness (D30); the first ready arm wins. Push the winning arm's **tag** as an `int` (`0`-based), or `-1` if the `otherwise` arm was taken. If no arm is ready: with `otherwise` → push `-1`; without → **suspend** the task (the `Suspend` machinery, §5.15, 0.0.4 T07a). |
+
+- `Select` takes the **free slot `0xD0`** (§4.2)
+- One of the **four v10 content-driven triggers** (§2 / §9)
+- `select` is a **reserved word** (§0.3 breaking set); the arm body is responsible for the actual `recv` / `send` (D31) — the tag tells the program *which* arm, not *what value*
+- Verify validates `n ≥ 1` and the stack shape (`pops n, pushes 1`) and keeps the opcode out of v1–v9 modules (§8)
+- A run in which every task is blocked in a no-`otherwise` `Select` with no other runnable task is a `ChannelDeadlock` runtime error (D32, the 0.0.4 T07b extension)
 
 ---
 
@@ -1184,6 +1264,13 @@ Constant pool:
 - [ ] **v8 instructions must not appear in a lower-version module**: the v8 opcodes are
       ≥ 0xCE (§4.2, §5.18), so a range comparison suffices — `PartialApply` in any v1–v7
       module → `BadOpcode` (0.0.8 T07)
+- [ ] **v10 instructions must not appear in a lower-version module**: the v10 opcodes are
+      `MapSet` 0xA6 / `TupleNew` 0xA7 / `TupleGet` 0xA8 / `TupleIs` 0xA9 / `TuplePayload` 0xAA
+      (§5.20–§5.23), `ChanClose` 0xCF / `Select` 0xD0 (§5.24–§5.25). The `0xA6–0xAA` block sits
+      **inside** the v2 range `0x80–0xAF` (§4.2), so a bare range comparison cannot catch it —
+      the checker needs an explicit set membership test for `{0xA6..=0xAA, 0xCF, 0xD0}` in any
+      v1–v9 module → `BadOpcode` (`docs/0.1.0/TICKETS.md` A-T11 / B-T06 / D-T07). The
+      `0xCF` / `0xD0` block **is** above the v2 range and is caught by the range rule.
 
 ### Per-Instruction Stack Depth Effect (Δdepth)
 
@@ -1353,7 +1440,7 @@ Rules:
 - `is_builtin` / `mutable` only accept `0` or `1`; any other byte is a format error.
 - The constant pool `tag` only accepts `0/1/2`; anything else is a format error.
 - Later versions (2+) only **append new tables at the end**; the field order and widths of existing tables remain stable.
-- `version` accepts `{1, 2, 3, 4, 5, 6, 7, 8, 9}` (from 0.0.11 on); v3 appends `struct_defs`; v4 and v5 change no table; v6 appends `enum_defs`; v7 adds the `type_param_count: u32` per `enum_defs` entry (no new table); v8 (content-driven, D13) changes no table — its only delta is the `PartialApply` opcode (§5.18); v9 (content-driven, D7) changes no table — its only delta is the `NewMap` opcode (§5.19).
+- `version` accepts `{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}` (from 0.1.0 on); v3 appends `struct_defs`; v4 and v5 change no table; v6 appends `enum_defs`; v7 adds the `type_param_count: u32` per `enum_defs` entry (no new table); v8 (content-driven, D13) changes no table — its only delta is the `PartialApply` opcode (§5.18); v9 (content-driven, D7) changes no table — its only delta is the `NewMap` opcode (§5.19); v10 (**generalized** content-driven, `docs/0.1.0/PLAN.md` §2) changes no table — its deltas are the seven new opcodes (§5.20–§5.25) plus `FieldTypeTag::Tuple = 14` (§2). The reader rejects a `field_types` / `payload_types` tag byte `> 14`.
 
 ---
 
@@ -1370,6 +1457,7 @@ Rules:
 | 7 | 0.0.7 | the `enum_defs` table gains one descriptive `type_param_count: u32` per enum, written after `variant_count`, only in v7+ streams (§2, §9); **zero layout changes beyond that field** — no new table, no new opcodes, no `FieldTypeTag` change (D8) |
 | 8 | 0.0.8 | + `PartialApply` (0xCE, first slot of the reserved `0xCE–0xDF` group, §5.18); **content-driven** (D13): emitted iff at least one `PartialApply` was encoded, else the module stays v7 (a flag-on file without partial calls compiles to a v7 stream, byte-identical to 0.0.7, D16); captured function values are runtime-only and never serialized (D14) — **zero layout changes** — no new table (§5.18) |
 | 9 | 0.0.11 | + `NewMap` (0xAF, the free slot below the `0xB0` v3 block, §5.19); the `Map` runtime value (not serialized); `FieldTypeTag::Map = 13` (§2, §9); **content-driven** (D7): emitted iff at least one `NewMap` was encoded, else the module stays v8 — **zero layout changes** — no new table (§5.19) |
+| 10 | 0.1.0 | + map write `MapSet` (0xA6, §5.20), tuple `TupleNew` / `TupleGet` / `TupleIs` / `TuplePayload` (0xA7–0xAA, §5.21–§5.23), channel `ChanClose` (0xCF, §5.24), `Select` (0xD0, §5.25); the `Tuple` runtime value (not serialized); `FieldTypeTag::Tuple = 14` (§2, §9); **generalized content-driven** (`docs/0.1.0/PLAN.md` §2): emitted iff at least one of `MapSet` / `TupleNew` / `ChanClose` / `Select` was encoded, else the module stays at its 0.0.11 version (v9 / v8 / lower) and is byte-identical — **zero layout changes** — no new table |
 
 Rules:
 - The bytecode version increases **monotonically** with the language version

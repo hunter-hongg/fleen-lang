@@ -67,8 +67,8 @@ import std.str;
   处找到。
 - `replace` 不拆开任何标量值；`from` 为空串时是空操作（有意不采用 Rust 的
   每个边界插入行为）。
-- `substring` / `slice` / `chars` 在 0.0.9 中**不提供**（推迟到 0.1.0 的字符串
-  工作）；`for` 遍历字符串同样不提供。
+- `substring` / `slice` / `chars` 在 0.0.9 中**不提供**（在 0.1.0 中提供）；`for`
+  遍历字符串同样不提供（`for` 遍历字符串要到 0.1.1）。
 
 ```fleen
 import std.str;
