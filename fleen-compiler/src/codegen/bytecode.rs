@@ -226,6 +226,18 @@ impl FieldTypeTag {
                 );
                 FieldTypeTag::Unit
             }
+            // 0.1.0 board A (A-T04): a tuple in a struct field / enum payload
+            // is rejected by typeck and lower today (the element-storable
+            // discipline and the format's Tuple tag land in A-T08), so this
+            // arm is a total-match guard only — `Unit` is the same honest
+            // "a slot exists here" placeholder the non-storable types use.
+            Type::Tuple(_) => {
+                debug_assert!(
+                    false,
+                    "Type::Tuple reached codegen: tuple fields/payloads land in A-T08"
+                );
+                FieldTypeTag::Unit
+            }
             // `Unsupported` never survives typeck, so it cannot reach codegen;
             // the Unit mapping keeps the match total for release builds.
             Type::Unsupported(_) => {

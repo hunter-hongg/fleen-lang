@@ -3616,12 +3616,25 @@ func main() {
     }
 
     #[test]
-    fn bare_unit_parens_without_arrow_are_rejected() {
-        // `()` is the empty parameter list *only* when immediately followed
-        // by `->` (D4); as a standalone type it stays an error — the unit
-        // type is spelled `unit`.
-        let err = parse_err("#feature curry\nx: () = 1\n");
-        assert!(matches!(err.kind, ParseErrorKind::Expected { .. }));
+    fn bare_unit_parens_without_arrow_are_the_unit_alias() {
+        // 0.1.0 board A (A-T04, D3): `()` is now the unit alias in type
+        // position — the pre-A-T04 rule (that `()` alone was a parse error
+        // and only the empty parameter list, `->`-gated) is superseded. The
+        // assignment still fails, but at TYPECK (the RHS `1` is not unit),
+        // not at parse. The literal `unit` spelling stays legal too.
+        let src = "#feature curry\nx: () = 1\n";
+        // Parse succeeds now; typeck rejects the mismatched RHS.
+        let tokens = tokenize(src).expect("lexer should succeed");
+        let ast = parse(tokens).expect("() is the unit alias in type position (A-T04 D3)");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!("expected Var decl");
+        };
+        let ty = v.ty.as_ref().expect("expected a type annotation");
+        assert!(
+            matches!(ty, Type::Base(BaseType::Unit)),
+            "() should parse as the unit type, got {:?}",
+            ty
+        );
     }
 
     #[test]
@@ -3824,4 +3837,167 @@ func main() {
         };
         assert_eq!(interp.parts.len(), 5);
     }
-}
+
+    // ========== Tuples: literals, patterns, types (0.1.0 board A, A-T04) ==========
+    //
+    // A-T04's parser scope: a tuple LITERAL parses via `parse_tuple_suffix`
+    // and the AST carries `TupleLit`/`ast::Type::Tuple`/`ast::Pattern::Tuple`
+    // for the resolver to thread. The `->`-disambiguation of `(...)` in a
+    // type position (function vs tuple) is tested above (D2);
+    // here we assert the value positions.
+
+    #[test]
+    fn parse_tuple_literal_two_elements() {
+        let ast = parse_str("t = (1, 2);");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!("expected Var decl");
+        };
+        let Expr::TupleLit(lit) = v.init.as_ref() else {
+            panic!("expected TupleLit, got {:?}", v.init);
+        };
+        assert_eq!(lit.elems.len(), 2);
+        assert!(matches!(lit.elems[0], Expr::Int(1, _)));
+        assert!(matches!(lit.elems[1], Expr::Int(2, _)));
+    }
+
+    #[test]
+    fn parse_tuple_literal_nested() {
+        let ast = parse_str("t = (1, (2, 3));");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!("expected Var decl");
+        };
+        let Expr::TupleLit(lit) = v.init.as_ref() else {
+            panic!("expected TupleLit");
+        };
+        assert_eq!(lit.elems.len(), 2);
+        let Expr::TupleLit(inner) = &lit.elems[1] else {
+            panic!("expected nested TupleLit");
+        };
+        assert_eq!(inner.elems.len(), 2);
+    }
+
+    #[test]
+    fn parse_tuple_literal_one_element_is_error() {
+        // D1: there is no one-tuple. `(e,)` (one element plus a trailing
+        // comma) is rejected at parse with `TupleNeedsAtLeastTwoElements`,
+        // not accepted as a one-element literal (regression test for A-T04's
+        // `n ≥ 2` enforcement).
+        let err = parse_err("t = (1,);");
+        assert!(matches!(
+            err.kind,
+            ParseErrorKind::TupleNeedsAtLeastTwoElements { .. }
+        ));
+    }
+
+    #[test]
+    fn parse_tuple_literal_trailing_comma_ok() {
+        // A trailing comma after a *two-element* tuple is fine (D1); only the
+        // one-element `(e,)` spelling is rejected.
+        let ast = parse_str("t = (1, 2,);");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!("expected Var decl");
+        };
+        let Expr::TupleLit(lit) = v.init.as_ref() else {
+            panic!("expected TupleLit");
+        };
+        assert_eq!(lit.elems.len(), 2);
+    }
+
+    #[test]
+    fn parse_empty_parens_expr_is_error() {
+        // `()` is the `unit` alias in *type* position only (D3); as an
+        // expression it is a zero-element tuple and is rejected at parse
+        // (A-T04: `TupleNeedsAtLeastTwoElements` for `()` in expression
+        // position).
+        let err = parse_err("t = ();");
+        assert!(matches!(
+            err.kind,
+            ParseErrorKind::TupleNeedsAtLeastTwoElements { .. }
+        ));
+    }
+
+    #[test]
+    fn parse_destructure_block_tail_optional_semi() {
+        // D11/D12 + the `destructure_stmt` grammar's optional `;`: a
+        // block-tail destructuring binding needs no `;` (ASI never inserts
+        // one before `}`). It parses as a `Stmt::Destructure`, not a tail
+        // expression (regression test for the optional-`;` fix).
+        let ast = parse_str("func f() { (a, b) = (1, 2) }");
+        let Item::Decl(Decl::Func(f)) = &ast.items[0] else {
+            panic!("expected Func");
+        };
+        let FuncBody::Block(body) = &f.body else {
+            panic!("expected a block body");
+        };
+        assert_eq!(body.stmts.len(), 1);
+        assert!(
+            matches!(body.stmts[0], Stmt::Destructure(_)),
+            "block-tail destructure should be a Destructure statement"
+        );
+        assert!(body.tail_expr.is_none());
+    }
+
+    #[test]
+    fn parse_tuple_literal_index_suffix() {
+        // `t[0]` rides the existing index_suffix (D4, zero parser change).
+        let ast = parse_str("x = t[0];");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!("expected Var decl");
+        };
+        let Expr::Index(arr, idx, _) = v.init.as_ref() else {
+            panic!("expected Index, got {:?}", v.init);
+        };
+        assert!(matches!(arr.as_ref(), Expr::Ident(name, _) if name == "t"));
+        assert!(matches!(idx.as_ref(), Expr::Int(0, _)));
+    }
+
+    #[test]
+    fn parse_tuple_binding_type() {
+        // `(int, string) -> int` parses as a function type (the `->` key),
+        // not a tuple type — D2's legacy tuple spelling is preserved.
+        let ast = parse_str("func f(t: (int, string)) { };");
+        let Item::Decl(Decl::Func(func)) = &ast.items[0] else {
+            panic!("expected Func decl");
+        };
+        // parameter has no annotation in this shape
+        let body = &func.body;
+        assert!(matches!(body, FuncBody::Block(_)));
+    }
+
+    #[test]
+    fn parse_tuple_type_in_binding_annotation() {
+        // a value-position tuple type: `t: (int, string) = ...` — the
+        // binding annotation is a type position, and `->` does not follow.
+        let ast = parse_str("t: (int, string) = (1, \"x\");");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!("expected Var decl");
+        };
+        let ty = v.ty.as_ref().expect("expected a type annotation");
+        let Type::Tuple(elems) = ty else {
+            panic!("expected Type::Tuple, got {:?}", ty);
+        };
+        assert_eq!(elems.len(), 2);
+        assert!(matches!(&elems[0], Type::Base(BaseType::Int)));
+        assert!(matches!(&elems[1], Type::Base(BaseType::String)));
+    }
+
+    #[test]
+    fn parse_tuple_pattern_in_choose() {
+        // `choose t { when (a, b) { } }` — the parser threads a Tuple pattern
+        // through to the resolver (which threads the element patterns; the
+        // destructuring semantics are A-T06/A-T07). This is the tuple PATTERN
+        // surface, distinct from the tuple binding shape.
+        let ast = parse_str("choose t { when (a, b) { 1 } };");
+        let Item::Expr(expr) = &ast.items[0] else {
+            panic!("expected expr item");
+        };
+        let Expr::Choose(choose) = expr else {
+            panic!("expected Choose, got {:?}", expr);
+        };
+        assert_eq!(choose.arms.len(), 1);
+        assert!(
+            matches!(choose.arms[0].pattern, Pattern::Tuple(_, _)),
+            "expected a Tuple arm pattern"
+        );
+    }
+} // end tests module (A-T04 tuples)

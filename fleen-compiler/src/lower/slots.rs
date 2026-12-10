@@ -125,6 +125,13 @@ fn collect_pattern_slots(alloc: &mut SlotAlloc, pat: &TypedPatternHir) {
                 collect_pattern_slots(alloc, alt);
             }
         }
+        // 0.1.0 board A (A-T04): a tuple pattern allocates one slot per
+        // element binding; the recursion covers the union of element names.
+        TypedPatternHir::Tuple(elems, _) => {
+            for e in elems {
+                collect_pattern_slots(alloc, e);
+            }
+        }
         TypedPatternHir::TypeGuard { pattern, .. } => collect_pattern_slots(alloc, pattern),
         TypedPatternHir::Error => {}
     }
@@ -233,6 +240,13 @@ fn collect_expr(alloc: &mut SlotAlloc, expr: &TypedExprHir) {
             collect_expr(alloc, idx);
         }
         TypedExprHir::ArrayLit { elems, .. } => {
+            for elem in elems {
+                collect_expr(alloc, elem);
+            }
+        }
+        // 0.1.0 board A (A-T04): every tuple element allocates like any
+        // sub-expression; construction opcodes land in A-T08.
+        TypedExprHir::TupleLit { elems, .. } => {
             for elem in elems {
                 collect_expr(alloc, elem);
             }

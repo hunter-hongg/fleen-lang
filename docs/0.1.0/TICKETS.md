@@ -97,27 +97,50 @@
 
 ### A-T03 — Lexer: no change, but regression-pins
 
-- [ ] Confirm no lexer change is needed (`(` `)` `,` `.` digits all exist).
-- [ ] **Regression-first** (the `\0`/`\b`/`\f`/`\uXXXX` pins live in board C,
+- [x] Confirm no lexer change is needed (`(` `)` `,` `.` digits all exist).
+      Verified: `LParen` / `RParen` / `Comma` / `Dot` and the digit scanners
+      are in `fleen-compiler/src/lexer/token.rs`; board A needs no new token.
+- [x] **Regression-first** (the `\0`/`\b`/`\f`/`\uXXXX` pins live in board C,
       not here — board A has no lexer-visible change): no action beyond
-      confirming.
+      confirming. Confirmed the four sequences are still `InvalidEscape`
+      today (board C flips them) and `select` is not yet reserved
+      (board D); neither touches board A.
 
 ### A-T04 — Parser: tuple literal / tuple type / tuple pattern / destructuring binding
 
-- [ ] `Expr::Tuple(Vec<Expr>)` with `n ≥ 2` enforced at parse (a single
-      `(e)` stays `Expr::Group`); a parse error
-      `TupleNeedsAtLeastTwoElements` for the `()` spelling when it appears
-      where an expression is expected (the `()` = `unit` alias is accepted
-      only in **type** position, D3 — a parser-level distinction).
-- [ ] `Type::Tuple(Vec<Type>)` with the D2 disambiguator: a parenthesized
+> **Status: done** — `Expr::TupleLit` / `Type::Tuple` / `Pattern::Tuple` /
+> `Stmt::Destructure` all parse; `n ≥ 2` enforced at parse.
+> As-built corrections to the card text (which was written before the AST
+> landed): (1) there is no `Expr::Group` — a bare `(e)` returns `e` directly
+> (`Ok(first)`), so "stays `Expr::Group`" reads "returns `e`"; (2) `n ≥ 2` is
+> enforced in **both** `parse_tuple_suffix` (rejects the `(e,)` one-element
+> spelling — the old comment that allowed `(1,)` as a one-tuple was wrong
+> against D1) and the empty-`()` expression case (`()` →
+> `TupleNeedsAtLeastTwoElements`; the `unit` alias is type-position only,
+> D3); (3) the destructure statement's `;` matches the grammar's **optional**
+> one (`[ ";" ]`) — ASI supplies it at a newline and a block-tail
+> destructure has none, so the trial parse now accepts `;` / `}` / EOF
+> instead of hard-requiring `;`. `n ≥ 2` is a *parse* invariant; the
+> resolver/typeck/lower/codegen `Expr::TupleLit` arms are A-T05–A-T08's
+> staging gates (they arm as each lands) — untouched here.
+
+- [x] `Expr::TupleLit(Vec<Expr>)` with `n ≥ 2` enforced at parse (a single
+      `(e)` returns `e`, no grouping node); a parse error
+      `TupleNeedsAtLeastTwoElements` for `(e,)` and for `()` where an
+      expression is expected (the `()` = `unit` alias is accepted only in
+      **type** position, D3 — a parser-level distinction).
+- [x] `Type::Tuple(Vec<Type>)` with the D2 disambiguator: a parenthesized
       type list followed by `->` parses as the legacy function type; without
       `->` it parses as `Type::Tuple`.
-- [ ] `Pattern::Tuple(Vec<Pattern>)` joining the 0.0.7 recursive pattern
-      grammar.
-- [ ] The destructuring-binding statement `(pattern) = expr;` — parsed as a
-      new `Stmt::Destructure { pattern, expr, span }`, distinct from
-      `Stmt::Assign`.
-- [ ] The `for` loop-variable irrefutable-pattern slot (D17 dependency).
+- [x] `Pattern::Tuple(Vec<Pattern>)` joining the 0.0.7 recursive pattern
+      grammar (one-element `(p)` collapses to `p`; `()` is a zero-element
+      tuple pattern, deferred to the resolver like the D11 `"(" pattern ")"`
+      case).
+- [x] The destructuring-binding statement `(pattern) = expr [;]` — parsed as
+      a new `Stmt::Destructure { pattern, value, span }`, distinct from
+      `Stmt::Assign`, with an optional `;` (block-tail safe).
+- [ ] The `for` loop-variable irrefutable-pattern slot (D17 dependency) —
+      lands with A-T15 (`for (k, v)`); the pattern grammar it needs is here.
 
 ### A-T05 — AST nodes
 

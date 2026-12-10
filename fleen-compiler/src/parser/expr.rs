@@ -33,7 +33,7 @@ use crate::lexer::token::{StringPart, Token};
 use crate::lexer::{Span, TokenKind};
 use crate::parser::Parser;
 use crate::parser::ast::{
-    Expr, ExprChoose, ExprFor, ExprIf, ExprInterp, ExprWhile, InterpPart, Pattern,
+    Expr, ExprChoose, ExprFor, ExprIf, ExprInterp, ExprTupleLit, ExprWhile, InterpPart, Pattern,
 };
 use crate::parser::error::{ParseError, ParseErrorKind};
 
@@ -296,6 +296,44 @@ impl Parser {
         Ok(Expr::Call(Box::new(func), args))
     }
 
+    /// Parse a tuple literal's element tail (0.1.0 board A, A-T04). The
+    /// opening `(` and the first element `first` are already consumed; a `.`
+    /// is current. Consumes elements up to and including the closing `)` and
+    /// returns the `ExprTupleLit`. A trailing comma is allowed (`(1, 2,)`) but
+    /// a tuple needs **at least two** elements (D1: `(e,)` is an error, not a
+    /// one-tuple — only an unparenthesized `(e)` is grouping); empty parens
+    /// are unit, handled at the caller. Enforced here so `n ≥ 2` holds for
+    /// every `ExprTupleLit` the parser ever builds.
+    fn parse_tuple_suffix(&mut self, first: Expr, start: Span) -> Result<ExprTupleLit, ParseError> {
+        let mut elems = vec![first];
+        // At least one comma is current (the caller checked it).
+        while self.matches(&TokenKind::Comma) {
+            if self.check(&TokenKind::RParen) {
+                // Trailing comma after the last element — legal. Break so
+                // `expect(RParen)` consumes the `)`.
+                break;
+            }
+            elems.push(self.parse_expr()?);
+        }
+        self.expect(&TokenKind::RParen, "`)` in tuple literal")?;
+        // D1: a tuple has at least two elements. `(e,)` (a single element
+        // plus a trailing comma) reaches here as a one-element literal —
+        // reject it at the `)` rather than building a one-tuple the
+        // resolver would have to police.
+        if elems.len() < 2 {
+            let found = TokenKind::RParen;
+            return Err(ParseError {
+                kind: ParseErrorKind::TupleNeedsAtLeastTwoElements { found },
+                span: self.span(start.start, self.prev_span_end()),
+            });
+        }
+        let end = self.prev_span_end();
+        Ok(ExprTupleLit {
+            elems,
+            span: self.span(start.start, end),
+        })
+    }
+
     /// Parse a primary expression.
     fn parse_primary(&mut self) -> Result<Expr, ParseError> {
         let span = self.current().span;
@@ -368,11 +406,36 @@ impl Parser {
                 })
             }
             TokenKind::LParen => {
-                // Parenthesized expression
+                // Parenthesized expression, or a tuple literal `(e1, e2, ...)`
+                // (0.1.0 board A, A-T04). Disambiguation is positional and
+                // unambiguous (D4): a `,` before the closing `)` (or a
+                // trailing comma) makes it a tuple — grouping never contains
+                // a comma. The element grammar is `[expr, "," , expr , {"," ,
+                // expr} , [", "]]` — at least TWO elements (D1), with a
+                // trailing comma allowed (`(1, 2,)`). A one-element `(e,)` is
+                // rejected by `parse_tuple_suffix` (there is no one-tuple);
+                // a bare `(e)` returns `e` (grouping). Empty `()` is not a
+                // tuple and there is no `Expr::Unit` — it is rejected with
+                // `TupleNeedsAtLeastTwoElements` (the `()` = `unit` alias is
+                // a *type*-position spelling only, D3).
                 self.advance();
-                let expr = self.parse_expr()?;
+                if self.check(&TokenKind::RParen) {
+                    // `()`: no element at all — not a tuple (and not unit).
+                    self.advance();
+                    return Err(ParseError {
+                        kind: ParseErrorKind::TupleNeedsAtLeastTwoElements {
+                            found: TokenKind::RParen,
+                        },
+                        span: self.span(span.start, self.prev_span_end()),
+                    });
+                }
+                let first = self.parse_expr()?;
+                if self.check(&TokenKind::Comma) {
+                    let elems = self.parse_tuple_suffix(first, span)?;
+                    return Ok(Expr::TupleLit(elems));
+                }
                 self.expect(&TokenKind::RParen, "`)`")?;
-                Ok(expr)
+                Ok(first)
             }
             TokenKind::LBracket => {
                 // Array literal (0.0.3 V03): `[e1, e2, ...]` at the primary
@@ -618,6 +681,12 @@ impl Parser {
         self.expect(&TokenKind::For, "`for`")?;
 
         // The loop variable is a single identifier.
+        // 0.1.0 board A (A-T04, D17): the loop-variable position also accepts
+        // an irrefutable PATTERN (`for (k, v) in expr`), but that rides the
+        // AST/HIR `var` → pattern change confirmed under B-T02 (board B); the
+        // 0.0.3 identifier-only shape is what the resolver/typeck/lower
+        // currently consume, so it stays the parser's shape until board B
+        // lands the pattern slot end to end.
         let (var, var_span) = if let TokenKind::Ident(name) = self.current_kind().clone() {
             let var_span = self.current().span;
             self.advance();
@@ -706,7 +775,7 @@ impl Parser {
 
     /// Parse a pattern in a choose arm (0.0.7 T02): `or_pattern`.
     /// `pattern = or_pattern ; or_pattern = typed_pattern { "|" typed_pattern }`
-    fn parse_pattern(&mut self) -> Result<Pattern, ParseError> {
+    pub(crate) fn parse_pattern(&mut self) -> Result<Pattern, ParseError> {
         let start = self.pattern_start_span();
         let first = self.parse_typed_pattern()?;
         if !matches!(self.current_kind(), TokenKind::Pipe) {
@@ -720,7 +789,7 @@ impl Parser {
         Ok(Pattern::Or(alts, self.span(start, end)))
     }
 
-    fn pattern_start_span(&self) -> u32 {
+    pub(crate) fn pattern_start_span(&self) -> u32 {
         self.current().span.start
     }
 
@@ -787,6 +856,36 @@ impl Parser {
                 let val = s.clone();
                 self.advance();
                 Pattern::Literal(Expr::Str(val, span))
+            }
+            TokenKind::LParen => {
+                // 0.1.0 board A (A-T04): a tuple PATTERN `(p₁, …, pₙ)`. At
+                // least two element patterns (each is a full recursive
+                // `parse_pattern`), comma-separated, no trailing comma
+                // required. One-element `(p)` is grouping and collapses to
+                // `p`. Empty `()` is a tuple pattern with zero elements —
+                // the resolver/typeck reject it (no payload) but it parses.
+                // The `->`-disambiguation does not apply: a pattern is never
+                // followed by `->` (the D2 function/tuple key is a type
+                // position concern, not a pattern-position one).
+                reject_neg!();
+                self.advance();
+                let mut elems = Vec::new();
+                if !self.check(&TokenKind::RParen) {
+                    loop {
+                        elems.push(self.parse_pattern()?);
+                        if !self.matches(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(&TokenKind::RParen, "`)` in tuple pattern")?;
+                let end = self.prev_span_end();
+                if elems.len() == 1 {
+                    // `(p)` is grouping — collapse to the single sub-pattern.
+                    elems.pop().expect("elems has exactly one element")
+                } else {
+                    Pattern::Tuple(elems, self.span(span.start, end))
+                }
             }
             TokenKind::Ident(name) => {
                 reject_neg!();

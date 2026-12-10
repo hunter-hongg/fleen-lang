@@ -126,6 +126,13 @@ pub enum Type {
     /// fresh `Var(n)` is created per call site, unified against the
     /// argument types, then substituted in the return type.
     Var(u32),
+    /// `(T₁, …, Tₙ)` — a tuple type (0.1.0 board A, A-T04): at least two
+    /// element types in order. Always owned (`is_copy == false`, the map
+    /// posture D12): tuple identity is the aggregate of its elements, and a
+    /// copy of a whole tuple would silently fork any reference-counted
+    /// element's identity. Element access / construction typing lands in
+    /// A-T05; construction lowering in A-T08.
+    Tuple(Vec<Type>),
     /// Unsupported type (for features not yet implemented).
     Unsupported(String),
 }
@@ -166,6 +173,10 @@ impl Type {
             // and value types, so a mismatch names the actual map rather than
             // an opaque placeholder.
             Type::Map(k, v) => format!("map[{}, {}]", k.name(), v.name()),
+            Type::Tuple(ts) => format!(
+                "({})",
+                ts.iter().map(|t| t.name()).collect::<Vec<_>>().join(", ")
+            ),
             Type::Var(id) => format!("?T{}", id),
             Type::Unsupported(name) => name.clone(),
         }
@@ -319,6 +330,10 @@ impl Type {
             Type::Int | Type::Float | Type::Bool | Type::Unit => true,
             Type::Func(_, _) => true,
             Type::Result(t, e) => t.is_copy() && e.is_copy(),
+            // 0.1.0 board A (D12): a tuple is **always owned** — its identity
+            // is the aggregate of its elements, so a copy of a whole tuple
+            // would fork any reference-counted element. Never Copy, even when
+            // every element would be (the map posture).
             // D2: a struct is Copy iff every field is Copy — precomputed
             // per declaration by the struct-table pass (dependency order).
             Type::Struct(info) => info.copy,
@@ -343,6 +358,7 @@ impl Type {
             // handle onto heap table state, so a Copy verdict would let two
             // names alias one map.
             Type::Map(_, _)
+            | Type::Tuple(_)
             | Type::Future(_)
             | Type::Channel(_)
             | Type::Ptr(_)
@@ -868,6 +884,14 @@ pub enum TypedExprHir {
         ty: Type,
         span: Span,
     },
+    /// `(e1, e2, ...)` — tuple literal (0.1.0 board A, A-T04). Elements in
+    /// source order; `ty` is the full tuple type (element typing is A-T05,
+    /// construction lowering is A-T08).
+    TupleLit {
+        elems: Vec<TypedExprHir>,
+        ty: Type,
+        span: Span,
+    },
     /// `map { k -> v, ... }` (0.0.11 T03). Pairs keep source order; `ty` is
     /// the full `map[K, V]` type (an empty literal takes it from the
     /// annotation). Each pair contributes one key and one value expression
@@ -1023,6 +1047,7 @@ impl TypedExprHir {
             },
             TypedExprHir::Addr { ty, .. } => ty.clone(),
             TypedExprHir::ArrayLit { ty, .. } => ty.clone(),
+            TypedExprHir::TupleLit { ty, .. } => ty.clone(),
             TypedExprHir::MapLit { ty, .. } => ty.clone(),
             TypedExprHir::StructLit { ty, .. } => ty.clone(),
             TypedExprHir::Call { ty: ret_ty, .. } => ret_ty.clone(),
@@ -1083,6 +1108,7 @@ impl TypedExprHir {
             TypedExprHir::AssignField { span, .. } => *span,
             TypedExprHir::AssignIndex { span, .. } => *span,
             TypedExprHir::ArrayLit { span, .. } => *span,
+            TypedExprHir::TupleLit { span, .. } => *span,
             TypedExprHir::MapLit { span, .. } => *span,
             TypedExprHir::StructLit { span, .. } => *span,
             TypedExprHir::Call { callee, .. } => callee.span(),
@@ -1208,6 +1234,10 @@ pub enum TypedPatternHir {
     },
     /// 0.0.7 D6.
     Or(Vec<TypedPatternHir>, Span),
+    /// `(p₁, …, pₙ)` — tuple pattern (0.1.0 board A, A-T04). Element
+    /// patterns typed against the tuple's element types in A-T06; here the
+    /// shape is threaded through.
+    Tuple(Vec<TypedPatternHir>, Span),
     /// 0.0.7 D7. `ty` refers to the shared `typed_hir::Type` enum.
     TypeGuard {
         pattern: Box<TypedPatternHir>,
@@ -1227,6 +1257,7 @@ impl TypedPatternHir {
             | TypedPatternHir::Enum { span, .. }
             | TypedPatternHir::EnumVariant { span, .. }
             | TypedPatternHir::Or(_, span)
+            | TypedPatternHir::Tuple(_, span)
             | TypedPatternHir::TypeGuard { span, .. } => *span,
             TypedPatternHir::Error => Span::SYNTHETIC,
         }

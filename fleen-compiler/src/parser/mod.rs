@@ -158,6 +158,25 @@ impl Parser {
         &self.tokens[self.pos]
     }
 
+    /// Snapshot the parser's position for backtracking (0.1.0 board A,
+    /// A-T04). The only backtracking consumer is the statement-position
+    /// `(pattern) = expr;` vs assignment disambiguation (D11/D12): both share
+    /// the spelling `(x, y) = ...`, and the semantic distinction (a tuple
+    /// literal target vs a pattern) is not syntactically decidable at the
+    /// first token. The position snapshot is the whole mutable state
+    /// affected by a trial parse of the target-side tokens (pos); the other
+    /// fields (`allow_struct_lit`, `features`) are not mutated by the
+    /// pattern/expression productions involved, so they need no restore.
+    fn checkpoint(&self) -> usize {
+        self.pos
+    }
+
+    /// Restore to a `checkpoint()` snapshot, discarding any tokens consumed
+    /// by a failed trial parse. See `checkpoint()`.
+    fn rewind(&mut self, pos: usize) {
+        self.pos = pos;
+    }
+
     /// Get the span end of the previous token.
     fn prev_span_end(&self) -> u32 {
         if self.pos > 0 {
@@ -1531,6 +1550,22 @@ impl Parser {
                     }
                 }
                 self.expect(&crate::lexer::TokenKind::RParen, "`)` in function type")?;
+                // 0.1.0 board A (A-T04, D2): the token AFTER the closing
+                // `)` disambiguates the same spelling. A following `->` makes
+                // it a function type (the parameter list); no `->` makes the
+                // same `(...)` a TUPLE TYPE. With no `->`, `()` is the unit
+                // alias (D3), a one-element `(T)` is grouping (collapses to
+                // `T`), and `>= 2` elements is `Type::Tuple` (a function
+                // needs a return type, so `->` must follow it).
+                if !self.check(&crate::lexer::TokenKind::Arrow) {
+                    if params.is_empty() {
+                        return Ok(ast::Type::Base(ast::BaseType::Unit));
+                    } else if params.len() == 1 {
+                        return Ok(params.pop().expect("params has exactly one element"));
+                    } else {
+                        return Ok(ast::Type::Tuple(params));
+                    }
+                }
                 self.expect(&crate::lexer::TokenKind::Arrow, "`->` in function type")?;
                 let ret = self.parse_type()?;
                 // 0.0.8 T03 (D4): a flag-on file canonicalizes the arrow's
@@ -1817,6 +1852,33 @@ impl Parser {
                 continue;
             }
 
+            // 0.1.0 board A (A-T04, D11/D12): the destructuring-binding
+            // statement `(pattern) = expr;`. A statement starting with `(` is
+            // *either* an ordinary expression (a call / index / grouping whose
+            // statement value is discarded) *or* a destructuring binding —
+            // the two share the opening token, and the distinction (a
+            // refutable pattern before `=`) is not decidable at the first
+            // token. Trial-parse the binding shape with a checkpoint: a
+            // pattern (via the recursive `parse_pattern`) followed by `=` and
+            // an expression means Destructure; any deviation rewinds and
+            // falls through to the ordinary expression-statement path, so a
+            // call `(f(x));` or grouping `(a) + 1;` is unaffected. The
+            // refutability/mixed-binding checks are A-T06's (the parser
+            // accepts any parenthesized pattern here).
+            if self.check(&crate::lexer::TokenKind::LParen) {
+                let checkpoint = self.checkpoint();
+                match self.try_parse_destructure_stmt() {
+                    Ok(stmt) => {
+                        // A destructuring binding always takes a statement
+                        // boundary (`;` or `}`); the caller's statement loop
+                        // (ASI) guarantees the `;` and rejects juxtaposition.
+                        stmts.push(stmt);
+                        continue;
+                    }
+                    Err(_) => self.rewind(checkpoint),
+                }
+            }
+
             if is_decl {
                 // Parse declaration
                 if self.check(&crate::lexer::TokenKind::Const) {
@@ -1889,6 +1951,43 @@ impl Parser {
         } else {
             ast::Stmt::Continue(span)
         })
+    }
+
+    /// Trial-parse the destructuring-binding statement `(pattern) = expr [;]`
+    /// (0.1.0 board A, A-T04, D11/D12). Called from the statement loop only
+    /// when the position starts with `(`; the caller rewinds on `Err`. On
+    /// success it has consumed the pattern, the `=`, the value expression,
+    /// and an optional trailing `;`. The `;` matches the grammar's optional
+    /// one (`destructure_stmt = destructure_lhs , "=" , expr , [ ";" ]`,
+    /// SYNTAX.ebnf): ASI supplies it at a newline, and a block-tail
+    /// destructure (`(a, b) = (1, 2)` before `}`, no `;`) is a statement, not
+    /// a tail expression — this mirrors the expression-statement path's `;`
+    /// / `}` acceptance. Any deviation before the value (no `=` after the
+    /// pattern — a call/grouping statement) returns `Err` so the ordinary
+    /// expression-statement path runs. The refutability and mixed-binding
+    /// checks are A-T06's; the parser accepts any parenthesized pattern
+    /// (`irrefutable_pattern` grammar).
+    fn try_parse_destructure_stmt(&mut self) -> Result<ast::Stmt, ParseError> {
+        let start = self.pattern_start_span();
+        // The opening `(` is current (the caller checked it). A tuple
+        // pattern `(a, b)` or any parenthesized pattern via the recursive
+        // grammar. `parse_pattern`'s LParen arm consumes it.
+        let pattern = self.parse_pattern()?;
+        if !self.matches(&crate::lexer::TokenKind::Assign) {
+            return Err(self.err_expected_stmt_end());
+        }
+        let value = self.parse_expr()?;
+        // Optional `;`: ASI inserts it at a newline; a block-tail destructure
+        // has none and must not be mistaken for a tail expression. A
+        // non-boundary token after the value is still an error (one-line
+        // juxtaposition), reported by the statement loop after we return.
+        let _ = self.matches(&crate::lexer::TokenKind::Semi);
+        let end = self.prev_span_end();
+        Ok(ast::Stmt::Destructure(ast::DestructureStmt {
+            pattern,
+            value: Box::new(value),
+            span: self.span(start, end),
+        }))
     }
 
     /// Top-level shape of [`Parser::parse_break_like_stmt`]: an

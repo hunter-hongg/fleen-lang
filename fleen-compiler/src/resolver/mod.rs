@@ -79,6 +79,8 @@ fn type_contains_ref(ty: &Type) -> bool {
         Type::Channel(inner) => type_contains_ref(inner),
         Type::Ptr(inner) => type_contains_ref(inner),
         Type::Map { key, value } => type_contains_ref(key) || type_contains_ref(value),
+        // 0.1.0 board A (A-T04): a tuple contains a ref iff any element does.
+        Type::Tuple(elems) => elems.iter().any(type_contains_ref),
         Type::Named { args, .. } => args.iter().any(type_contains_ref),
         Type::Range => false,
         Type::Base(_) => false,
@@ -371,6 +373,11 @@ impl Resolver {
         // `only_used_in_recursion` notes this; the signature is deliberate).
         match ty {
             Type::Array(elem) => Type::Array(Box::new(self.resolve_type(elem, _span))),
+            // 0.1.0 board A (A-T04): the tuple type's element types resolve in
+            // order. Tuple resolution/classification (is_copy, etc.) is A-T05.
+            Type::Tuple(elems) => {
+                Type::Tuple(elems.iter().map(|e| self.resolve_type(e, _span)).collect())
+            }
             Type::Box(inner) => Type::Box(Box::new(self.resolve_type(inner, _span))),
             Type::Ref(inner) => Type::Ref(Box::new(self.resolve_type(inner, _span))),
             Type::Result(ok, err) => Type::Result(
@@ -1533,6 +1540,16 @@ impl Resolver {
                     .collect::<Result<Vec<_>, ()>>()?;
                 ExprHir::ArrayLit(elems, lit.span)
             }
+            Expr::TupleLit(lit) => {
+                // 0.1.0 board A (A-T04): resolve the elements; the tuple's
+                // type classification and MIR construction are A-T05/A-T08.
+                let elems = lit
+                    .elems
+                    .into_iter()
+                    .map(|e| self.resolve_expr(e))
+                    .collect::<Result<Vec<_>, ()>>()?;
+                ExprHir::TupleLit(elems, lit.span)
+            }
             Expr::MapLit(lit) => {
                 let pairs = lit
                     .pairs
@@ -2663,6 +2680,17 @@ impl Resolver {
                     span,
                 })
             }
+            Pattern::Tuple(elems, span) => {
+                // 0.1.0 board A (A-T04): each element is a full recursive
+                // pattern. Destructuring binding (binding names, refutability
+                // checks) is typeck's (A-T06); the resolver just threads the
+                // element patterns through.
+                let elems_hir = elems
+                    .into_iter()
+                    .map(|p| self.resolve_pattern(p))
+                    .collect::<Result<Vec<_>, ()>>()?;
+                Ok(PatternHir::Tuple(elems_hir, span))
+            }
         }
     }
 
@@ -2805,6 +2833,21 @@ impl Resolver {
             // The position check (inside a loop body) is typeck's.
             Stmt::Break(span) => Ok(StmtHir::Break(span)),
             Stmt::Continue(span) => Ok(StmtHir::Continue(span)),
+            Stmt::Destructure(destructure) => {
+                // 0.1.0 board A (A-T04): the destructuring binding's value is
+                // resolved like any expression; the pattern is threaded
+                // through (tuple patterns bind names — that name-resolution
+                // and the refutability check are A-T05/A-T06). The value is
+                // by-`move` semantics (D12) — the semantic posture is
+                // established in later boards; here the shape resolves.
+                let value = self.resolve_expr(*destructure.value)?;
+                let pattern = self.resolve_pattern(destructure.pattern)?;
+                Ok(StmtHir::Destructure {
+                    pattern: Box::new(pattern),
+                    value: Box::new(value),
+                    span: destructure.span,
+                })
+            }
         }
     }
 }

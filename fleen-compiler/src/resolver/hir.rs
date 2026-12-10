@@ -180,6 +180,14 @@ pub enum StmtHir {
     Break(Span),
     /// `continue` statement (0.0.9 T03, D4). Same shape as [`StmtHir::Break`].
     Continue(Span),
+    /// `(a, b) = expr;` — destructuring binding (0.1.0 board A, A-T04).
+    /// The resolved pattern binds names via `resolve_pattern`; destructuring
+    /// typeck/lowering is A-T06/A-T08.
+    Destructure {
+        pattern: Box<PatternHir>,
+        value: Box<ExprHir>,
+        span: Span,
+    },
     /// Error placeholder: the statement failed to resolve (error already recorded).
     /// Keeps positions of later statements stable during error recovery.
     Error,
@@ -252,6 +260,9 @@ pub enum ExprHir {
     /// Array literal: `[e1, e2, ...]` (0.0.3 V03). Elements keep source
     /// order; empty literals need an annotation (typeck).
     ArrayLit(Vec<ExprHir>, Span),
+    /// `(e1, e2, ...)` — tuple literal (0.1.0 board A, A-T04). Elements in
+    /// source order. Tuple typing/construction is A-T05/A-T08.
+    TupleLit(Vec<ExprHir>, Span),
     /// Map literal: `map { k -> v, ... }` (0.0.11 T02, D1). Pairs keep
     /// source order; key/value expressions are resolved in the enclosing
     /// scope (no new rule). The key whitelist, `is_copy`, and lowering are
@@ -389,6 +400,7 @@ impl ExprHir {
             ExprHir::AssignField { span, .. } => *span,
             ExprHir::AssignIndex { span, .. } => *span,
             ExprHir::ArrayLit(_, s) => *s,
+            ExprHir::TupleLit(_, s) => *s,
             ExprHir::MapLit(_, s) => *s,
             ExprHir::StructLit { span, .. } => *span,
             ExprHir::If(e) => e.span,
@@ -512,6 +524,9 @@ pub enum PatternHir {
     },
     /// `p₁ | p₂` (0.0.7 D6).
     Or(Vec<PatternHir>, Span),
+    /// `(p₁, …, pₙ)` — tuple pattern (0.1.0 board A, A-T04). Full recursive
+    /// payload patterns; destructuring semantics are A-T05/A-T06.
+    Tuple(Vec<PatternHir>, Span),
     /// `pattern : T` (0.0.7 D7).
     TypeGuard {
         pattern: Box<PatternHir>,
@@ -532,6 +547,7 @@ impl PatternHir {
             PatternHir::Enum { span, .. } => *span,
             PatternHir::Or(_, span) => *span,
             PatternHir::TypeGuard { span, .. } => *span,
+            PatternHir::Tuple(_, span) => *span,
             PatternHir::Error => Span::SYNTHETIC,
         }
     }

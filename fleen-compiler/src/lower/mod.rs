@@ -1824,6 +1824,20 @@ impl<'a> FnBodyCx<'a> {
                     )),
                 }
             }
+            TypedExprHir::TupleLit { elems, span, .. } => {
+                // 0.1.0 board A (A-T04): construction lowering (`TupleNew`,
+                // the Tuple FieldTypeTag, the element storable seal) lands in
+                // A-T08. typeck rejects tuple literals today, so no source
+                // reaches here — the arm keeps the match total (SPEC §4:
+                // defensive, documents why it cannot happen yet).
+                let _ = elems;
+                return Err(LowerError::new(
+                    LowerErrorKind::UnsupportedFeature {
+                        feature: "tuple literals (land in A-T08)",
+                    },
+                    *span,
+                ));
+            }
         }
         Ok(())
     }
@@ -2671,6 +2685,20 @@ impl<'a> FnBodyCx<'a> {
                         return Err(LowerError::new(
                             LowerErrorKind::UnsupportedFeature {
                                 feature: "nested or/type-guard in generic choose (0.0.7 T06)",
+                            },
+                            scr_span,
+                        ));
+                    }
+                    // 0.1.0 board A (A-T04): a tuple pattern's per-element
+                    // lowering (project each element, match it, spill the
+                    // bindings) is A-T07. typeck rejects tuple patterns today,
+                    // so no source reaches here — the arm keeps the match
+                    // total (SPEC §4: defensive, documents why it cannot
+                    // happen yet).
+                    TypedPatternHir::Tuple(..) => {
+                        return Err(LowerError::new(
+                            LowerErrorKind::UnsupportedFeature {
+                                feature: "tuple patterns in choose (land in A-T07)",
                             },
                             scr_span,
                         ));
@@ -3622,6 +3650,17 @@ impl<'a> FnBodyCx<'a> {
                 fb.emit(MirInstr::new(MirInstrKind::Pop, span));
                 Ok(())
             }
+            // 0.1.0 board A (A-T04): a tuple pattern destructures each
+            // element (project + match + bind) — the lower shape is A-T07.
+            // typeck rejects tuple patterns today, so no source reaches here;
+            // the arm keeps the match total (SPEC §4: defensive, documents
+            // why it cannot happen yet).
+            TypedPatternHir::Tuple(..) => Err(LowerError::new(
+                LowerErrorKind::UnsupportedFeature {
+                    feature: "tuple patterns (land in A-T07)",
+                },
+                span,
+            )),
             TypedPatternHir::Error => Err(LowerError::new(
                 LowerErrorKind::UnsupportedFeature {
                     feature: "error-recovery pattern in choose",

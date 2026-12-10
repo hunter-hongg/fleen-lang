@@ -75,6 +75,8 @@ Applied to the historical cards:
 | `for x in m` (map directly as iterable) | 0.0.11 §8 | **0.1.1** (needs `for`-over-user-type protocol) |
 | method-call syntax / method sugar `m.get(k)` | 0.0.3 §8, 0.0.11 §8 | **0.1.1** (traits) |
 | higher-order map helpers `std.map.map`/`filter`/`fold` | 0.0.11 §8 | **0.1.1** (needs closures) |
+| struct parameterization (`struct Pair<A, B>`) | 0.0.7 §8 | **0.1.1** (same type-constructor machinery as the parameterized enums 0.0.7 shipped; needs the generic-declaration layer) |
+| higher-kinded types (`enum Functor<F, T>`) | 0.0.7 §8 | **not planned** ("likely never" at source — a rejection, recorded here for completeness; the split rule would send it to 0.1.1 if ever revived) |
 | `Result` → std migration | 0.0.7 D9 | **done in 0.0.10** (D1) — no longer a 0.1.x item |
 | **tuples** `(T1, …, Tn)` + destructuring | 0.0.3 §8, 0.0.11 D3 | **0.1.0** (this release, board A) |
 | **mutable map `m[k] = v`** | 0.0.11 D2 | **0.1.0** (board B) |
@@ -118,6 +120,16 @@ parse as an expression (a parenthesized single expression is grouping, D1),
 ## 1. Decisions
 
 ### Board A — Tuples (D1–D12)
+
+> **STATUS: A-T04 complete** (the parser board — tuple literal, tuple type,
+> tuple pattern, destructuring binding — with `n ≥ 2` enforced at parse; see
+> `docs/0.1.0/TICKETS.md` A-T04 for the as-built corrections: there is no
+> `Expr::Group` node (a bare `(e)` returns `e`), `(e,)` and `()` in
+> expression position are rejected with `TupleNeedsAtLeastTwoElements`, and
+> the destructure statement's `;` is optional per the grammar). A-T05+
+> (AST nodes, resolver, typeck, lower, codegen, verify, VM, tests, docs,
+> `for`) **not started** — the `Expr::TupleLit` arms those tickets own are
+> intentional staging gates that arm as each lands.
 
 ### D1 — Literal form
 

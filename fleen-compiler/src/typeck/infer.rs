@@ -87,6 +87,14 @@ fn collect_named_type_refs(ty: &ast::Type, f: &mut impl FnMut(&str)) {
         ast::Type::Array(el) | ast::Type::Box(el) | ast::Type::Ref(el) => {
             collect_named_type_refs(el, f)
         }
+        ast::Type::Tuple(elems) => {
+            // 0.1.0 board A (A-T04): recurse into every element; a tuple
+            // carrying a named type reference is exactly as unusable as any
+            // other declared-before-use violation.
+            for e in elems {
+                collect_named_type_refs(e, f);
+            }
+        }
         ast::Type::Result(ok, err) => {
             collect_named_type_refs(ok, f);
             collect_named_type_refs(err, f);
@@ -264,6 +272,14 @@ fn collect_pattern_bindings_into(p: &TypedPatternHir, out: &mut Vec<(String, Typ
                 collect_pattern_bindings_into(alt, out);
             }
         }
+        // 0.1.0 board A (A-T04): a tuple pattern's bindings are the union of
+        // its elements' (each element typechecked against the tuple's element
+        // type in A-T06); here the recursion collects them in source order.
+        TypedPatternHir::Tuple(elems, _) => {
+            for e in elems {
+                collect_pattern_bindings_into(e, out);
+            }
+        }
         TypedPatternHir::TypeGuard { pattern, .. } => collect_pattern_bindings_into(pattern, out),
         TypedPatternHir::Literal(_) | TypedPatternHir::Error => {}
     }
@@ -294,6 +310,13 @@ fn for_each_binding_mut(p: &mut TypedPatternHir, f: &mut impl FnMut(&str, &mut B
         TypedPatternHir::Or(alts, _) => {
             for alt in alts {
                 for_each_binding_mut(alt, f);
+            }
+        }
+        // 0.1.0 board A (A-T04): recurse into the tuple's elements so every
+        // binding (including one inside a tuple pattern) gets its slot id.
+        TypedPatternHir::Tuple(elems, _) => {
+            for e in elems {
+                for_each_binding_mut(e, f);
             }
         }
         TypedPatternHir::TypeGuard { pattern, .. } => for_each_binding_mut(pattern, f),
@@ -921,6 +944,13 @@ impl TypeChecker {
                 Box::new(self.convert_type(err, span)),
             ),
             ast::Type::Array(elem) => Type::Array(Box::new(self.convert_type(elem, span))),
+            // 0.1.0 board A (A-T04): a tuple type converts element-wise. The
+            // element storable checks (no `Future` / `channel` / `ptr` in any
+            // slot) are A-T05; here the shape is threaded through so a tuple
+            // annotation is not `Unsupported`.
+            ast::Type::Tuple(elems) => {
+                Type::Tuple(elems.iter().map(|e| self.convert_type(e, span)).collect())
+            }
             ast::Type::Box(inner) => Type::Box(Box::new(self.convert_type(inner, span))),
             ast::Type::Ref(inner) => Type::Ref(Box::new(self.convert_type(inner, span))),
             ast::Type::Range => Type::Range,
@@ -1511,6 +1541,8 @@ impl TypeChecker {
             ast::Type::Ptr(_) => false,
             // 0.0.11 T02 (D1/D2): a map is always owned — never Copy.
             ast::Type::Map { .. } => false,
+            // 0.1.0 board A (D12): a tuple is always owned — never Copy.
+            ast::Type::Tuple(_) => false,
         }
     }
 
@@ -1641,6 +1673,11 @@ impl TypeChecker {
             // cannot be a struct field in the async world; T03 enforces the
             // boundary).
             ast::Type::Map { .. } => false,
+            // 0.1.0 board A (D12): a tuple is always owned — never Copy. Whether
+            // a tuple may be a *struct field* (the tag table has no tuple tag yet)
+            // is settled with the element storable discipline in A-T05; the Copy
+            // verdict is independent and always false.
+            ast::Type::Tuple(_) => false,
         }
     }
 
@@ -2245,6 +2282,29 @@ impl TypeChecker {
             // loop body of the lexically enclosing function.
             StmtHir::Break(span) => self.typeck_break(*span),
             StmtHir::Continue(span) => self.typeck_continue(*span),
+            // 0.1.0 board A (A-T04): the parser and resolver thread the
+            // destructuring shape through; its typing (element type
+            // unification, the refutable-pattern `NonExhaustiveDestructure`
+            // check, ownership of the value) is A-T06. A-T04 is parser + a
+            // total resolve/typeck shape only — the resolver produces these
+            // nodes for valid source, so this arm IS reachable. Report a
+            // dedicated `Unsupported` placeholder (the codebase's error-
+            // recovery posture, SPEC §4) and keep the compile total; A-T06
+            // replaces this with real typing (element unification,
+            // refutability, ownership).
+            StmtHir::Destructure { value, span, .. } => {
+                // Still check the value expression so its own errors surface
+                // before the placeholder reports; the compile stays a normal
+                // total failure either way.
+                self.typeck_expr((**value).clone(), None)?;
+                self.add_error(
+                    TypeckErrorKind::UnsupportedFeature {
+                        feature: "destructuring bindings (land in A-T06)".to_string(),
+                    },
+                    *span,
+                );
+                Err(())
+            }
             StmtHir::Error => Ok(TypedStmtHir::Error),
         }
     }
@@ -2308,6 +2368,25 @@ impl TypeChecker {
             ExprHir::Float(f, span) => Ok(TypedExprHir::Float(f, span)),
             ExprHir::Bool(b, span) => Ok(TypedExprHir::Bool(b, span)),
             ExprHir::Str(s, span) => Ok(TypedExprHir::Str(s, span)),
+            ExprHir::TupleLit(elems, span) => {
+                // 0.1.0 board A (A-T04): the tuple literal's element type
+                // inference / unification and the construction type come in
+                // A-T05. The resolver threads the literal through, so this arm
+                // IS reachable for source like `t = (1, "x");`. Type-check each
+                // element so its own errors surface, then report the
+                // Unsupported recovery placeholder (the codebase posture) so
+                // the compile stays a normal total failure.
+                for e in elems {
+                    self.typeck_expr(e, None)?;
+                }
+                self.add_error(
+                    TypeckErrorKind::UnsupportedFeature {
+                        feature: "tuple literals (land in A-T05)".to_string(),
+                    },
+                    span,
+                );
+                Err(())
+            }
             // 0.0.10 T05 (D5, the stringly-typed conversion rule): each
             // embedded expression must be embeddable as a string. `string`
             // embeds verbatim; `int`/`float`/`bool` are wrapped in the same
@@ -3121,6 +3200,23 @@ impl TypeChecker {
                     ty,
                     span: guard_span,
                 })
+            }
+            PatternHir::Tuple(elems, span) => {
+                // 0.1.0 board A (A-T04): the tuple pattern's element patterns
+                // typecheck against the tuple's element types in A-T06 (element
+                // unification, the binding/arity rules, ownership). Until then
+                // a tuple pattern reaching typeck is reported as unsupported —
+                // the resolver already threads the shape, so this arm IS
+                // reachable for source like `choose (1, 2) { when (a, b) {...} }`.
+                // The compile stays a normal total failure.
+                let _ = elems;
+                self.add_error(
+                    TypeckErrorKind::UnsupportedFeature {
+                        feature: "tuple patterns (land in A-T06)".to_string(),
+                    },
+                    *span,
+                );
+                Err(())
             }
             PatternHir::Error => Ok(TypedPatternHir::Error),
         }

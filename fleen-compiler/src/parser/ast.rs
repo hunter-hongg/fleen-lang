@@ -341,6 +341,14 @@ pub enum Type {
     /// access is `m[k]`. Whether it resolves, and the key whitelist, are
     /// typeck's business (T03).
     Map { key: Box<Type>, value: Box<Type> },
+
+    /// `(T₁, …, Tₙ)` — a tuple type (0.1.0 board A, D1). At least two element
+    /// types, in source order. D2 parser disambiguation keys on the token
+    /// after the closing `)`: a following `->` makes the same spelling a
+    /// `Func` (the legacy 0.0.8 function-parameter list). A one-element `(T)`
+    /// is never a tuple (it is grouping, or a function's LHS when `->`
+    /// follows); `()` is the `unit` alias (D3), not a tuple.
+    Tuple(Vec<Type>),
     /// A named user type (0.0.3 V02), optionally applied to type arguments
     /// (0.0.7 T01, D1/D9). `args` is empty for a monomorphic name; both
     /// `Name<T>` and `Name[T]` spellings are accepted at use sites.
@@ -381,6 +389,13 @@ impl Type {
             // the `curry = false` early return above did not fire, so the
             // curry spelling is already the selected one.
             Type::Array(t) => format!("[{}]", t.render(true)),
+            Type::Tuple(ts) => format!(
+                "({})",
+                ts.iter()
+                    .map(|t| t.render(true))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             Type::Box(t) => format!("box<{}>", t.render(true)),
             Type::Ref(t) => format!("ref {}", t.render(true)),
             Type::Result(ok, err) => {
@@ -484,6 +499,10 @@ impl fmt::Display for Type {
             Type::Channel(inner) => write!(f, "channel<{}>", inner),
             Type::Ptr(inner) => write!(f, "ptr<{}>", inner),
             Type::Map { key, value } => write!(f, "map[{}, {}]", key, value),
+            Type::Tuple(ts) => {
+                let ts: Vec<String> = ts.iter().map(|t| t.to_string()).collect();
+                write!(f, "({})", ts.join(", "))
+            }
         }
     }
 }
@@ -513,6 +532,24 @@ pub enum Stmt {
     /// `continue` statement (0.0.9 T03, D4): jump to the innermost loop's
     /// next-iteration edge. Same shape as [`Stmt::Break`].
     Continue(Span),
+    /// `(a, b) = expr;` — a destructuring binding (0.1.0 board A, D11/D12).
+    /// A statement, NOT an assignment-expression: a parenthesized pattern
+    /// never enters `assign_expr`. Binding-vs-assignment is decided by the
+    /// semantic phases (A-T05/A-T06); the parser records the shape.
+    Destructure(DestructureStmt),
+}
+
+/// The destructuring-binding statement `(a, b) = expr;` (0.1.0 board A,
+/// D11/D12). `pattern` is an irrefutable parenthesized pattern — a tuple
+/// pattern `(a, b)` (the common case) or a single parenthesized pattern
+/// `(a | b)` / `(Ok(x))` holding any 0.0.7 pattern. A refutable pattern is
+/// rejected by typeck (`NonExhaustiveDestructure`); the parser accepts the
+/// shape.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DestructureStmt {
+    pub pattern: Pattern,
+    pub value: Box<Expr>,
+    pub span: Span,
 }
 
 /// Expression.
@@ -602,6 +639,9 @@ pub enum Expr {
     /// position; the postfix-position `[` is an index, distinguished by
     /// parse position alone (the same predicate ASI uses).
     ArrayLit(ExprArrayLit),
+    /// `(e1, e2, ...)` — tuple literal (0.1.0 board A, D1). n ≥ 2; parsed at
+    /// the primary position, keyed on the first comma (`(e)` is grouping).
+    TupleLit(ExprTupleLit),
     /// `obj.field`
     Field(Box<Expr>, String),
     /// `Name { field: expr, ... }` — struct literal (0.0.3 V02; the
@@ -662,6 +702,7 @@ impl Expr {
             Expr::Call(f, _) => f.span(),
             Expr::Index(_, _, s) => *s,
             Expr::ArrayLit(l) => l.span,
+            Expr::TupleLit(l) => l.span,
             Expr::MapLit(l) => l.span,
             Expr::Field(o, _) => o.span(),
             Expr::StructLit(l) => l.span,
@@ -692,6 +733,15 @@ pub struct ExprStructLit {
 /// an empty literal needs a type annotation (typeck: `CannotInferArrayType`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprArrayLit {
+    pub elems: Vec<Expr>,
+    pub span: Span,
+}
+
+/// Tuple literal: `(e1, e2, ...)` (0.1.0 board A, D1). At least two elements
+/// (n ≥ 2); the D1 parser disambiguation keys on the first comma, so `(e)` is
+/// grouping, not a tuple. Elements keep source order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExprTupleLit {
     pub elems: Vec<Expr>,
     pub span: Span,
 }
@@ -837,6 +887,11 @@ pub enum Pattern {
         ty: Type,
         span: Span,
     },
+    /// `(p₁, …, pₙ)` — a tuple pattern (0.1.0 board A, D10). At least two
+    /// elements, each a full recursive pattern (D10 extends the 0.0.7
+    /// recursive-pattern grammar to tuples). A one-element `(p)` is never a
+    /// tuple pattern (it is grouping).
+    Tuple(Vec<Pattern>, Span),
 }
 
 impl Pattern {
@@ -848,6 +903,7 @@ impl Pattern {
             Pattern::Enum { span, .. } => *span,
             Pattern::Or(_, span) => *span,
             Pattern::TypeGuard { span, .. } => *span,
+            Pattern::Tuple(_, span) => *span,
         }
     }
 }
@@ -912,6 +968,17 @@ impl fmt::Display for Expr {
                     l.pairs
                         .iter()
                         .map(|(k, v)| format!("{} -> {}", k, v))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+            Expr::TupleLit(l) => {
+                write!(
+                    f,
+                    "({})",
+                    l.elems
+                        .iter()
+                        .map(|e| e.to_string())
                         .collect::<Vec<_>>()
                         .join(", ")
                 )

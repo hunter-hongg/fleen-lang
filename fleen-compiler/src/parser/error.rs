@@ -53,6 +53,12 @@ pub enum ParseErrorKind {
     /// D3). Rejected at parse (the card's choice): the span points at the
     /// second occurrence, and the resolver only ever sees matched halves.
     DuplicateParam { name: String },
+    /// A tuple literal with fewer than two elements (0.1.0 board A, D1):
+    /// `(e,)` or an otherwise truncated `(e` — there is **no** one-tuple,
+    /// and a single `(e)` is grouping. Rejected at parse so the shape never
+    /// reaches the resolver. The span points at the opening `(` (covering
+    /// the offending trailing `,` when present).
+    TupleNeedsAtLeastTwoElements { found: TokenKind },
 }
 
 impl fmt::Display for ParseErrorKind {
@@ -140,6 +146,14 @@ impl fmt::Display for ParseErrorKind {
             }
             ParseErrorKind::DuplicateParam { name } => {
                 write!(f, "duplicate parameter name `{name}` in the body line")
+            }
+            ParseErrorKind::TupleNeedsAtLeastTwoElements { found } => {
+                write!(
+                    f,
+                    "a tuple needs at least two elements — a single `(e)` is \
+                     grouping, there is no one-tuple, and `()` is the `unit` \
+                     type alias (not an expression); found {found}"
+                )
             }
         }
     }
