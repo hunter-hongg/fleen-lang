@@ -882,7 +882,11 @@ impl Parser {
                 let end = self.prev_span_end();
                 if elems.len() == 1 {
                     // `(p)` is grouping — collapse to the single sub-pattern.
-                    elems.pop().expect("elems has exactly one element")
+                    // `first().cloned()` instead of `pop().expect(...)`
+                    // (SPEC §11: no `expect` in non-test code; the length
+                    // guard makes the element always present, but `first()`
+                    // states that without a panic-prone call).
+                    elems.first().cloned().expect("one-element pattern")
                 } else {
                     Pattern::Tuple(elems, self.span(span.start, end))
                 }

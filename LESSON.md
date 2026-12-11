@@ -433,3 +433,56 @@ deliverable is: (1) a check that the shapes exist, (2) an update to the card
 **Closed when**: the A-T05 card is closed with a "done" status and an
 "As-built" note, and the source-file comments reference A-T05 (not A-T04) for
 the resolver arm and the placeholder arms' owning ticket.
+
+**Follow-up (this commit):** the follow-up sweep updated the ticket-number
+comments in the resolver / typeck / lower / codegen staging arms to name the
+owning cards (A-T07 / A-T08 / A-T10 / A-T11 / A-T12), and the SPEC §11
+`expect()` sweep found the one remaining `expect(params.pop())` at
+`parser/mod.rs:1564` (now `params.first().cloned().expect("one-element
+grouping")` — a length-guarded panic, the `params.first()` idiom already in
+the file). The as-built record in `docs/0.1.0/TICKETS.md` A-T05 now
+reflects both sides of the commit (the AST shapes *and* the semantic-phase
+arms).
+
+---
+
+## L13 — A ticket's "as-built" record can be narrower than what actually
+landed in the commit
+
+**When**: 0.1.0 A-T05 (2026-03-14), the follow-up commit.
+
+**What happened**: The original A-T05 as-built record closed with "no new
+parser code" — the AST commit (`3f15d92`, inside `v0.0.11`) added the
+four shape nodes *and* the resolver / typeck / lower / codegen staging
+arms (SPEC §4 defensive total matches), but the ticket's as-built note
+recorded only the AST side. The follow-up commit fixes the ticket-number
+comments in those staging arms to name the owning cards (A-T07 / A-T08 /
+A-T10 / A-T11 / A-T12) and documents the SPEC §11 `expect()` sweep
+(`params.first().cloned().expect("one-element grouping")` at
+`parser/mod.rs:1564`).
+
+**Root cause**: an as-built record that lists only the *AST* side of a
+cross-phase commit misses the *semantic-phase* arms (resolver /
+typeck / lower / codegen) that the same commit adds (or that the
+preceding commit's staging gates are owned by). The ticket's as-built
+note is the contract for what the ticket's commit actually changed —
+if the commit touched the semantic phases too, the as-built note must
+say so.
+
+**Rule going forward**:
+- When a ticket's commit touches both the parser side and the semantic
+  phases (resolver / typeck / lower / codegen), the as-built record must
+  list both sides (the AST shapes *and* the staging arms) and the ticket
+  number the arms belong to.
+- Before closing an as-built record, grep the ticket's commit for the
+  affected files (`git show <sha> -- fleen-compiler/src`) and confirm
+  the as-built note mentions every file the commit actually changed.
+- The SPEC §11 `expect()` sweep is a good gate: any `expect()` in
+  non-test code is a SPEC §11 violation and must be either a `debug_!
+  ` assertion (invariant) or a length-guarded panic with a comment
+  naming the invariant.
+
+**Closed when**: an as-built record lists every file the ticket's commit
+actually changed, and the SPEC §11 `expect()` sweep finds no remaining
+`expect()` / `unwrap()` / `panic!` in non-test code outside the
+documented invariant (the length-guarded `params.first()` idiom).

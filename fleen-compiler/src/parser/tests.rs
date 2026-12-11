@@ -3985,8 +3985,9 @@ func main() {
     fn parse_tuple_pattern_in_choose() {
         // `choose t { when (a, b) { } }` — the parser threads a Tuple pattern
         // through to the resolver (which threads the element patterns; the
-        // destructuring semantics are A-T06/A-T07). This is the tuple PATTERN
-        // surface, distinct from the tuple binding shape.
+        // destructuring semantics are A-T08, with the binding/ownership
+        // disambiguation in A-T07). This is the tuple PATTERN surface,
+        // distinct from the tuple binding shape.
         let ast = parse_str("choose t { when (a, b) { 1 } };");
         let Item::Expr(expr) = &ast.items[0] else {
             panic!("expected expr item");

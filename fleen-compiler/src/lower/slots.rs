@@ -127,6 +127,10 @@ fn collect_pattern_slots(alloc: &mut SlotAlloc, pat: &TypedPatternHir) {
         }
         // 0.1.0 board A (A-T05): a tuple pattern allocates one slot per
         // element binding; the recursion covers the union of element names.
+        // (The slot-shape walk is A-T05's; the real per-element typing that
+        // would populate it for a valid source is A-T07/A-T08, with the
+        // construction opcodes in A-T10 and the destructure lowering in
+        // A-T12.)
         TypedPatternHir::Tuple(elems, _) => {
             for e in elems {
                 collect_pattern_slots(alloc, e);
@@ -245,7 +249,9 @@ fn collect_expr(alloc: &mut SlotAlloc, expr: &TypedExprHir) {
             }
         }
         // 0.1.0 board A (A-T05): every tuple element allocates like any
-        // sub-expression; construction opcodes land in A-T10.
+        // sub-expression; construction opcodes land in A-T10 (the A-T07
+        // typing card is what actually makes a valid tuple source reach
+        // this arm — until then this is a total-match slot walk only).
         TypedExprHir::TupleLit { elems, .. } => {
             for elem in elems {
                 collect_expr(alloc, elem);

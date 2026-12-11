@@ -1827,15 +1827,16 @@ impl<'a> FnBodyCx<'a> {
             TypedExprHir::TupleLit { elems, span, .. } => {
                 // 0.1.0 board A (A-T05): typeck still rejects tuple literals
                 // with the `UnsupportedFeature` placeholder (their real
-                // typing lands in A-T07), so no valid source reaches here —
+                // typing lands in A-T07; the binding/ownership
+                // disambiguation is A-T08), so no valid source reaches here —
                 // the arm keeps the match total (SPEC §4: defensive,
                 // documents why it cannot happen yet) and names the lowering
                 // card (A-T10), where `TupleNew` / `TupleGet` construction
-                // lands.
+                // lands. The per-element destructure lowering is A-T12.
                 let _ = elems;
                 return Err(LowerError::new(
                     LowerErrorKind::UnsupportedFeature {
-                        feature: "tuple literals (land in A-T10)",
+                        feature: "tuple literals (construction lowering lands in A-T10)",
                     },
                     *span,
                 ));
@@ -2693,14 +2694,15 @@ impl<'a> FnBodyCx<'a> {
                     }
                     // 0.1.0 board A (A-T05): a tuple pattern's per-element
                     // lowering (project each element, match it, spill the
-                    // bindings) is A-T10. typeck rejects tuple patterns
-                    // today, so no source reaches here — the arm keeps the
-                    // match total (SPEC §4: defensive, documents why it
-                    // cannot happen yet).
+                    // bindings) is A-T12 (with A-T10 owning the construction
+                    // opcodes, and A-T08 the binding/ownership disambiguation).
+                    // typeck rejects tuple patterns today, so no source
+                    // reaches here — the arm keeps the match total (SPEC §4:
+                    // defensive, documents why it cannot happen yet).
                     TypedPatternHir::Tuple(..) => {
                         return Err(LowerError::new(
                             LowerErrorKind::UnsupportedFeature {
-                                feature: "tuple patterns in choose (land in A-T10)",
+                                feature: "tuple patterns in choose (destructure lowering lands in A-T12)",
                             },
                             scr_span,
                         ));
@@ -3653,13 +3655,15 @@ impl<'a> FnBodyCx<'a> {
                 Ok(())
             }
             // 0.1.0 board A (A-T05): a tuple pattern destructures each
-            // element (project + match + bind) — the lower shape is A-T10.
-            // typeck rejects tuple patterns today, so no source reaches here;
-            // the arm keeps the match total (SPEC §4: defensive, documents
-            // why it cannot happen yet).
+            // element (project + match + bind) — the per-element lowering is
+            // A-T12 (with A-T10 owning the construction opcodes, A-T08 the
+            // binding/ownership disambiguation). typeck rejects tuple
+            // patterns today, so no source reaches here; the arm keeps the
+            // match total (SPEC §4: defensive, documents why it cannot
+            // happen yet).
             TypedPatternHir::Tuple(..) => Err(LowerError::new(
                 LowerErrorKind::UnsupportedFeature {
-                    feature: "tuple patterns (land in A-T10)",
+                    feature: "tuple patterns (destructure lowering lands in A-T12)",
                 },
                 span,
             )),

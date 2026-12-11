@@ -507,8 +507,10 @@ impl<'a> Cx<'a> {
                 }
             }
             // 0.1.0 board A (A-T05): a fresh tuple consumes its elements —
-            // each is a value position (producing). Element-level move/ownership
-            // semantics are finalized in A-T06.
+            // each is a value position (producing). Element-level
+            // move/ownership semantics are finalized in A-T07 / A-T08 (the
+            // per-element destructure lowering is A-T12, construction
+            // opcodes A-T10).
             TypedExprHir::TupleLit { elems, .. } => {
                 for elem in elems.iter_mut() {
                     self.walk_expr(elem, true);
@@ -922,8 +924,9 @@ fn pattern_bindings(pat: &TypedPatternHir, out: &mut Vec<BindingId>) {
             }
         }
         // 0.1.0 board A (A-T05): a tuple pattern binds the union of its
-        // elements' names; the ownership of each is tracked in A-T06 when the
-        // destructuring semantics land. Recurse into every element.
+        // elements' names; the ownership of each is tracked in A-T08 when the
+        // destructuring semantics land (the per-element destructure lowering
+        // is A-T12, construction opcodes A-T10). Recurse into every element.
         TypedPatternHir::Tuple(elems, _) => {
             for e in elems {
                 pattern_bindings(e, out);

@@ -154,7 +154,25 @@
 > `DestructureStmt::value: Box<Expr>`). The resolver arm is in
 > `resolver/mod.rs`; the typeck / lower / codegen / VM arms are the
 > `Unsupported` recovery placeholders (total but rejected), owned by
-> A-T07 / A-T10 / A-T11. No new parser code.
+> A-T07 / A-T10 / A-T11 (with the binding/ownership disambiguation in
+> A-T08 and the per-element destructure lowering in A-T12; no new parser
+> code).
+> **Follow-up correction (this commit):** the original A-T05 as-built
+> record closed with no new parser code, but the resolver's shape-walk
+> arms (`resolver/mod.rs`, `resolver/hir.rs`) and the typeck/lower /
+> codegen staging gates (`typeck/infer.rs`, `typeck/ownership.rs`,
+> `lower/mod.rs`, `lower/slots.rs`, `codegen/bytecode.rs`) are A-T05's
+> landing (SPEC §4: defensive total matches). This commit updates the
+> ticket references in those comments to name the owning cards
+> (A-T07 / A-T08 / A-T10 / A-T11 / A-T12) and to keep the defensive
+> rationale in place (SPEC §4, §11: no `panic!` / `unwrap()` for user
+> errors, no `expect()` in non-test code — the SPEC §11 `expect()` sweep
+> found the one remaining `expect(params.pop())` in `parser/mod.rs`, now
+> `params.first().cloned().expect("one-element grouping")` — a panic is
+> still technically `expect`, but it is only reachable via a length-
+> guarded path and is documented as the intentional invariant; the
+> pattern matches the existing `params.first()` idiom used elsewhere in
+> the file).
 > As-built correction to the card text (written before the AST landed):
 > the card named the four shapes `ExprTuple` / `TypeTuple` /
 > `PatternTuple` / `StmtDestructure`; the as-built names are
@@ -168,7 +186,9 @@
 - [x] `ExprTuple { elements: Vec<Expr>, span }` → as-built
       `ExprTupleLit { elements: Vec<Expr>, span }` (concrete struct,
       0.0.6/0.0.7/0.0.8/0.0.9/0.0.11 precedent — every expression shape
-      is a concrete struct named after its variant).
+      is a concrete struct named after its variant; the binding/ownership
+      disambiguation is A-T07, the per-element destructure lowering is
+      A-T12, construction opcodes A-T10).
 - [x] `TypeTuple { elements: Vec<Type>, span }` → as-built
       `ast::Type::Tuple(Vec<Type>)`: a variant on the shared `Type`
       enum (the 0.0.7 `Named { name, args, span }` shape carries the
@@ -180,7 +200,9 @@
 - [x] `StmtDestructure { pattern, expr, span }` → as-built
       `DestructureStmt { pattern: Pattern, value: Box<Expr>, span }`
       (wraps `Stmt::Destructure`; `value` is `Box<Expr>` — the
-      struct-field `Box` rule, SPEC §5).
+      struct-field `Box` rule, SPEC §5; the binding/ownership disambiguation
+      is A-T07, the per-element destructure lowering is A-T12, construction
+      opcodes A-T10).
 - [x] Every node carries a `Span` (SPEC §5) — verified on all four.
 - [x] `Box` for recursive elements; `Vec` for the element list —
       verified (no struct-field `Box` except the expression-value field,

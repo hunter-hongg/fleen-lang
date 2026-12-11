@@ -80,6 +80,10 @@ fn type_contains_ref(ty: &Type) -> bool {
         Type::Ptr(inner) => type_contains_ref(inner),
         Type::Map { key, value } => type_contains_ref(key) || type_contains_ref(value),
         // 0.1.0 board A (A-T05): a tuple contains a ref iff any element does.
+        // (The ref-detection walk is A-T05's resolver arm; A-T07's typing
+        // card is what decides whether a tuple ever legally appears as a
+        // struct field / enum payload at all — the A-T11 element-storable
+        // discipline — so this walk is a total-match shape pass only.)
         Type::Tuple(elems) => elems.iter().any(type_contains_ref),
         Type::Named { args, .. } => args.iter().any(type_contains_ref),
         Type::Range => false,
@@ -374,7 +378,12 @@ impl Resolver {
         match ty {
             Type::Array(elem) => Type::Array(Box::new(self.resolve_type(elem, _span))),
             // 0.1.0 board A (A-T05): the tuple type's element types resolve in
-            // order. Tuple classification (is_copy, etc.) is A-T07.
+            // order. Tuple classification (is_copy, etc.) is A-T07 (always-
+            // owned, D12 — a tuple is never Copy, so `is_copy` is a
+            // constant `false` there, no per-element recursion needed);
+            // the binding/ownership disambiguation is A-T08, and the
+            // per-element destructure lowering / construction opcodes are
+            // A-T12 / A-T10.
             Type::Tuple(elems) => {
                 Type::Tuple(elems.iter().map(|e| self.resolve_type(e, _span)).collect())
             }
@@ -1542,9 +1551,13 @@ impl Resolver {
             }
             Expr::TupleLit(lit) => {
                 // 0.1.0 board A (A-T05): resolve the elements; the tuple's
-                // type classification (A-T07) and MIR construction
-                // (A-T10) are later cards — A-T05's resolver arm is the
-                // staging gate the A-T04 card promised.
+                // type classification lands in A-T07 (element inference /
+                // unification, plus the always-owned `is_copy` verdict, D12),
+                // with the binding/ownership disambiguation in A-T08 and the
+                // construction opcodes in A-T10 / destructure lowering in
+                // A-T12 — A-T05's resolver arm is the staging gate the
+                // A-T04 card promised, so no valid source exercises the real
+                // typing yet.
                 let elems = lit
                     .elems
                     .into_iter()
@@ -2685,8 +2698,11 @@ impl Resolver {
             Pattern::Tuple(elems, span) => {
                 // 0.1.0 board A (A-T05): each element is a full recursive
                 // pattern. Destructuring binding (binding names, refutability
-                // checks) is typeck's (A-T06); the resolver just threads the
-                // element patterns through.
+                // checks, ownership) is A-T07 / A-T08 (per-element typing is
+                // A-T07, the ownership/binding disambiguation is A-T08);
+                // the resolver just threads the element patterns through,
+                // with the per-element destructure lowering in A-T12 and the
+                // construction opcodes in A-T10.
                 let elems_hir = elems
                     .into_iter()
                     .map(|p| self.resolve_pattern(p))
@@ -2839,9 +2855,12 @@ impl Resolver {
                 // 0.1.0 board A (A-T05): the destructuring binding's value is
                 // resolved like any expression; the pattern is threaded
                 // through (tuple patterns bind names — that name-resolution
-                // and the refutability check are A-T06). The value is
-                // by-`move` semantics (D12) — the semantic posture is
-                // established in later boards; here the shape resolves.
+                // and the refutability check are A-T08, with the
+                // binding/assignment disambiguation in A-T07; the per-element
+                // destructure lowering is A-T12, construction opcodes A-T10).
+                // The value is by-`move` semantics (D12) — the semantic
+                // posture is established in later boards; here the shape
+                // resolves.
                 let value = self.resolve_expr(*destructure.value)?;
                 let pattern = self.resolve_pattern(destructure.pattern)?;
                 Ok(StmtHir::Destructure {

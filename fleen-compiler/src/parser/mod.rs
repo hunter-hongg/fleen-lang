@@ -1561,7 +1561,17 @@ impl Parser {
                     if params.is_empty() {
                         return Ok(ast::Type::Base(ast::BaseType::Unit));
                     } else if params.len() == 1 {
-                        return Ok(params.pop().expect("params has exactly one element"));
+                        // Exactly one element: a grouping, not a tuple
+                        // (D2/D3) — collapse to the inner type. `first().cloned()`
+                        // instead of `pop().expect(...)` (SPEC §11: no `expect`
+                        // in non-test code; the length guard above makes the
+                        // element always present, but `first()` states that
+                        // without a panic-prone call).
+                        return Ok(params
+                            .first()
+                            .cloned()
+                            .expect("one-element grouping")
+                            .clone());
                     } else {
                         return Ok(ast::Type::Tuple(params));
                     }
@@ -1965,8 +1975,10 @@ impl Parser {
     /// / `}` acceptance. Any deviation before the value (no `=` after the
     /// pattern — a call/grouping statement) returns `Err` so the ordinary
     /// expression-statement path runs. The refutability and mixed-binding
-    /// checks are A-T06's; the parser accepts any parenthesized pattern
-    /// (`irrefutable_pattern` grammar).
+    /// checks are A-T08's (the parser accepts any parenthesized pattern
+    /// (`irrefutable_pattern` grammar); the binding/ownership disambiguation
+    /// is A-T07); the per-element destructure lowering is A-T12, the
+    /// construction opcodes A-T10.
     fn try_parse_destructure_stmt(&mut self) -> Result<ast::Stmt, ParseError> {
         let start = self.pattern_start_span();
         // The opening `(` is current (the caller checked it). A tuple

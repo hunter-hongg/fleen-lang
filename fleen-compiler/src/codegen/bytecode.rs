@@ -227,10 +227,15 @@ impl FieldTypeTag {
                 FieldTypeTag::Unit
             }
             // 0.1.0 board A (A-T05): a tuple in a struct field / enum payload
-            // is rejected by typeck and lower today (the element-storable
-            // discipline and the format's Tuple tag land in A-T11), so this
-            // arm is a total-match guard only — `Unit` is the same honest
-            // "a slot exists here" placeholder the non-storable types use.
+            // is rejected by typeck (A-T07/A-T08) and lower (A-T10) today
+            // (the element-storable discipline and the format's `Tuple` tag
+            // land in A-T11), so this arm is a total-match guard only — `Unit`
+            // is the same honest "a slot exists here" placeholder the
+            // non-storable types use. The `debug_assert!(false)` is the
+            // intentional staging gate the A-T05 as-built record documents:
+            // any source that actually gets a tuple field through typeck
+            // today will panic in debug builds, not silently mis-encode,
+            // until A-T11 lands the real tag.
             Type::Tuple(_) => {
                 debug_assert!(
                     false,

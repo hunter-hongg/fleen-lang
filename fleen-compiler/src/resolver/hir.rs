@@ -180,9 +180,11 @@ pub enum StmtHir {
     Break(Span),
     /// `continue` statement (0.0.9 T03, D4). Same shape as [`StmtHir::Break`].
     Continue(Span),
-    /// `(a, b) = expr;` — destructuring binding (0.1.0 board A, A-T04).
-    /// The resolved pattern binds names via `resolve_pattern`; destructuring
-    /// typeck/lowering is A-T06/A-T08.
+    /// `(a, b) = expr;` — destructuring binding (0.1.0 board A, A-T05).
+    /// The resolved pattern binds names via `resolve_pattern`; the binding
+    /// typeck and the per-element lowering are A-T08 / A-T12 respectively
+    /// (the resolver arm itself landed with the AST shapes; binding /
+    /// ownership disambiguation is A-T07, the construction opcodes A-T10).
     Destructure {
         pattern: Box<PatternHir>,
         value: Box<ExprHir>,
@@ -526,7 +528,9 @@ pub enum PatternHir {
     /// `p₁ | p₂` (0.0.7 D6).
     Or(Vec<PatternHir>, Span),
     /// `(p₁, …, pₙ)` — tuple pattern (0.1.0 board A, A-T05). Full recursive
-    /// payload patterns; destructuring semantics are A-T06.
+    /// payload patterns; destructuring semantics are A-T08 (binding names /
+    /// refutability; the per-element destructure lowering is A-T12, the
+    /// construction opcodes A-T10).
     Tuple(Vec<PatternHir>, Span),
     /// `pattern : T` (0.0.7 D7).
     TypeGuard {

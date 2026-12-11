@@ -342,9 +342,9 @@ pub enum Type {
     /// typeck's business (T03).
     Map { key: Box<Type>, value: Box<Type> },
 
-    /// `(T₁, …, Tₙ)` — a tuple type (0.1.0 board A, D1). At least two element
-    /// types, in source order. D2 parser disambiguation keys on the token
-    /// after the closing `)`: a following `->` makes the same spelling a
+    /// `(T₁, …, Tₙ)` — a tuple type (0.1.0 board A, A-T05, D1). At least two
+    /// element types, in source order. D2 parser disambiguation keys on the
+    /// token after the closing `)`: a following `->` makes the same spelling a
     /// `Func` (the legacy 0.0.8 function-parameter list). A one-element `(T)`
     /// is never a tuple (it is grouping, or a function's LHS when `->`
     /// follows); `()` is the `unit` alias (D3), not a tuple.
@@ -535,7 +535,8 @@ pub enum Stmt {
     /// `(a, b) = expr;` — a destructuring binding (0.1.0 board A, D11/D12).
     /// A statement, NOT an assignment-expression: a parenthesized pattern
     /// never enters `assign_expr`. Binding-vs-assignment is decided by the
-    /// semantic phases (A-T06); the parser records the shape.
+    /// semantic phases (A-T08; the binding/ownership disambiguation is
+    /// A-T07); the parser records the shape.
     Destructure(DestructureStmt),
 }
 
@@ -639,8 +640,9 @@ pub enum Expr {
     /// position; the postfix-position `[` is an index, distinguished by
     /// parse position alone (the same predicate ASI uses).
     ArrayLit(ExprArrayLit),
-    /// `(e1, e2, ...)` — tuple literal (0.1.0 board A, D1). n ≥ 2; parsed at
-    /// the primary position, keyed on the first comma (`(e)` is grouping).
+    /// `(e1, e2, ...)` — tuple literal (0.1.0 board A, A-T05, D1). n ≥ 2;
+    /// parsed at the primary position, keyed on the first comma (`(e)` is
+    /// grouping).
     TupleLit(ExprTupleLit),
     /// `obj.field`
     Field(Box<Expr>, String),
@@ -737,9 +739,9 @@ pub struct ExprArrayLit {
     pub span: Span,
 }
 
-/// Tuple literal: `(e1, e2, ...)` (0.1.0 board A, D1). At least two elements
-/// (n ≥ 2); the D1 parser disambiguation keys on the first comma, so `(e)` is
-/// grouping, not a tuple. Elements keep source order.
+/// Tuple literal: `(e1, e2, ...)` (0.1.0 board A, A-T05, D1). At least two
+/// elements (n ≥ 2); the D1 parser disambiguation keys on the first comma, so
+/// `(e)` is grouping, not a tuple. Elements keep source order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprTupleLit {
     pub elems: Vec<Expr>,
@@ -887,10 +889,10 @@ pub enum Pattern {
         ty: Type,
         span: Span,
     },
-    /// `(p₁, …, pₙ)` — a tuple pattern (0.1.0 board A, D10). At least two
-    /// elements, each a full recursive pattern (D10 extends the 0.0.7
-    /// recursive-pattern grammar to tuples). A one-element `(p)` is never a
-    /// tuple pattern (it is grouping).
+    /// `(p₁, …, pₙ)` — a tuple pattern (0.1.0 board A, A-T05, D10). At
+    /// least two elements, each a full recursive pattern (D10 extends the
+    /// 0.0.7 recursive-pattern grammar to tuples). A one-element `(p)` is
+    /// never a tuple pattern (it is grouping).
     Tuple(Vec<Pattern>, Span),
 }
 
