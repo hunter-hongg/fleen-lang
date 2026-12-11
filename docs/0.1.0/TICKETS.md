@@ -210,15 +210,59 @@
 
 ### A-T06 — Resolver: tuple pattern names, `DuplicateBinding`
 
-- [ ] A tuple pattern's binding names are collected and checked for
+> **Status: done** (2026-03-14) — `classify_destructure` decides the binding
+> form (D11) or the assignment form (D12) for the *whole* pattern before
+> anything is declared, then `resolve_pattern` runs in one of three
+> `PatternMode`s (`Match` / `DestructureBind` / `DestructureAssign`).
+> As-built corrections to the card text (written before the resolver arm
+> landed):
+> (1) tuple patterns needed **no new** duplicate machinery — `Pattern::Tuple`
+> recurses through the 0.0.7 `resolve_pattern`, so `when (a, a)` already
+> yields `DuplicateBinding` from `declare_pattern_binding` (the fixture and
+> test pin it); what was missing was the tuple arm itself, not the check.
+> (2) Bullet 2's "assignment (D12)" is decided per name by the **same**
+> predicate the plain `x = expr` statement uses —
+> `ScopeStack::find_assign_target` (current scope, or the enclosing binding a
+> loop body updates up to the function boundary, DESIGN §4.5) — so the two
+> statement forms can never disagree about what "already bound here" means.
+> A pre-bound identifier resolves to the existing `BindingId` (nothing is
+> declared, `binding.hir_id` is refreshed exactly as the `x = e` assignment
+> path does it) and `const` / function / immutable targets are rejected with
+> the same `AssignToImmutable` / `DuplicateBinding` diagnostics.
+> (3) The statement's **value resolves first** (`(a, b) = (b, a);` reads the
+> outer names), which is what makes the assignment form meaningful.
+> (4) `StmtHir::Destructure` gained `mode: DestructureMode` (`Bind` /
+> `Assign`, `resolver/hir.rs`) so A-T12 can lower the two forms without
+> re-deriving the classification; typeck still matches the node with `..`
+> (A-T08).
+> (5) A mixed pattern is `DestructureMixedNewExisting { existing, fresh }`,
+> spanning the whole statement and naming one example of each kind.
+> (6) The names collected for the classification skip bare identifiers that
+> resolve as zero-payload **variant references** (0.0.9 D1), so
+> `(None, None)` inside a destructuring pattern is not a duplicate and not a
+> mix.
+> Known gap (not this card's to close): **no card lands the `for`
+> loop-variable pattern slot** — A-T04's record defers it to A-T15, A-T15 is
+> a 0.0.7 regression card, and B-T09 is an e2e card that assumes it. What
+> exists today is the ident form: `resolve_for_expr` enters a fresh loop
+> scope and declares `i` there, so the body's references resolve to that
+> binding (pinned by `for_loop_var_is_the_binding_the_body_uses`). The
+> pattern form needs its own card (parser slot + resolver + typeck + lower)
+> before B-T09 can pass.
+
+- [x] A tuple pattern's binding names are collected and checked for
       duplicates **within the pattern** (`DuplicateBinding`, the 0.0.7
-      precedent).
-- [ ] A destructuring binding `(a, b) = expr;` introduces each name as a
+      precedent) — via the shared 0.0.7 recursion; fixtures
+      `tests/resolver/invalid/destructure_dup.fln` and
+      `tests/resolver/invalid/tuple_pattern_dup.fln`.
+- [x] A destructuring binding `(a, b) = expr;` introduces each name as a
       fresh binding; a name already bound in scope makes the statement an
       assignment (D12) — the resolver distinguishes the two cases and
       reports `DestructureMixedNewExisting` for a mix.
 - [ ] A `for (k, v) in …` loop variable's names join the loop scope
-      (D17).
+      (D17). — **deferred, see the known gap above**: the statement form is
+      done, the loop-variable pattern slot has no landing card (A-T04 →
+      A-T15/B-T09, both non-owners).
 
 ### A-T07 — Typeck: tuple type, field index, `is_copy`
 
