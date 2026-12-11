@@ -144,11 +144,47 @@
 
 ### A-T05 — AST nodes
 
-- [ ] `ExprTuple { elements: Vec<Expr>, span }`, `TypeTuple { elements:
-      Vec<Type>, span }`, `PatternTuple { elements: Vec<Pattern>, span }`,
-      `StmtDestructure { pattern: Pattern, expr: Expr, span }`.
-- [ ] Every node carries a `Span` (SPEC §5).
-- [ ] `Box` for recursive elements; `Vec` for the element list.
+> **Status: done** (2026-03-14) — closed with no new parser code:
+> the four shapes already landed as concrete, `Span`-carrying structs in
+> `parser/ast.rs` (this board's first commit, `parser: add 0.1.0 board-A
+> AST shapes` — commit `3f15d92`, inside the `v0.0.11` tag), with the
+> element lists as `Vec` (no `Box` on a struct field — the element list
+> itself is the recursion point; no struct-field `Box` exists anywhere in
+> this AST, e.g. `ExprIf::condition: Box<Expr>`, `ExprFor::iterable`,
+> `DestructureStmt::value: Box<Expr>`). The resolver arm is in
+> `resolver/mod.rs`; the typeck / lower / codegen / VM arms are the
+> `Unsupported` recovery placeholders (total but rejected), owned by
+> A-T07 / A-T10 / A-T11. No new parser code.
+> As-built correction to the card text (written before the AST landed):
+> the card named the four shapes `ExprTuple` / `TypeTuple` /
+> `PatternTuple` / `StmtDestructure`; the as-built names are
+> `ExprTupleLit` (wraps `Expr::TupleLit`), `ast::Type::Tuple(Vec<Type>)`
+> (an enum variant, not a struct — `Type` is one enum with a
+> `Span`-carrying `Named` arm, the 0.0.7 precedent), `Pattern::Tuple`
+> (`Vec<Pattern>, Span`, same tuple-variant shape), and
+> `DestructureStmt` (wraps `Stmt::Destructure`; its field is `value`,
+> not `expr`). All four carry a `Span` (SPEC §5).
+
+- [x] `ExprTuple { elements: Vec<Expr>, span }` → as-built
+      `ExprTupleLit { elements: Vec<Expr>, span }` (concrete struct,
+      0.0.6/0.0.7/0.0.8/0.0.9/0.0.11 precedent — every expression shape
+      is a concrete struct named after its variant).
+- [x] `TypeTuple { elements: Vec<Type>, span }` → as-built
+      `ast::Type::Tuple(Vec<Type>)`: a variant on the shared `Type`
+      enum (the 0.0.7 `Named { name, args, span }` shape carries the
+      span; a dedicated `TypeTuple` struct would break the enum's
+      exhaustiveness the resolver/typeck arms already match on).
+- [x] `PatternTuple { elements: Vec<Pattern>, span }` → as-built
+      `Pattern::Tuple(Vec<Pattern>, Span)` (tuple variant — the shape
+      of `Pattern::Enum`'s payloads and of `Pattern::Or`).
+- [x] `StmtDestructure { pattern, expr, span }` → as-built
+      `DestructureStmt { pattern: Pattern, value: Box<Expr>, span }`
+      (wraps `Stmt::Destructure`; `value` is `Box<Expr>` — the
+      struct-field `Box` rule, SPEC §5).
+- [x] Every node carries a `Span` (SPEC §5) — verified on all four.
+- [x] `Box` for recursive elements; `Vec` for the element list —
+      verified (no struct-field `Box` except the expression-value field,
+      which is the recursion point).
 
 ### A-T06 — Resolver: tuple pattern names, `DuplicateBinding`
 

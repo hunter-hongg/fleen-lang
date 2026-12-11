@@ -126,12 +126,12 @@ pub enum Type {
     /// fresh `Var(n)` is created per call site, unified against the
     /// argument types, then substituted in the return type.
     Var(u32),
-    /// `(T₁, …, Tₙ)` — a tuple type (0.1.0 board A, A-T04): at least two
+    /// `(T₁, …, Tₙ)` — a tuple type (0.1.0 board A, A-T05): at least two
     /// element types in order. Always owned (`is_copy == false`, the map
     /// posture D12): tuple identity is the aggregate of its elements, and a
     /// copy of a whole tuple would silently fork any reference-counted
     /// element's identity. Element access / construction typing lands in
-    /// A-T05; construction lowering in A-T08.
+    /// A-T07; construction lowering in A-T10.
     Tuple(Vec<Type>),
     /// Unsupported type (for features not yet implemented).
     Unsupported(String),
@@ -884,9 +884,9 @@ pub enum TypedExprHir {
         ty: Type,
         span: Span,
     },
-    /// `(e1, e2, ...)` — tuple literal (0.1.0 board A, A-T04). Elements in
-    /// source order; `ty` is the full tuple type (element typing is A-T05,
-    /// construction lowering is A-T08).
+    /// `(e1, e2, ...)` — tuple literal (0.1.0 board A, A-T05). Elements in
+    /// source order; `ty` is the full tuple type (element typing is A-T07,
+    /// construction lowering is A-T10).
     TupleLit {
         elems: Vec<TypedExprHir>,
         ty: Type,
@@ -1234,9 +1234,9 @@ pub enum TypedPatternHir {
     },
     /// 0.0.7 D6.
     Or(Vec<TypedPatternHir>, Span),
-    /// `(p₁, …, pₙ)` — tuple pattern (0.1.0 board A, A-T04). Element
+    /// `(p₁, …, pₙ)` — tuple pattern (0.1.0 board A, A-T05). Element
     /// patterns typed against the tuple's element types in A-T06; here the
-    /// shape is threaded through.
+    /// shape is threaded through (lowering in A-T10).
     Tuple(Vec<TypedPatternHir>, Span),
     /// 0.0.7 D7. `ty` refers to the shared `typed_hir::Type` enum.
     TypeGuard {

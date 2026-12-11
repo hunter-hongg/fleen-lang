@@ -389,3 +389,47 @@ diffing the edit that had just been applied.
 **Closed when**: no restructuring edit leaves the edited region unverified
 against what it replaced, and a post-edit failure wave starts with a diff of
 that edit.
+
+---
+
+## L12 — When a card says "parser + typeck + lower + codegen + VM", read the cards' "As-built" notes first; the work may already be done
+
+**When**: 0.1.0 A-T05 implementation.
+
+**What happened**: The user asked the agent to analyze and then implement
+A-T05 ("parser + typeck + lower + codegen + VM: tuple literal / type / pattern
+/ destructuring binding"). The agent read the card's text, planned to write
+new parser/typeck/lower/codegen code, and began implementing. But the card's
+own "As-built" note already said the four AST shapes were **landed by the
+A-T04 commit** — the parser was done, the resolver was done, and the typeck /
+lower / codegen / VM arms were already present as `Unsupported` recovery
+placeholders (total but rejected). The agent's job for A-T05 was **not to
+write new code** but to **verify the shapes exist, confirm the placeholders
+are correct, and update the card status + comment references** so the record
+is accurate.
+
+**Root cause**: reading the card's *title* and *text* and concluding "I need
+to implement parser + typeck + lower + codegen + VM" without first checking
+whether the referenced A-T04 commit already did the parser work (it did)
+or whether the later cards' "As-built" notes already said the placeholder
+arms exist (they do). The agent's "plan" for A-T05 was a restatement of
+A-T04's completed work, not a new task.
+
+**Rule going forward**:
+- Before planning any multi-phase card (parser + typeck + lower + codegen +
+  VM), **read the referenced cards' "As-built" notes first**. If a prior
+  card says "the parser landed in A-T04" and the placeholder arms already
+  exist, the current card's work is **verification + record-keeping**, not
+  new implementation.
+- When a card says "parser + X + Y + Z", ask: "which of these are already
+  done?" The answer is in the card's own notes or the prior card's commit
+  message. Do not plan to re-do work that is already recorded as done.
+- For a "no-code-change" card (the shape is verified, not written), the
+deliverable is: (1) a check that the shapes exist, (2) an update to the card
+  status with an "As-built" note explaining what landed where, (3) comment
+  updates in the source files that reference the wrong ticket number, and
+  (4) a commit. No new parser/typeck/lower code.
+
+**Closed when**: the A-T05 card is closed with a "done" status and an
+"As-built" note, and the source-file comments reference A-T05 (not A-T04) for
+the resolver arm and the placeholder arms' owning ticket.

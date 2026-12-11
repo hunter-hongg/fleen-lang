@@ -535,7 +535,7 @@ pub enum Stmt {
     /// `(a, b) = expr;` — a destructuring binding (0.1.0 board A, D11/D12).
     /// A statement, NOT an assignment-expression: a parenthesized pattern
     /// never enters `assign_expr`. Binding-vs-assignment is decided by the
-    /// semantic phases (A-T05/A-T06); the parser records the shape.
+    /// semantic phases (A-T06); the parser records the shape.
     Destructure(DestructureStmt),
 }
 

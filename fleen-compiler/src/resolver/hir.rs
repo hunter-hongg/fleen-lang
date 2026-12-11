@@ -260,8 +260,9 @@ pub enum ExprHir {
     /// Array literal: `[e1, e2, ...]` (0.0.3 V03). Elements keep source
     /// order; empty literals need an annotation (typeck).
     ArrayLit(Vec<ExprHir>, Span),
-    /// `(e1, e2, ...)` — tuple literal (0.1.0 board A, A-T04). Elements in
-    /// source order. Tuple typing/construction is A-T05/A-T08.
+    /// `(e1, e2, ...)` — tuple literal (0.1.0 board A, A-T05). Elements in
+    /// source order. Tuple typing is A-T07; construction lowering is
+    /// A-T10.
     TupleLit(Vec<ExprHir>, Span),
     /// Map literal: `map { k -> v, ... }` (0.0.11 T02, D1). Pairs keep
     /// source order; key/value expressions are resolved in the enclosing
@@ -524,8 +525,8 @@ pub enum PatternHir {
     },
     /// `p₁ | p₂` (0.0.7 D6).
     Or(Vec<PatternHir>, Span),
-    /// `(p₁, …, pₙ)` — tuple pattern (0.1.0 board A, A-T04). Full recursive
-    /// payload patterns; destructuring semantics are A-T05/A-T06.
+    /// `(p₁, …, pₙ)` — tuple pattern (0.1.0 board A, A-T05). Full recursive
+    /// payload patterns; destructuring semantics are A-T06.
     Tuple(Vec<PatternHir>, Span),
     /// `pattern : T` (0.0.7 D7).
     TypeGuard {
