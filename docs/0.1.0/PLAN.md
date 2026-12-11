@@ -215,6 +215,14 @@ enum pattern with a non-wildcard payload) is rejected at the statement
 position with `NonExhaustiveDestructure` — destructuring-binding only
 accepts irrefutable patterns. Use `choose` for the refutable case.
 
+> **Landed form (D33)**: pattern bindings take the declaration site's
+> mutability, so they are **mutable** — exactly as `x = expr;` binds today,
+> which is what this decision's own parenthetical says. The "each
+> immutable" phrase above is the drafting slip; D33 records the correction.
+> A pattern whose names are all already bound is the assignment form (D33),
+> and the `NonExhaustiveDestructure` check is A-T08's typeck bullet, not the
+> resolver's.
+
 ### D12 — No `let` keyword, no mixed new/existing destructuring
 
 Fleen has
@@ -223,6 +231,10 @@ form and D11 governs it. Assignment destructuring — `(a, b) = expr;`
 assigning into existing `a`/`b` — is **not** supported in 0.1.0; rebind
 instead. A pattern that mixes new and already-bound names is
 `DestructureMixedNewExisting` (split into two statements).
+
+> **Reopened by D33** (recorded after A-T06 landed): the assignment form
+> *did* land — D33 defines it. D12's mixed-name rejection is unchanged and
+> remains the rule.
 
 ### Board B — Map mutable write + iteration (D13–D17)
 
@@ -405,6 +417,45 @@ in a `select` with no `otherwise` and no other runnable task is a
 
 ---
 
+### Post-plan revisions
+
+> Decisions recorded after planning, in the form the TICKETS header requires
+> ("a card may reopen one only by adding a new decision entry"). They are
+> numbered after the last planning decision so no existing number moves.
+
+### D33 — Destructuring assignment is supported (reopens D12)
+
+> **Recorded after A-T06 landed** (2026-03-14). D12's "assignment
+> destructuring is not supported in 0.1.0" was written before the resolver
+> arm existed. The form then fell out of the unified `=` rule (DESIGN §3.4)
+> with no extra machinery — the same `find_assign_target` predicate the plain
+> `x = expr;` statement uses decides it — so it landed instead of being
+> rejected. D12's text is left intact above, with the pointer this entry
+> satisfies.
+
+`(pattern) = expr;` classifies the **whole** pattern before anything is
+declared, one statement one decision:
+
+- **every name already a writable target here** → the assignment form: the
+  pattern resolves to those existing `BindingId`s, nothing is declared, and
+  `binding.hir_id` is refreshed exactly as `x = expr;` does it. A `const` /
+  parameter / `ref`-parameter target is `AssignToImmutable`; a function name
+  is `DuplicateBinding`.
+- **every name new** → the binding form (D11).
+- **a mix** → `DestructureMixedNewExisting` (D12, unchanged).
+
+"Already bound here" is the same predicate as the plain statement
+(`ScopeStack::find_assign_target`: the current scope, or the enclosing
+binding a loop body updates up to the function boundary, DESIGN §4.5), so
+the two statement forms can never disagree. The value resolves first, so
+`(a, b) = (b, a);` reads the outer names.
+
+Pattern bindings are **mutable** — the `x = expr;` declaration-site
+mutability, which is the reading D11's own parenthetical gives
+(`declare_pattern_binding` keeps `new_mutable = true`).
+
+---
+
 ## 2. Bytecode v10
 
 Four new opcodes, two new `FieldTypeTag` values, **no new table**. The
@@ -545,7 +596,7 @@ module (partial, none of the four). Each `.flnc` output is byte-pinned.
 
 ## 6. Tickets
 
-See `docs/0.1.0/TICKETS.md` — 57 cards (41 implementation across A/B/C/D,
+See `docs/0.1.0/TICKETS.md` — 58 cards (42 implementation across A/B/C/D,
 10 documentation refactor, 3 release/CI, 3 optional historical-PLAN
 annotations). Decisions referenced in the cards are settled at planning
 level here; a card may reopen one only by adding a new decision entry, not
@@ -566,7 +617,7 @@ by editing it silently.
 | `for` over `string` | **0.1.1** (scalar-vs-string-of-length-1 type decision; `chars` is the escape hatch, D23) |
 | `\xHH` byte escape | **not planned** (D20) |
 | one-tuple `(e)` as a one-element tuple | **not planned** (D1) |
-| assignment destructuring `(a, b) = expr` into existing bindings | **not planned** (D12 — `DestructureMixedNewExisting`) |
+| assignment destructuring into a `const` / parameter (`AssignToImmutable`) | rejected — the writable form moved in scope with D33 |
 | `async {}` blocks / `select!` / `join!` fan-out | **0.1.1** (needs closures) |
 | multi-thread executor / `Send` | **0.1.1** (needs generics) |
 | ptr across channels/await, even in `unsafe` | **0.1.1** |

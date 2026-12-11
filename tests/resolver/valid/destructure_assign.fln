@@ -1,6 +1,6 @@
-// 0.1.0 A-T06 (D12): every name is already bound at this position, so the
-// statement is an assignment. Inside a loop body the outer bindings are
-// updated (§4.5), exactly as `x = x + 1` would.
+// 0.1.0 A-T06 (D33, reopening D12): every name is already bound at this
+// position, so the statement is an assignment. Inside a loop body the outer
+// bindings are updated (§4.5), exactly as `x = x + 1` would.
 func main(): int {
     a = 1;
     b = 2;

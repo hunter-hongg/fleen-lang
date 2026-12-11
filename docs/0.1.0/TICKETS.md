@@ -2,10 +2,12 @@
 
 > Companion to `docs/0.1.0/PLAN.md`. One card = one unit of work, closed with
 > tests. Decisions referenced here (D1–D12, D13–D17, D18–D25,
-> D26–D32) are **settled at planning level** (PLAN §1); a card may reopen
-> one only by adding a new decision entry, not by editing it silently.
+> D26–D32, and the post-plan D33) are **settled at planning level** (PLAN §1);
+> a card may reopen one only by adding a new decision entry, not by editing it
+> silently. D33 (board A post-plan revision) is the one such entry so far.
 >
-> **Status**: planning complete; **no card started**.
+> **Status**: planning complete; A-T01–A-T06 done (AST, parser, resolver);
+> **A-T07 is the next card**.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -30,7 +32,7 @@
 
 ---
 
-## Board A — Tuples (15 cards)
+## Board A — Tuples (16 cards)
 
 ### A-T01 — Decision recap + PLAN.md landing (D1–D12)
 
@@ -58,6 +60,11 @@
 > type) and is resolved at parse time; D3's `()` = `unit` is a type-position
 > alias only. No decision overlaps another: D1/D2 are form rules, D4–D9 are
 > type rules, D10–D12 are pattern/destructuring rules.
+>
+> (D33 — destructuring assignment — was recorded *after* A-T06 landed, so the
+> audit above covers the planning set only; D33 reopens D12 and is applied by
+> A-T06's resolver arm. A-T16, board A's 16th card, is the `for`
+> loop-variable pattern slot the cards kept pointing at without an owner.)
 
 ### A-T02 — EBNF: tuple literal, tuple type, tuple pattern, destructuring binding
 
@@ -140,7 +147,7 @@
       a new `Stmt::Destructure { pattern, value, span }`, distinct from
       `Stmt::Assign`, with an optional `;` (block-tail safe).
 - [ ] The `for` loop-variable irrefutable-pattern slot (D17 dependency) —
-      lands with A-T15 (`for (k, v)`); the pattern grammar it needs is here.
+      lands with A-T16 (`for (k, v)`); the pattern grammar it needs is here.
 
 ### A-T05 — AST nodes
 
@@ -210,10 +217,12 @@
 
 ### A-T06 — Resolver: tuple pattern names, `DuplicateBinding`
 
-> **Status: done** (2026-03-14) — `classify_destructure` decides the binding
-> form (D11) or the assignment form (D12) for the *whole* pattern before
-> anything is declared, then `resolve_pattern` runs in one of three
-> `PatternMode`s (`Match` / `DestructureBind` / `DestructureAssign`).
+> **Status: done** (2026-03-14; review-revised the same day) —
+> `classify_destructure` decides the binding form (D11) or the assignment
+> form (D33, which reopens D12) for the *whole* pattern before anything is
+> declared, then `resolve_pattern` runs with `Option<DestructureMode>`
+> (`None` = a `choose` arm; `Some(Bind)` / `Some(Assign)` = a destructuring
+> statement), so there is no parallel pattern-mode enum to keep in step.
 > As-built corrections to the card text (written before the resolver arm
 > landed):
 > (1) tuple patterns needed **no new** duplicate machinery — `Pattern::Tuple`
@@ -228,7 +237,9 @@
 > A pre-bound identifier resolves to the existing `BindingId` (nothing is
 > declared, `binding.hir_id` is refreshed exactly as the `x = e` assignment
 > path does it) and `const` / function / immutable targets are rejected with
-> the same `AssignToImmutable` / `DuplicateBinding` diagnostics.
+> the same `AssignToImmutable` / `DuplicateBinding` diagnostics. Since the
+> review, both forms share **one** helper (`Resolver::writable_assign_target`)
+> so the diagnostics cannot drift apart.
 > (3) The statement's **value resolves first** (`(a, b) = (b, a);` reads the
 > outer names), which is what makes the assignment form meaningful.
 > (4) `StmtHir::Destructure` gained `mode: DestructureMode` (`Bind` /
@@ -241,14 +252,23 @@
 > resolve as zero-payload **variant references** (0.0.9 D1), so
 > `(None, None)` inside a destructuring pattern is not a duplicate and not a
 > mix.
-> Known gap (not this card's to close): **no card lands the `for`
-> loop-variable pattern slot** — A-T04's record defers it to A-T15, A-T15 is
-> a 0.0.7 regression card, and B-T09 is an e2e card that assumes it. What
-> exists today is the ident form: `resolve_for_expr` enters a fresh loop
-> scope and declares `i` there, so the body's references resolve to that
-> binding (pinned by `for_loop_var_is_the_binding_the_body_uses`). The
-> pattern form needs its own card (parser slot + resolver + typeck + lower)
-> before B-T09 can pass.
+> (7) D12 said the assignment form was **not** in 0.1.0; it landed because it
+> falls out of the unified `=` rule with no extra machinery. The supersession
+> is recorded as **PLAN D33** (post-plan revisions) — the new decision entry
+> the TICKETS header requires; D12's mixed-name rejection is unchanged, and
+> D11's "each immutable" is corrected there too (pattern bindings are
+> mutable, the declaration site's mutability).
+> Known gap (**now owned**): the `for` loop-variable pattern slot is
+> **A-T16** (parser slot + resolver + typeck + lower). A-T04's record points
+> there and B-T09 declares the dependency. What exists today is the ident
+> form: `resolve_for_expr` enters a fresh loop scope and declares `i` there,
+> so the body's references resolve to that binding (pinned by
+> `for_loop_var_is_the_binding_the_body_uses`).
+>
+> Files: `fleen-compiler/src/resolver/mod.rs`,
+> `fleen-compiler/src/resolver/{hir,error}.rs`,
+> `fleen-compiler/tests/resolver_integration.rs`, five fixtures under
+> `tests/resolver/{valid,invalid}/`, `docs/0.1.0/{TICKETS,PLAN}.md`.
 
 - [x] A tuple pattern's binding names are collected and checked for
       duplicates **within the pattern** (`DuplicateBinding`, the 0.0.7
@@ -257,12 +277,12 @@
       `tests/resolver/invalid/tuple_pattern_dup.fln`.
 - [x] A destructuring binding `(a, b) = expr;` introduces each name as a
       fresh binding; a name already bound in scope makes the statement an
-      assignment (D12) — the resolver distinguishes the two cases and
-      reports `DestructureMixedNewExisting` for a mix.
+      assignment (D33, reopening D12) — the resolver distinguishes the two
+      cases and reports `DestructureMixedNewExisting` for a mix.
 - [ ] A `for (k, v) in …` loop variable's names join the loop scope
-      (D17). — **deferred, see the known gap above**: the statement form is
-      done, the loop-variable pattern slot has no landing card (A-T04 →
-      A-T15/B-T09, both non-owners).
+      (D17). — **deferred to A-T16**, which owns the parser slot, the
+      resolver, typeck and the lowering; A-T04's record and B-T09 point
+      there.
 
 ### A-T07 — Typeck: tuple type, field index, `is_copy`
 
@@ -275,8 +295,18 @@
       type-parameter elements.
 - [ ] `()` in type position unifies with `unit` (D3).
 
-### A-T08 — Typeck: `==` and `as string` rejections
+### A-T08 — Typeck: tuple typing + `==` and `as string` rejections
 
+- [ ] Typeck the destructuring statement the resolver emits (A-T05's
+      placeholder is "destructuring bindings … not supported yet"): unify each
+      pattern position against the value's element type (a tuple arity
+      mismatch is `ArityMismatch`); each element's ownership follows D6
+      (Copy → copy; owned → deep copy) for the `Bind` form and is a plain
+      assignment for the `Assign` form (D33).
+- [ ] Reject a refutable pattern at the statement position —
+      `NonExhaustiveDestructure` (D11), the check A-T06's record attributes
+      here. `(1, a) = t;` and `(Some(a), b) = t;` are the two shapes; the
+      fixture is `tests/typeck/invalid/destructure_refutable.fln` (A-T13).
 - [ ] `==` on a tuple → `EqNotComparable` (D7); hint: "deep equality
       arrives with 0.1.1".
 - [ ] `as string` on a tuple → `ToStrUnsupported` (D8); also rejected as
@@ -327,9 +357,10 @@
       each pattern position, emit the field read (a tuple position reads
       with `TupleGet`; a nested enum position reuses the 0.0.7 attempt
       chain); bind the result.
-- [ ] The assignment form (D12, all names pre-bound) lowers to field
+- [ ] The assignment form (D33, all names pre-bound) lowers to field
       reads followed by ordinary assignments into the existing slots.
-- [ ] This card is the dependency for B-T09 (`for (k, v)`).
+- [ ] This card is one of B-T09's dependencies (`for (k, v)`; the other is
+      A-T16, the loop-variable pattern slot).
 
 ### A-T13 — Tuple invalid fixtures
 
@@ -346,7 +377,7 @@
 - [ ] `tests/resolver/invalid/destructure_dup.fln` (`DuplicateBinding`).
 - [ ] `tests/resolver/invalid/destructure_mixed.fln`
       (`DestructureMixedNewExisting`).
-- [ ] `tests/parser/invalid/destructure_refutable.fln`
+- [ ] `tests/typeck/invalid/destructure_refutable.fln`
       (`NonExhaustiveDestructure` — a refutable enum pattern in a
       destructuring binding).
 
@@ -371,6 +402,32 @@
 - [ ] A tuple pattern nested inside an enum payload pattern
       (`when Ok((a, b))`) works — the 0.0.7 nested-pattern rule extended to
       tuples.
+
+### A-T16 — `for` loop-variable irrefutable-pattern slot (D17)
+
+> The gap A-T04's and A-T06's records name: B-T09's `for (k, v)` has no other
+> owner. The bare-ident form and the 0.0.3 lowering stay as they are; this
+> card adds the pattern alternatives and threads them through the phases.
+
+- [ ] Parser: `for_binding = ident | irrefutable_pattern`, where
+      `irrefutable_pattern = "_" | tuple_pattern` (the A-T02 EBNF rule). A
+      refutable pattern (a literal, an enum pattern) at the loop-variable
+      position is a parse error, not a typeck one — the loop head has no
+      `choose` attempt chain to fail inside.
+- [ ] AST: the loop-variable slot accepts the pattern shape (the ident slot
+      gains the alternatives; no new statement or expression node).
+- [ ] Resolver: each pattern name joins the fresh per-iteration loop scope
+      exactly as the ident form does today (`resolve_for_expr`), and is
+      **immutable** — the 0.0.3 D4 loop-variable posture, deliberately not
+      D33's mutable statement-binding rule.
+- [ ] Typeck: each bound name takes its element type from the iterable's
+      element type (`T` for `[T]`, the tuple element for `(k, v)`, `unit`
+      for `_`); a pattern the element type cannot satisfy is `ArityMismatch`.
+- [ ] Lower: destructure each element into the per-iteration slots in the
+      A-T10 `TuplePayload` discipline, so the body sees plain bindings.
+- [ ] Valid fixtures: `tests/parser/valid/for_pattern.fln`,
+      `tests/resolver/valid/for_pattern_scope.fln`; e2e coverage arrives with
+      B-T09 (`map_entries_for.fln`) and A-T14 (a `[(int, int)]` walk).
 
 ---
 
@@ -443,7 +500,7 @@
       upsert insert, insertion-order preservation observable through
       `std.map.keys`.
 
-### B-T09 — `for (k, v)` valid e2e (depends on A-T12)
+### B-T09 — `for (k, v)` valid e2e (depends on A-T12, A-T16)
 
 - [ ] `tests/e2e/valid/map_entries_for.fln` + `.expected`:
       `for (k, v) in std.map.entries(m) { … }` walks the map in insertion
@@ -624,14 +681,15 @@
 
 ### E-T01 — `docs/0.1.0/PLAN.md` (done at planning time)
 
-- [ ] Landed with decisions D1–D12 / D13–D17 / D18–D25 / D26–D32,
+- [ ] Landed with decisions D1–D12 / D13–D17 / D18–D25 / D26–D32 (and the
+      post-plan D33),
       the 0.1.0/0.1.1 split table (§0.1), the version-semantics note (§0.2),
       the breaking set (§0.3), the bytecode v10 section (§2), and the test
       matrix (§5).
 
 ### E-T02 — `docs/0.1.0/TICKETS.md` (this file)
 
-- [ ] Landed with 57 cards. This card closes when the last implementation
+- [ ] Landed with 58 cards. This card closes when the last implementation
       card closes and the release is cut.
 
 ### E-T03 — `docs/DESIGN.md` §17 Feature Matrix
