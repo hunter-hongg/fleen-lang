@@ -1,0 +1,4 @@
+// 0.1.0 A-T06 (D11): a repeated name within one pattern is a DuplicateBinding.
+func main() {
+    (a, a) = (1, 2);
+}

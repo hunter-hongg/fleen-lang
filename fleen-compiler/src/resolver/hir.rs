@@ -180,19 +180,41 @@ pub enum StmtHir {
     Break(Span),
     /// `continue` statement (0.0.9 T03, D4). Same shape as [`StmtHir::Break`].
     Continue(Span),
-    /// `(a, b) = expr;` — destructuring binding (0.1.0 board A, A-T05).
-    /// The resolved pattern binds names via `resolve_pattern`; the binding
-    /// typeck and the per-element lowering are A-T08 / A-T12 respectively
-    /// (the resolver arm itself landed with the AST shapes; binding /
-    /// ownership disambiguation is A-T07, the construction opcodes A-T10).
+    /// `(a, b) = expr;` — destructuring binding or assignment (0.1.0 board A,
+    /// A-T05 shaping, `mode` classified in A-T06). The resolved pattern holds
+    /// either the fresh bindings (`DestructureMode::Bind`, D11) or the
+    /// pre-bound targets (`DestructureMode::Assign`, D12); the pattern typeck
+    /// and the per-element lowering are A-T08 / A-T12 respectively (the
+    /// construction opcodes are A-T10).
     Destructure {
         pattern: Box<PatternHir>,
         value: Box<ExprHir>,
+        /// Whether the pattern's names are new bindings or existing targets
+        /// (D11/D12). Lowering reads this to decide between allocating fresh
+        /// slots and writing the pre-bound ones (A-T12).
+        mode: DestructureMode,
         span: Span,
     },
     /// Error placeholder: the statement failed to resolve (error already recorded).
     /// Keeps positions of later statements stable during error recovery.
     Error,
+}
+
+/// How a destructuring statement (`(a, b) = expr;`) uses its pattern names
+/// (0.1.0 board A, D11/D12).
+///
+/// `Fleen` has no binding keyword (DESIGN §3), so the destructuring form is
+/// classified by its names: every name new is a binding, every name already
+/// bound at this position is an assignment, and a mix is
+/// `DestructureMixedNewExisting`. The classification is whole-pattern, never
+/// per name — one statement never both binds and assigns (D12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DestructureMode {
+    /// Every name is new: the statement introduces fresh bindings (D11).
+    Bind,
+    /// Every name is already bound here: the statement assigns to those
+    /// bindings' existing slots (D12).
+    Assign,
 }
 
 /// Block in HIR.

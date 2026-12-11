@@ -1,0 +1,9 @@
+// 0.1.0 A-T06: within one tuple pattern a name may be bound only once
+// (`DuplicateBinding`, the 0.0.7 within-the-pattern rule).
+func main() {
+    x = 1;
+    choose x {
+        when (a, a) { 0 }
+        otherwise { 1 }
+    }
+}

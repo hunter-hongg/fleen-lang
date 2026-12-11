@@ -1,0 +1,6 @@
+// 0.1.0 A-T06 (D12): a destructuring statement binds every name or assigns
+// every name — a mix is rejected (`DestructureMixedNewExisting`).
+func main() {
+    a = 1;
+    (a, b) = (1, 2);
+}

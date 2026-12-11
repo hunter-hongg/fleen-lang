@@ -1,0 +1,7 @@
+// 0.1.0 A-T06 (D11): every name is new, so the statement binds fresh names —
+// into the enclosing block scope, where later statements assign them.
+func main(): int {
+    (a, b) = (1, 2);
+    a = a + b;
+    a
+}

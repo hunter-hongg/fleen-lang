@@ -62,6 +62,12 @@ pub enum ResolveErrorKind {
     /// re-binding, duplicate `func`, duplicate parameters, ...).
     /// Carries the first declaration's span for diagnostics.
     DuplicateBinding { name: String, first_span: Span },
+    /// A destructuring statement mixes names that are already bound with new
+    /// names (0.1.0 board A, D12): `(a, b) = expr;` is either a binding (all
+    /// names new) or an assignment (all names pre-bound), never both. Carries
+    /// one name of each kind so the message can say which is which; the
+    /// error's span covers the whole statement.
+    DestructureMixedNewExisting { existing: String, fresh: String },
     /// `ref T` used in a type position other than a function parameter
     /// (0.0.2 U05, DESIGN §10.4): locals, globals, return types, nested
     /// `ref ref T`, or inside composite types. `context` names the offending
@@ -196,6 +202,14 @@ impl fmt::Display for ResolveErrorKind {
             }
             ResolveErrorKind::DuplicateBinding { name, .. } => {
                 write!(f, "duplicate declaration of `{}` in same scope", name)
+            }
+            ResolveErrorKind::DestructureMixedNewExisting { existing, fresh } => {
+                write!(
+                    f,
+                    "destructuring mixes the already-bound `{existing}` with the new \
+                     `{fresh}`: a destructuring statement either binds every name or \
+                     assigns every name; split it into two statements"
+                )
             }
             ResolveErrorKind::RefNotAllowedHere { context } => {
                 write!(

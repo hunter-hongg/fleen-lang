@@ -1847,6 +1847,374 @@ func main(): int {
     );
 }
 
+// ========== Destructuring: binding vs assignment (0.1.0 A-T06, D11/D12) ==========
+
+#[test]
+fn destructure_binds_fresh_names() {
+    use fleen_compiler::resolver::hir::{
+        DestructureMode, FuncBodyHir, HirItem, PatternHir, StmtHir,
+    };
+
+    let hir = resolve_str(
+        r#"
+func main() {
+    (a, b) = (1, 2);
+    a = 3;
+}
+"#,
+    )
+    .expect("should resolve");
+
+    let HirItem::Decl(DeclHir::Func(func)) = &hir.items[0] else {
+        panic!("expected a function")
+    };
+    let FuncBodyHir::Block(body) = &func.body else {
+        panic!("expected a block body")
+    };
+    let StmtHir::Destructure { pattern, mode, .. } = &body.stmts[0] else {
+        panic!("expected a destructuring statement")
+    };
+    assert_eq!(*mode, DestructureMode::Bind);
+    let PatternHir::Tuple(elems, _) = pattern.as_ref() else {
+        panic!("expected a tuple pattern")
+    };
+    let ids: Vec<_> = elems
+        .iter()
+        .map(|elem| match elem {
+            PatternHir::Ident {
+                binding_id, name, ..
+            } => (name.clone(), *binding_id),
+            other => panic!("expected an identifier binding, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(ids[0].0, "a");
+    assert_eq!(ids[1].0, "b");
+    assert_ne!(
+        ids[0].1, ids[1].1,
+        "distinct names need distinct binding ids"
+    );
+
+    // The next statement assigns the binding the pattern introduced.
+    let StmtHir::Decl(DeclHir::Var(assign)) = &body.stmts[1] else {
+        panic!("expected an assignment")
+    };
+    assert_eq!(assign.binding_id, ids[0].1);
+}
+
+#[test]
+fn destructure_all_prebound_is_assignment() {
+    use fleen_compiler::resolver::hir::{
+        DestructureMode, ExprHir, FuncBodyHir, HirItem, PatternHir, StmtHir,
+    };
+
+    let hir = resolve_str(
+        r#"
+func main() {
+    a = 1;
+    b = 2;
+    (a, b) = (b, a);
+}
+"#,
+    )
+    .expect("should resolve");
+
+    let HirItem::Decl(DeclHir::Func(func)) = &hir.items[0] else {
+        panic!("expected a function")
+    };
+    let FuncBodyHir::Block(body) = &func.body else {
+        panic!("expected a block body")
+    };
+    let StmtHir::Decl(DeclHir::Var(a_decl)) = &body.stmts[0] else {
+        panic!("expected the `a` binding")
+    };
+    let StmtHir::Decl(DeclHir::Var(b_decl)) = &body.stmts[1] else {
+        panic!("expected the `b` binding")
+    };
+    let StmtHir::Destructure {
+        pattern,
+        value,
+        mode,
+        ..
+    } = &body.stmts[2]
+    else {
+        panic!("expected a destructuring statement")
+    };
+
+    assert_eq!(*mode, DestructureMode::Assign);
+    let PatternHir::Tuple(elems, _) = pattern.as_ref() else {
+        panic!("expected a tuple pattern")
+    };
+    let target_ids: Vec<_> = elems
+        .iter()
+        .map(|elem| match elem {
+            PatternHir::Ident { binding_id, .. } => *binding_id,
+            other => panic!("expected an identifier target, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(target_ids, vec![a_decl.binding_id, b_decl.binding_id]);
+
+    // D12's order: the value is resolved before the pattern, so `(b, a)` reads
+    // the outer bindings rather than the pattern's own targets.
+    let ExprHir::TupleLit(value_elems, _) = value.as_ref() else {
+        panic!("expected a tuple literal")
+    };
+    let value_ids: Vec<_> = value_elems
+        .iter()
+        .map(|elem| match elem {
+            ExprHir::Ident { binding_id, .. } => *binding_id,
+            other => panic!("expected an identifier, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(value_ids, vec![b_decl.binding_id, a_decl.binding_id]);
+}
+
+#[test]
+fn destructure_in_loop_assigns_outer_bindings() {
+    use fleen_compiler::resolver::hir::{DestructureMode, ExprHir, FuncBodyHir, HirItem, StmtHir};
+
+    // The loop rule of DESIGN §4.5 applies to destructuring exactly as it does
+    // to `x = x + 1`: the names are already bound here, so the statement
+    // assigns them instead of shadowing.
+    let hir = resolve_str(
+        r#"
+func main() {
+    a = 1;
+    b = 2;
+    while a < 10 {
+        (a, b) = (b, a);
+    };
+}
+"#,
+    )
+    .expect("should resolve");
+
+    let HirItem::Decl(DeclHir::Func(func)) = &hir.items[0] else {
+        panic!("expected a function")
+    };
+    let FuncBodyHir::Block(body) = &func.body else {
+        panic!("expected a block body")
+    };
+    let StmtHir::Expr(while_expr, _) = &body.stmts[2] else {
+        panic!("expected a while loop")
+    };
+    let ExprHir::While(while_expr) = while_expr.as_ref() else {
+        panic!("expected a while loop")
+    };
+    let StmtHir::Destructure { mode, .. } = &while_expr.body.stmts[0] else {
+        panic!("expected a destructuring statement in the loop body")
+    };
+    assert_eq!(*mode, DestructureMode::Assign);
+}
+
+#[test]
+fn destructure_in_nested_block_binds_fresh_names() {
+    use fleen_compiler::resolver::hir::{DestructureMode, ExprHir, FuncBodyHir, HirItem, StmtHir};
+
+    // Outside a loop body the block boundary is a shadowing boundary (§4.3),
+    // so the same statement is a *binding* — the counterpart of the loop case.
+    let hir = resolve_str(
+        r#"
+func main() {
+    a = 1;
+    if a > 0 {
+        (a, b) = (a, 2);
+    };
+}
+"#,
+    )
+    .expect("should resolve");
+
+    let HirItem::Decl(DeclHir::Func(func)) = &hir.items[0] else {
+        panic!("expected a function")
+    };
+    let FuncBodyHir::Block(body) = &func.body else {
+        panic!("expected a block body")
+    };
+    let StmtHir::Expr(if_expr, _) = &body.stmts[1] else {
+        panic!("expected an if expression")
+    };
+    let ExprHir::If(if_expr) = if_expr.as_ref() else {
+        panic!("expected an if expression")
+    };
+    let StmtHir::Destructure { mode, .. } = &if_expr.then_branch.stmts[0] else {
+        panic!("expected a destructuring statement in the branch")
+    };
+    assert_eq!(*mode, DestructureMode::Bind);
+}
+
+#[test]
+fn error_destructure_mixes_new_and_bound_names() {
+    let errs = resolve_str(
+        r#"
+func main() {
+    a = 1;
+    (a, b) = (1, 2);
+}
+"#,
+    )
+    .expect_err("a mix of new and bound names is not classified");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            ResolveErrorKind::DestructureMixedNewExisting { existing, fresh }
+                if existing == "a" && fresh == "b"
+        )),
+        "expected DestructureMixedNewExisting(a, b), got {errs:?}"
+    );
+}
+
+#[test]
+fn error_destructure_assigns_const() {
+    let errs = resolve_str(
+        r#"
+func main() {
+    const a = 1;
+    b = 2;
+    (a, b) = (1, 2);
+}
+"#,
+    )
+    .expect_err("consts are not assignment targets");
+    assert!(
+        errs.iter().any(
+            |e| matches!(e.kind, ResolveErrorKind::AssignToImmutable { ref name } if name == "a")
+        ),
+        "expected AssignToImmutable(a), got {errs:?}"
+    );
+}
+
+#[test]
+fn error_destructure_duplicate_binding() {
+    let errs = resolve_str(
+        r#"
+func main() {
+    (a, a) = (1, 2);
+}
+"#,
+    )
+    .expect_err("a repeated name is a duplicate binding");
+    assert!(
+        errs.iter().any(
+            |e| matches!(e.kind, ResolveErrorKind::DuplicateBinding { ref name, .. } if name == "a")
+        ),
+        "expected DuplicateBinding(a), got {errs:?}"
+    );
+}
+
+#[test]
+fn error_tuple_pattern_duplicate_binding_in_choose() {
+    // A-T06 bullet 1: a tuple pattern's names go through the same
+    // duplicate-within-the-pattern rule as a flat list (0.0.7 precedent).
+    let errs = resolve_str(
+        r#"
+func main() {
+    x = 1;
+    choose x {
+        when (a, a) { 0 }
+        otherwise { 1 }
+    };
+}
+"#,
+    )
+    .expect_err("a repeated name in one tuple pattern is a duplicate binding");
+    assert!(
+        errs.iter().any(
+            |e| matches!(e.kind, ResolveErrorKind::DuplicateBinding { ref name, .. } if name == "a")
+        ),
+        "expected DuplicateBinding(a), got {errs:?}"
+    );
+}
+
+#[test]
+fn tuple_pattern_zero_payload_variants_do_not_collide() {
+    use fleen_compiler::resolver::hir::{
+        DeclHir, ExprHir, FuncBodyHir, HirItem, PatternHir, StmtHir,
+    };
+
+    // 0.0.9 D1 carried into tuple patterns: `None` names a variant, it is not
+    // a second binding, so `(None, None)` is legal (the BUG-2 shape, now
+    // inside a tuple).
+    let hir = resolve_str(
+        r#"
+enum P { None }
+
+func main() {
+    x = 1;
+    choose x {
+        when (None, None) { 0 }
+        otherwise { 1 }
+    };
+}
+"#,
+    )
+    .expect("two variant references are not a duplicate binding");
+
+    // Enums feed the enum table, not `items` (0.0.6 T03), so the function is
+    // the first item.
+    let HirItem::Decl(DeclHir::Func(func)) = &hir.items[0] else {
+        panic!("expected the function")
+    };
+    let FuncBodyHir::Block(body) = &func.body else {
+        panic!("expected a block body")
+    };
+    let StmtHir::Expr(choose_expr, _) = &body.stmts[1] else {
+        panic!("expected a choose expression")
+    };
+    let ExprHir::Choose(choose_expr) = choose_expr.as_ref() else {
+        panic!("expected a choose expression")
+    };
+    let PatternHir::Tuple(elems, _) = &choose_expr.arms[0].pattern else {
+        panic!("expected a tuple pattern")
+    };
+    assert_eq!(elems.len(), 2);
+    for elem in elems {
+        assert!(
+            matches!(elem, PatternHir::Ident { .. }),
+            "the parser keeps bare identifiers; typeck reclassifies them"
+        );
+    }
+}
+
+#[test]
+fn for_loop_var_is_the_binding_the_body_uses() {
+    use fleen_compiler::resolver::hir::{ExprHir, FuncBodyHir, HirItem, StmtHir};
+
+    // A-T06 bullet 3, ident form: the loop variable's name joins the fresh
+    // loop scope, so the body's references resolve to that binding (the
+    // `for (k, v)` pattern form needs the parser slot A-T04 deferred to B-T09).
+    let hir = resolve_str(
+        r#"
+func main() {
+    for i in [1, 2, 3] {
+        total = i;
+    };
+}
+"#,
+    )
+    .expect("should resolve");
+
+    let HirItem::Decl(DeclHir::Func(func)) = &hir.items[0] else {
+        panic!("expected a function")
+    };
+    let FuncBodyHir::Block(body) = &func.body else {
+        panic!("expected a block body")
+    };
+    let StmtHir::Expr(for_expr, _) = &body.stmts[0] else {
+        panic!("expected a for loop")
+    };
+    let ExprHir::For(for_expr) = for_expr.as_ref() else {
+        panic!("expected a for loop")
+    };
+    let StmtHir::Decl(DeclHir::Var(total)) = &for_expr.body.stmts[0] else {
+        panic!("expected the `total` binding")
+    };
+    let ExprHir::Ident { binding_id, .. } = total.init.as_ref() else {
+        panic!("expected an identifier initializer")
+    };
+    assert_eq!(*binding_id, for_expr.var_binding_id);
+}
+
 // ========== Directory-based tests ==========
 
 #[test]

@@ -1,0 +1,12 @@
+// 0.1.0 A-T06 (D12): every name is already bound at this position, so the
+// statement is an assignment. Inside a loop body the outer bindings are
+// updated (§4.5), exactly as `x = x + 1` would.
+func main(): int {
+    a = 1;
+    b = 2;
+    (a, b) = (b, a);
+    while a < 10 {
+        (a, b) = (a + 1, b);
+    }
+    a + b
+}

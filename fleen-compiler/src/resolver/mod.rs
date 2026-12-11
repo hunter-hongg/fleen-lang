@@ -28,10 +28,10 @@ use crate::lexer::Span;
 use crate::parser::ast::*;
 use error::{ResolveError, ResolveErrorKind};
 use hir::{
-    BindingId, BlockHir, ChooseArmHir, ConstDeclHir, DeclHir, EnumDeclHir, EnumVariantHir,
-    ExprChooseHir, ExprForHir, ExprHir, ExprIfHir, ExprWhileHir, FuncBodyHir, FuncDeclHir, Hir,
-    HirId, HirItem, ImportDeclHir, InterpPartHir, ParamHir, PatternHir, StmtHir, StructDeclHir,
-    StructFieldHir, VarBindingHir,
+    BindingId, BlockHir, ChooseArmHir, ConstDeclHir, DeclHir, DestructureMode, EnumDeclHir,
+    EnumVariantHir, ExprChooseHir, ExprForHir, ExprHir, ExprIfHir, ExprWhileHir, FuncBodyHir,
+    FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir, InterpPartHir, ParamHir, PatternHir, StmtHir,
+    StructDeclHir, StructFieldHir, VarBindingHir,
 };
 pub use modules::{
     CrateDef, CrateId, ExportKind, ModuleDef, ModuleId, ModuleTable, ROOT_CRATE, STD_CRATE_NAME,
@@ -64,6 +64,20 @@ const BUILTIN_RESULT_PATH: &str = "std.result.Result";
 /// level — it stays a lexer keyword — and at declaration level for `enum
 /// Result` via `collect_enums`, T01.)
 const RESERVED_CTOR_NAMES: &[&str] = &["Ok", "Err"];
+
+/// What [`Resolver::resolve_pattern`] does with a pattern's bare identifiers
+/// (0.1.0 board A, D11/D12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PatternMode {
+    /// A `choose` arm pattern: names are fresh bindings (the 0.0.7 rules).
+    Match,
+    /// A destructuring binding whose names are all new: fresh bindings (D11).
+    DestructureBind,
+    /// A destructuring assignment whose names are all pre-bound: the
+    /// identifiers resolve to those existing targets, nothing is declared
+    /// (D12).
+    DestructureAssign,
+}
 
 /// Whether a type mentions `ref` anywhere in its structure (0.0.2 U05):
 /// `ref T` is legal only as the *outer* type of a function parameter
@@ -2515,7 +2529,7 @@ impl Resolver {
             // the pattern binding must not leak into the enclosing scope.
             self.scopes.enter_block_scope();
 
-            let pattern = self.resolve_pattern(arm.pattern);
+            let pattern = self.resolve_pattern(arm.pattern, PatternMode::Match);
             let guard = match (pattern.as_ref(), arm.guard) {
                 (Ok(_), Some(g)) => match self.resolve_expr(*g) {
                     Ok(hir_guard) => Some(Box::new(hir_guard)),
@@ -2560,7 +2574,7 @@ impl Resolver {
         })
     }
 
-    fn resolve_pattern(&mut self, pattern: Pattern) -> Result<PatternHir, ()> {
+    fn resolve_pattern(&mut self, pattern: Pattern, mode: PatternMode) -> Result<PatternHir, ()> {
         match pattern {
             Pattern::Literal(expr) => {
                 let hir_expr = self.resolve_expr(expr)?;
@@ -2593,7 +2607,24 @@ impl Resolver {
                         span,
                     });
                 }
-                let (binding_id, hir_id) = self.declare_pattern_binding(&name, span)?;
+                let (binding_id, hir_id) = match mode {
+                    PatternMode::Match | PatternMode::DestructureBind => {
+                        // A `choose` arm binding, or a destructuring statement
+                        // that introduces this name fresh (D11). Both declare
+                        // in the current scope, so a repeat within one pattern
+                        // is `DuplicateBinding` (the 0.0.7 mechanism; an
+                        // or-pattern's alternatives each get a child scope and
+                        // are merged, which is why their shared names are not
+                        // duplicates).
+                        self.declare_pattern_binding(&name, span)?
+                    }
+                    PatternMode::DestructureAssign => {
+                        // The destructuring assignment form (D12): the name is
+                        // already bound here, so the pattern reuses that
+                        // binding's slot instead of declaring anything.
+                        return self.resolve_destructure_target(name, span);
+                    }
+                };
                 Ok(PatternHir::Ident {
                     name,
                     binding_id,
@@ -2641,7 +2672,7 @@ impl Resolver {
                     let Some(payload) = payloads.into_iter().next() else {
                         unreachable!("single payload checked above");
                     };
-                    let payload_hir = self.resolve_pattern(payload)?;
+                    let payload_hir = self.resolve_pattern(payload, mode)?;
                     return Ok(PatternHir::ResultCtor {
                         ctor,
                         payload: Box::new(payload_hir),
@@ -2652,7 +2683,7 @@ impl Resolver {
                 let hir_id = self.next_hir_id();
                 let mut payloads_hir = Vec::with_capacity(payloads.len());
                 for p in payloads {
-                    payloads_hir.push(self.resolve_pattern(p)?);
+                    payloads_hir.push(self.resolve_pattern(p, mode)?);
                 }
                 Ok(PatternHir::Enum {
                     name,
@@ -2675,7 +2706,7 @@ impl Resolver {
                 let mut alts_hir = Vec::with_capacity(alts.len());
                 for alt in alts {
                     self.scopes.enter_block_scope();
-                    let alt_hir = self.resolve_pattern(alt)?;
+                    let alt_hir = self.resolve_pattern(alt, mode)?;
                     let alt_bindings = self.scopes.current_bindings();
                     self.scopes.exit_scope();
                     for (name, binding) in alt_bindings {
@@ -2688,7 +2719,7 @@ impl Resolver {
                 Ok(PatternHir::Or(alts_hir, span))
             }
             Pattern::TypeGuard { pattern, ty, span } => {
-                let inner = self.resolve_pattern(*pattern)?;
+                let inner = self.resolve_pattern(*pattern, mode)?;
                 Ok(PatternHir::TypeGuard {
                     pattern: Box::new(inner),
                     ty,
@@ -2705,11 +2736,143 @@ impl Resolver {
                 // construction opcodes in A-T10.
                 let elems_hir = elems
                     .into_iter()
-                    .map(|p| self.resolve_pattern(p))
+                    .map(|p| self.resolve_pattern(p, mode))
                     .collect::<Result<Vec<_>, ()>>()?;
                 Ok(PatternHir::Tuple(elems_hir, span))
             }
         }
+    }
+
+    /// Classify a destructuring statement's pattern as the binding form or the
+    /// assignment form (0.1.0 board A, D11/D12).
+    ///
+    /// A name is *already bound here* under exactly the rule the plain `x = e`
+    /// statement uses ([`ScopeStack::find_assign_target`]: the current scope,
+    /// or — inside a loop body up to the function boundary — the enclosing
+    /// binding it would update). That keeps the two statement forms in
+    /// agreement: a destructuring statement inside a loop assigns the outer
+    /// bindings for the same reason `x = x + 1` does, and one inside a nested
+    /// block binds fresh names that shadow (DESIGN §4.3/§4.5).
+    ///
+    /// The decision is made for the whole pattern before anything is declared,
+    /// so a pattern's own names never count as "already bound" for its
+    /// siblings.
+    fn classify_destructure(
+        &mut self,
+        pattern: &Pattern,
+        span: Span,
+    ) -> Result<DestructureMode, ()> {
+        let names = self.collect_destructure_names(pattern);
+        let mut existing: Option<&(String, Span)> = None;
+        let mut fresh: Option<&(String, Span)> = None;
+        for name in &names {
+            if self.scopes.find_assign_target(&name.0).is_some() {
+                existing.get_or_insert(name);
+            } else {
+                fresh.get_or_insert(name);
+            }
+        }
+        match (fresh, existing) {
+            (Some(fresh), Some(existing)) => {
+                self.add_error(
+                    ResolveErrorKind::DestructureMixedNewExisting {
+                        existing: existing.0.clone(),
+                        fresh: fresh.0.clone(),
+                    },
+                    span,
+                );
+                Err(())
+            }
+            (_, Some(_)) => Ok(DestructureMode::Assign),
+            // No names at all (a pattern of literals / variant references)
+            // is not a binding in any sense; the binding form is the harmless
+            // classification and typeck rejects the refutable shape.
+            (_, None) => Ok(DestructureMode::Bind),
+        }
+    }
+
+    /// The names a destructuring pattern would bind, in source order and
+    /// deduplicated (the classification is per name, so a repeat is one
+    /// entry — resolution reports it as `DuplicateBinding`).
+    ///
+    /// Bare identifiers that resolve as zero-payload variant references are
+    /// skipped: they name a variant, not a slot (the 0.0.9 D1 rule that
+    /// `resolve_pattern` applies to the same identifiers).
+    fn collect_destructure_names(&self, pattern: &Pattern) -> Vec<(String, Span)> {
+        let mut names: Vec<(String, Span)> = Vec::new();
+        self.collect_destructure_names_into(pattern, &mut names);
+        names
+    }
+
+    fn collect_destructure_names_into(&self, pattern: &Pattern, names: &mut Vec<(String, Span)>) {
+        match pattern {
+            Pattern::Ident(name, span) => {
+                if !self.is_zero_payload_variant(name) && !names.iter().any(|(n, _)| n == name) {
+                    names.push((name.clone(), *span));
+                }
+            }
+            Pattern::Tuple(elems, _) => {
+                for elem in elems {
+                    self.collect_destructure_names_into(elem, names);
+                }
+            }
+            Pattern::Or(alts, _) => {
+                for alt in alts {
+                    self.collect_destructure_names_into(alt, names);
+                }
+            }
+            Pattern::TypeGuard { pattern, .. } => {
+                self.collect_destructure_names_into(pattern, names);
+            }
+            Pattern::Enum { payloads, .. } => {
+                for payload in payloads {
+                    self.collect_destructure_names_into(payload, names);
+                }
+            }
+            Pattern::Literal(_) => {}
+        }
+    }
+
+    /// Resolve one identifier of the destructuring *assignment* form (D12):
+    /// the name must already be an assignment target here, so the pattern
+    /// points at the existing binding instead of declaring a new one.
+    ///
+    /// The checks mirror the plain `x = e` assignment path
+    /// (`resolve_var_binding`): a function or `const` of that name is not a
+    /// writable slot. `find_assign_target` cannot miss here —
+    /// [`Self::classify_destructure`] looked the whole pattern up on the same
+    /// scope chain, and nothing between the two declares a name — so the
+    /// `None` arm is defensive error recovery, not a user error.
+    fn resolve_destructure_target(&mut self, name: String, span: Span) -> Result<PatternHir, ()> {
+        let hir_id = self.next_hir_id();
+        let Some(target) = self.scopes.find_assign_target(&name) else {
+            self.add_error(ResolveErrorKind::UndeclaredVariable { name }, span);
+            return Err(());
+        };
+        if target.kind == BindingKind::Function {
+            self.add_error(
+                ResolveErrorKind::DuplicateBinding {
+                    name,
+                    first_span: target.span,
+                },
+                span,
+            );
+            return Err(());
+        }
+        if !target.mutable {
+            self.add_error(ResolveErrorKind::AssignToImmutable { name }, span);
+            return Err(());
+        }
+        let binding_id = target.id;
+        if let Some(binding) = self.scopes.get_mut_by_id(binding_id) {
+            binding.hir_id = hir_id;
+        }
+        Ok(PatternHir::Ident {
+            name,
+            binding_id,
+            hir_id,
+            span,
+        })
     }
 
     /// Whether `name` is a zero-payload variant of an enum reachable in
@@ -2852,20 +3015,27 @@ impl Resolver {
             Stmt::Break(span) => Ok(StmtHir::Break(span)),
             Stmt::Continue(span) => Ok(StmtHir::Continue(span)),
             Stmt::Destructure(destructure) => {
-                // 0.1.0 board A (A-T05): the destructuring binding's value is
-                // resolved like any expression; the pattern is threaded
-                // through (tuple patterns bind names — that name-resolution
-                // and the refutability check are A-T08, with the
-                // binding/assignment disambiguation in A-T07; the per-element
-                // destructure lowering is A-T12, construction opcodes A-T10).
-                // The value is by-`move` semantics (D12) — the semantic
-                // posture is established in later boards; here the shape
-                // resolves.
+                // 0.1.0 board A (A-T05/A-T06): the destructuring statement's
+                // value is resolved like any expression, *before* the pattern —
+                // so `(a, b) = (b, a);` on existing bindings reads the outer
+                // names, not the ones the pattern is about to introduce. The
+                // value is by-`move` semantics (D12); the pattern typeck,
+                // refutability check and ownership are A-T08, the per-element
+                // lowering A-T12 (construction opcodes A-T10).
                 let value = self.resolve_expr(*destructure.value)?;
-                let pattern = self.resolve_pattern(destructure.pattern)?;
+                // D11/D12: what a name in the pattern means is decided for the
+                // whole pattern at once — every name new is a binding, every
+                // name already bound here is an assignment, a mix is an error.
+                let mode = self.classify_destructure(&destructure.pattern, destructure.span)?;
+                let pattern_mode = match mode {
+                    DestructureMode::Bind => PatternMode::DestructureBind,
+                    DestructureMode::Assign => PatternMode::DestructureAssign,
+                };
+                let pattern = self.resolve_pattern(destructure.pattern, pattern_mode)?;
                 Ok(StmtHir::Destructure {
                     pattern: Box::new(pattern),
                     value: Box::new(value),
+                    mode,
                     span: destructure.span,
                 })
             }
