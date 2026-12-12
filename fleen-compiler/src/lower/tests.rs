@@ -863,6 +863,13 @@ fn stack_delta(
         MirInstrKind::PartialApply(k) => -(*k as i64),
         // 0.0.11 T05: `NewMap` pops 2n values and pushes one map (Δ 1-2n).
         MirInstrKind::NewMap(n) => 1 - 2 * (*n as i64),
+        // 0.1.0 board A (A-T10): `TupleNew` pops n elements and pushes one
+        // tuple (Δ 1-n); `TupleGet` pops the tuple and the index and pushes
+        // the element (Δ -1); `TupleIs` is an identity and `TuplePayload`
+        // replaces the tuple with one element (both Δ 0).
+        MirInstrKind::TupleNew(n) => 1 - *n as i64,
+        MirInstrKind::TupleGet => -1,
+        MirInstrKind::TupleIs | MirInstrKind::TuplePayload(_) => 0,
     }
 }
 
@@ -3911,5 +3918,208 @@ fn t06_partial_apply_operand_overflow_is_a_lower_error() {
     assert_eq!(
         err.to_string(),
         "a partial application cannot take more than 255 arguments"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 0.1.0 board A (A-T10): tuple construction, positional read, choose pattern
+// attempt chain, and the flat destructuring binding.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn lower_tuple_literal_elements_then_tuplenew() {
+    let src = r#"
+func f(): (int, int) {
+    (1, 2)
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    let ins = flat(f);
+    let at = ins
+        .iter()
+        .position(|i| matches!(i.kind, MirInstrKind::TupleNew(2)))
+        .expect("TupleNew(2) expected");
+    assert!(matches!(ins[at - 2].kind, MirInstrKind::ConstInt(1)));
+    assert!(matches!(ins[at - 1].kind, MirInstrKind::ConstInt(2)));
+}
+
+#[test]
+fn lower_tuple_field_read_is_const_then_tupleget() {
+    let src = r#"
+func f(t: (int, int)): int {
+    t.1
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    let ins = flat(f);
+    assert!(matches!(ins[0].kind, MirInstrKind::LoadLocal(0)));
+    assert!(matches!(ins[1].kind, MirInstrKind::ConstInt(1)));
+    assert!(matches!(ins[2].kind, MirInstrKind::TupleGet));
+    assert!(
+        !ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::GetField(_))),
+        "a tuple field read must not lower to the struct GetField"
+    );
+}
+
+#[test]
+fn lower_tuple_destructure_binding_reads_each_position() {
+    // An owned tuple value is cloned into the temp once, then each position
+    // is a `Const i; TupleGet` read (D6's deep copy is TupleGet's runtime
+    // job, not an extra lowering instruction).
+    let src = r#"
+func f(t: (int, string)): int {
+    (a, b) = t;
+    a
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    let ins = flat(f);
+    assert!(matches!(ins[0].kind, MirInstrKind::CloneLocal(0)));
+    assert!(
+        matches!(ins[1].kind, MirInstrKind::StoreLocal(_)),
+        "the value is evaluated once into a temp slot"
+    );
+    let gets: Vec<usize> = ins
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| matches!(i.kind, MirInstrKind::TupleGet))
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(gets.len(), 2, "one TupleGet per bound position");
+    for (n, at) in gets.iter().enumerate() {
+        assert!(
+            matches!(ins[at - 2].kind, MirInstrKind::LoadLocal(_)),
+            "each read reloads the temp tuple"
+        );
+        assert!(
+            matches!(ins[at - 1].kind, MirInstrKind::ConstInt(i) if i == n as i64),
+            "the index follows source position order"
+        );
+        assert!(
+            matches!(ins[at + 1].kind, MirInstrKind::StoreLocal(_)),
+            "each element is stored into its binding slot"
+        );
+    }
+    // The A-T08 placeholder (Unit + Pop) must be gone.
+    assert!(!ins.iter().any(|i| matches!(i.kind, MirInstrKind::Unit)));
+}
+
+#[test]
+fn lower_choose_tuple_pattern_binds_each_position() {
+    let src = r#"
+func f(t: (int, int)): int {
+    choose t {
+        when (a, b) { a + b }
+    }
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    let ins = flat(f);
+    assert!(
+        ins.iter().any(|i| matches!(i.kind, MirInstrKind::TupleIs)),
+        "the tuple attempt's always-true slot-filler is emitted"
+    );
+    assert!(
+        ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::TuplePayload(0)))
+    );
+    assert!(
+        ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::TuplePayload(1)))
+    );
+    assert!(
+        !ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::GetField(_))),
+        "a tuple pattern must not lower to struct field reads"
+    );
+    // The irrefutable tuple arm ends the chain: no all-alternatives-failed
+    // `Unit` fallback is emitted.
+    assert!(!ins.iter().any(|i| matches!(i.kind, MirInstrKind::Unit)));
+}
+
+#[test]
+fn lower_tuple_pattern_inside_result_payload_reuses_the_attempt_chain() {
+    let src = r#"
+func f(r: Result<(int, int), string>): int {
+    choose clone r {
+        when Ok((a, b)) { a + b }
+        when Err(e) { 0 }
+    }
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    let ins = flat(f);
+    assert!(
+        ins.iter().any(|i| matches!(i.kind, MirInstrKind::TupleIs)),
+        "the nested tuple payload uses the recursive attempt chain"
+    );
+    assert!(
+        ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::TuplePayload(0)))
+    );
+    assert!(
+        ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::TuplePayload(1)))
+    );
+}
+
+#[test]
+fn lower_nested_destructure_is_staged_for_a_t12() {
+    let src = r#"
+enum Maybe {
+    None,
+    Some(int),
+}
+
+func f(t: (Maybe, int)): int {
+    (None, b) = t;
+    b
+}
+"#;
+    let err = lower_err(src);
+    assert!(
+        matches!(
+            err.kind,
+            super::LowerErrorKind::UnsupportedFeature { feature }
+                if feature.contains("A-T12")
+        ),
+        "expected the A-T12 staging gate, got {:?}",
+        err.kind
+    );
+}
+
+#[test]
+fn lower_tuple_literal_in_global_init() {
+    let src = r#"
+g = (1, 2);
+
+func f(): int {
+    g.0
+}
+"#;
+    let mir = lower_src(src);
+    let g = mir
+        .globals
+        .iter()
+        .find(|g| g.name == "g")
+        .expect("global g");
+    assert!(
+        g.init
+            .iter()
+            .any(|i| matches!(i.kind, MirInstrKind::TupleNew(2))),
+        "the global initializer lowers the tuple literal"
+    );
+    let f = find_func(&mir, "f");
+    assert!(
+        flat(f)
+            .iter()
+            .any(|i| matches!(i.kind, MirInstrKind::TupleGet)),
+        "reading a tuple global uses TupleGet"
     );
 }

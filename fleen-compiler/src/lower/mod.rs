@@ -17,7 +17,7 @@ use self::mir::*;
 use self::slots::{SlotAlloc, allocate_slots};
 use crate::lexer::Span;
 use crate::parser::ast::ResultCtor;
-use crate::resolver::hir::BindingId;
+use crate::resolver::hir::{BindingId, DestructureMode};
 use crate::typeck::builtins::find_builtin;
 use crate::typeck::typed_hir::Access;
 use crate::typeck::typed_hir::*;
@@ -612,6 +612,16 @@ fn lower_global_init(
             }
             out.push(MirInstr::new(MirInstrKind::NewMap(n), *span));
         }
+        // 0.1.0 board A (A-T10): a tuple literal is flat (elements in
+        // source order), so it lowers on the global-init path exactly as it
+        // does in a function body.
+        TypedExprHir::TupleLit { elems, span, .. } => {
+            let n = arr_len_u16(elems.len(), *span)?;
+            for e in elems {
+                lower_global_init(lcx, e, out)?;
+            }
+            out.push(MirInstr::new(MirInstrKind::TupleNew(n), *span));
+        }
         _ => {
             return Err(LowerError::new(
                 LowerErrorKind::ComplexGlobalInit,
@@ -638,6 +648,20 @@ fn arr_len_u16(n: usize, span: Span) -> Result<u16, LowerError> {
         LowerError::new(
             LowerErrorKind::UnsupportedFeature {
                 feature: "array literal with more than 65535 elements",
+            },
+            span,
+        )
+    })
+}
+
+/// Fit a tuple element index into the `TuplePayload` u16 operand. `TupleNew`
+/// already caps a *literal's* arity, but a tuple type can also arrive from a
+/// parameter annotation, so the pattern-attempt index is checked here too.
+fn tuple_index_u16(i: usize, span: Span) -> Result<u16, LowerError> {
+    u16::try_from(i).map_err(|_| {
+        LowerError::new(
+            LowerErrorKind::UnsupportedFeature {
+                feature: "tuple arity with more than 65535 elements",
             },
             span,
         )
@@ -691,6 +715,22 @@ fn enum_payload_ty(scrutinee_ty: &Type, variant_index: u32, payload_index: usize
             crate::typeck::typed_hir::substitute_params(skel, args)
         }
         _ => unreachable!("enum pattern lowering only runs on a typeck-approved enum scrutinee"),
+    }
+}
+
+/// Concrete element type of a tuple subject at `index`.
+///
+/// # Panics
+/// Panics when `ty` is not a tuple or the index is out of range — typeck
+/// arity-checks every tuple pattern before lower sees it, so either is a
+/// compiler bug and must not be papered over with a wrong-type lowering.
+fn tuple_element_ty(ty: &Type, index: usize) -> Type {
+    match ty {
+        Type::Tuple(elems) => elems
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| unreachable!("tuple pattern indices are arity-checked by typeck")),
+        _ => unreachable!("tuple pattern lowering only runs on a typeck-approved tuple subject"),
     }
 }
 
@@ -1079,18 +1119,64 @@ impl<'a> FnBodyCx<'a> {
                 // block (see `lower_loop_jump`).
                 TypedStmtHir::Break(_) => self.lower_loop_jump(fb, false),
                 TypedStmtHir::Continue(_) => self.lower_loop_jump(fb, true),
-                // 0.1.0 board A (A-T08): the destructuring statement has
-                // passed typeck, but its opcode lowering is A-T12 — emit a
-                // `Unit` placeholder followed by `Pop` so the block's stack
-                // stays balanced (the statement produces no value, exactly
-                // like a `x = e;` expression statement's RHS). The compile
-                // is total, so a valid destructuring program reaches
-                // codegen/verify/VM and runs to completion (the pattern is
-                // simply not yet applied). A-T12 replaces this arm with
-                // the real per-element read / write sequence.
-                TypedStmtHir::Destructure { span, .. } => {
-                    fb.emit(MirInstr::new(MirInstrKind::Unit, *span));
-                    fb.emit(MirInstr::new(MirInstrKind::Pop, *span));
+                // 0.1.0 board A (A-T10, D11): the *binding* form of a flat
+                // tuple pattern evaluates the value once into a temp slot,
+                // then reads each position with `Const i; TupleGet` (D6:
+                // Copy → copy, owned → deep copy, both done by `TupleGet`
+                // at runtime) and stores it into that position's binding
+                // slot. The statement produces no value, so the temp store
+                // leaves the stack exactly as it found it.
+                //
+                // The `Assign` form (D33) and nested element patterns stay
+                // the A-T12 placeholder: the flat binding form is this
+                // card's bullet, and A-T12 owns the per-element recursion
+                // plus the existing-slot writes.
+                TypedStmtHir::Destructure {
+                    pattern,
+                    value,
+                    mode,
+                    span,
+                } => {
+                    if matches!(mode, DestructureMode::Assign) {
+                        fb.emit(MirInstr::new(MirInstrKind::Unit, *span));
+                        fb.emit(MirInstr::new(MirInstrKind::Pop, *span));
+                        continue;
+                    }
+                    let TypedPatternHir::Tuple(elems, _) = &**pattern else {
+                        return Err(LowerError::new(
+                            LowerErrorKind::UnsupportedFeature {
+                                feature: "non-tuple destructuring pattern",
+                            },
+                            *span,
+                        ));
+                    };
+                    // Validate every position before emitting anything, so
+                    // a nested pattern rejects the whole statement instead
+                    // of half-lowering it.
+                    for elem in elems {
+                        if !matches!(strip_type_guard(elem), TypedPatternHir::Ident { .. }) {
+                            return Err(LowerError::new(
+                                LowerErrorKind::UnsupportedFeature {
+                                    feature: "nested destructuring patterns (per-element lowering lands in A-T12)",
+                                },
+                                elem.span(),
+                            ));
+                        }
+                    }
+                    self.lower_expr_into(fb, value)?;
+                    let tmp = self.fresh_temp();
+                    fb.emit(MirInstr::new(MirInstrKind::StoreLocal(tmp), *span));
+                    for (i, elem) in elems.iter().enumerate() {
+                        let TypedPatternHir::Ident { binding_id, .. } = strip_type_guard(elem)
+                        else {
+                            unreachable!("every element was validated as an Ident above")
+                        };
+                        let slot = self.slots.slot_for(*binding_id);
+                        fb.emit(MirInstr::new(MirInstrKind::LoadLocal(tmp), *span));
+                        fb.emit(MirInstr::new(MirInstrKind::ConstInt(i as i64), *span));
+                        fb.emit(MirInstr::new(MirInstrKind::TupleGet, *span));
+                        fb.emit(MirInstr::new(MirInstrKind::StoreLocal(slot), *span));
+                    }
                 }
                 TypedStmtHir::Error => {}
             }
@@ -1738,6 +1824,11 @@ impl<'a> FnBodyCx<'a> {
             // 0.0.3 V02: field read — `GetField` pops the object (a fresh
             // copy: the load above cloned the binding, and a borrow handle
             // is dereferenced by the VM) and pushes the field copy.
+            //
+            // 0.1.0 board A (A-T10, D4): a *tuple* field read is positional
+            // — `t.i` lowers to `Const i; TupleGet` (the index is a runtime
+            // stack value, BYTECODE.md §5.22). The copy / deep-copy of the
+            // element is `TupleGet`'s runtime job (D6).
             TypedExprHir::Field {
                 obj,
                 field_idx,
@@ -1745,7 +1836,15 @@ impl<'a> FnBodyCx<'a> {
                 ..
             } => {
                 self.lower_expr_into(fb, obj)?;
-                fb.emit(MirInstr::new(MirInstrKind::GetField(*field_idx), *span));
+                if matches!(obj.ty(), Type::Tuple(_)) {
+                    fb.emit(MirInstr::new(
+                        MirInstrKind::ConstInt(*field_idx as i64),
+                        *span,
+                    ));
+                    fb.emit(MirInstr::new(MirInstrKind::TupleGet, *span));
+                } else {
+                    fb.emit(MirInstr::new(MirInstrKind::GetField(*field_idx), *span));
+                }
             }
             // 0.0.3 V02: one-level field write. Mirrors `Assign`: evaluate
             // the RHS, duplicate it (the assignment expression's value),
@@ -1838,20 +1937,15 @@ impl<'a> FnBodyCx<'a> {
                 }
             }
             TypedExprHir::TupleLit { elems, span, .. } => {
-                // 0.1.0 board A (A-T07): tuple literals now *type-check* (the
-                // `Type::Tuple` of their element types), so valid source does
-                // reach this arm — but construction lowering is still
-                // pending, so it stays a normal total failure (SPEC §4:
-                // defensive, documents why it cannot proceed yet) and names
-                // the lowering card (A-T10), where `TupleNew` / `TupleGet`
-                // land. The per-element destructure lowering is A-T12.
-                let _ = elems;
-                return Err(LowerError::new(
-                    LowerErrorKind::UnsupportedFeature {
-                        feature: "tuple literals (construction lowering lands in A-T10)",
-                    },
-                    *span,
-                ));
+                // 0.1.0 board A (A-T10): elements evaluate in source order
+                // (element 0 deepest), then `TupleNew(n)` pops them and
+                // builds a fresh tuple. The parser enforces `n ≥ 2` (D1);
+                // `arr_len_u16` only guards the u16 operand width.
+                let n = arr_len_u16(elems.len(), *span)?;
+                for e in elems {
+                    self.lower_expr_into(fb, e)?;
+                }
+                fb.emit(MirInstr::new(MirInstrKind::TupleNew(n), *span));
             }
         }
         Ok(())
@@ -2602,6 +2696,7 @@ impl<'a> FnBodyCx<'a> {
         // Generic choose (literals/idents, 0.0.7: or-patterns/type guards).
         self.lower_expr_into(fb, &e.scrutinee)?;
         let scr_span = e.scrutinee.span();
+        let scr_ty = e.scrutinee.ty();
 
         let mut body_jumps: Vec<BlockId> = Vec::new();
         let mut pending: Vec<BlockId> = Vec::new();
@@ -2704,20 +2799,55 @@ impl<'a> FnBodyCx<'a> {
                             scr_span,
                         ));
                     }
-                    // 0.1.0 board A (A-T05): a tuple pattern's per-element
-                    // lowering (project each element, match it, spill the
-                    // bindings) is A-T12 (with A-T10 owning the construction
-                    // opcodes, and A-T08 the binding/ownership disambiguation).
-                    // typeck rejects tuple patterns today, so no source
-                    // reaches here — the arm keeps the match total (SPEC §4:
-                    // defensive, documents why it cannot happen yet).
-                    TypedPatternHir::Tuple(..) => {
-                        return Err(LowerError::new(
-                            LowerErrorKind::UnsupportedFeature {
-                                feature: "tuple patterns in choose (destructure lowering lands in A-T12)",
-                            },
-                            scr_span,
-                        ));
+                    // 0.1.0 board A (A-T10, D10): a tuple pattern of
+                    // bindings is irrefutable, so it ends the chain exactly
+                    // like the `Ident` arm. `TupleIs` validates the parked
+                    // scrutinee (always true, no discriminant), then one
+                    // `TuplePayload(i)` per bound position extracts a copy
+                    // of that element into its slot. Nested element
+                    // patterns are A-T12/A-T15.
+                    TypedPatternHir::Tuple(elems, pspan) => {
+                        fb.emit(MirInstr::new(MirInstrKind::TupleIs, *pspan));
+                        for (i, elem) in elems.iter().enumerate() {
+                            let elem = strip_type_guard(elem);
+                            let TypedPatternHir::Ident { binding_id, .. } = elem else {
+                                return Err(LowerError::new(
+                                    LowerErrorKind::UnsupportedFeature {
+                                        feature: "nested tuple-pattern elements (per-element lowering lands in A-T12/A-T15)",
+                                    },
+                                    elem.span(),
+                                ));
+                            };
+                            let idx = tuple_index_u16(i, *pspan)?;
+                            let slot = self.slots.slot_for(*binding_id);
+                            fb.emit(MirInstr::new(dup_kind(&scr_ty), scr_span));
+                            fb.emit(MirInstr::new(MirInstrKind::TuplePayload(idx), *pspan));
+                            fb.emit(MirInstr::new(MirInstrKind::StoreLocal(slot), scr_span));
+                        }
+                        match &arm.guard {
+                            None => {
+                                fb.emit(MirInstr::new(MirInstrKind::Pop, scr_span));
+                                self.lower_block(fb, &arm.body)?;
+                                body_jumps.push(fb.jump_later());
+                                chain_done = true;
+                            }
+                            Some(guard) => {
+                                self.lower_expr_into(fb, guard)?;
+                                pending.push(fb.jump_if_false_later());
+                                let ok = fb.new_block();
+                                fb.start(ok);
+                                fb.emit(MirInstr::new(MirInstrKind::Pop, scr_span));
+                                self.lower_block(fb, &arm.body)?;
+                                body_jumps.push(fb.jump_later());
+                                // The guard failure retries at the next
+                                // alternative's test point; the parked
+                                // scrutinee is still on the stack.
+                                start_pending_block(fb, &mut pending);
+                            }
+                        }
+                        if chain_done {
+                            break;
+                        }
                     }
                     TypedPatternHir::Error => {
                         return Err(LowerError::new(
@@ -3666,19 +3796,30 @@ impl<'a> FnBodyCx<'a> {
                 fb.emit(MirInstr::new(MirInstrKind::Pop, span));
                 Ok(())
             }
-            // 0.1.0 board A (A-T05): a tuple pattern destructures each
-            // element (project + match + bind) — the per-element lowering is
-            // A-T12 (with A-T10 owning the construction opcodes, A-T08 the
-            // binding/ownership disambiguation). typeck rejects tuple
-            // patterns today, so no source reaches here; the arm keeps the
-            // match total (SPEC §4: defensive, documents why it cannot
-            // happen yet).
-            TypedPatternHir::Tuple(..) => Err(LowerError::new(
-                LowerErrorKind::UnsupportedFeature {
-                    feature: "tuple patterns (destructure lowering lands in A-T12)",
-                },
-                span,
-            )),
+            // 0.1.0 board A (A-T10, D10): a tuple pattern is exhaustive for
+            // its arity, so `TupleIs` is the always-true attempt slot — an
+            // identity that validates the subject is a tuple. Each position
+            // is projected with `Dup; TuplePayload(i)` and matched
+            // recursively; the subject is consumed on success (the contract
+            // above). A sub-pattern failure must clean up the extracted
+            // payload, this tuple's subject, and the caller's parked values
+            // (`fail.extra_below + 1`).
+            TypedPatternHir::Tuple(elems, pspan) => {
+                fb.emit(MirInstr::new(MirInstrKind::TupleIs, *pspan));
+                let inner_fail = FailEdge {
+                    on_fail: fail.on_fail,
+                    extra_below: fail.extra_below + 1,
+                };
+                for (i, sub) in elems.iter().enumerate() {
+                    let idx = tuple_index_u16(i, *pspan)?;
+                    fb.emit(MirInstr::new(dup_kind(subject_ty), span));
+                    fb.emit(MirInstr::new(MirInstrKind::TuplePayload(idx), *pspan));
+                    let pty = tuple_element_ty(subject_ty, i);
+                    self.lower_subpattern_match(fb, sub, &pty, &inner_fail, *pspan)?;
+                }
+                fb.emit(MirInstr::new(MirInstrKind::Pop, *pspan));
+                Ok(())
+            }
             TypedPatternHir::Error => Err(LowerError::new(
                 LowerErrorKind::UnsupportedFeature {
                     feature: "error-recovery pattern in choose",

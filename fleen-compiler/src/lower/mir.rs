@@ -337,4 +337,21 @@ pub enum MirInstrKind {
     /// Pop 2n values (k₁ v₁ … kₙ vₙ) and build a fresh map. u16 = pair count.
     /// Stack effect: k₁ v₁ … kₙ vₙ → m (delta 1 - 2n, min 2n).
     NewMap(u16),
+    // 0.1.0 board A (A-T10): tuple construction / projection / pattern
+    // attempt. The bytecode opcodes (0xA7–0xAA, v10) are A-T11.
+    /// Pop `n` element values (source order, element 0 deepest) and build a
+    /// fresh tuple. `n ≥ 2` (D1). Stack effect: e₁…eₙ → t (delta 1 - n).
+    TupleNew(u16),
+    /// Pop the index then the tuple and push the indexed element. Copy
+    /// tuple: the element is copied; owned tuple: it is deep-copied (D6).
+    /// Stack effect: t i → v (delta -1).
+    TupleGet,
+    /// Validate that the top is a tuple and leave it unchanged — the tuple
+    /// pattern's always-true attempt slot (D10), mirroring `EnumIs` but
+    /// without a discriminant. Stack effect: t → t (delta 0).
+    TupleIs,
+    /// Pop a tuple and push element `index` (the pattern-attempt form of
+    /// `TupleGet`, mirroring `EnumPayload`). u16 = element index. Stack
+    /// effect: t → v (delta 0).
+    TuplePayload(u16),
 }

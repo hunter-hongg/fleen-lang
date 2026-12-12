@@ -6,10 +6,13 @@
 > a card may reopen one only by adding a new decision entry, not by editing it
 > silently. D33 (board A post-plan revision) is the one such entry so far.
 >
-> **Status**: planning complete; A-T01–A-T09 done (AST, parser, resolver,
+> **Status**: planning complete; A-T01–A-T10 done (AST, parser, resolver,
 > typeck — tuple type, positional field index, `is_copy`, destructuring
 > statements, refutable-pattern rejection, `==` / `as string` rejections,
-> tuple-in-map K/V slot checks); **A-T10 is the next card**.
+> tuple-in-map K/V slot checks; lower — `TupleNew` / `TupleGet`, tuple
+> patterns in `choose`, flat destructuring binding); **A-T11 is the next
+> card** (bytecode v10 + `FieldTypeTag::Tuple`; it must also encode the MIR
+> tuple instructions, which codegen rejects loudly until then).
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -418,28 +421,98 @@
 
 ### A-T10 — Lower: `TupleNew` / `TupleGet`; tuple pattern attempt chain
 
-- [ ] `TupleNew` lowering: evaluate each element in source order, then emit
+- [x] `TupleNew` lowering: evaluate each element in source order, then emit
       `TupleNew n`.
-- [ ] `TupleGet` lowering for `t.i`: evaluate `t`, push the index `i`, emit
+- [x] `TupleGet` lowering for `t.i`: evaluate `t`, push the index `i`, emit
       `TupleGet`.
-- [ ] Tuple pattern in `choose`: reuse the 0.0.7 attempt chain — a
+- [x] Tuple pattern in `choose`: reuse the 0.0.7 attempt chain — a
       `TupleIs` guard then one `TuplePayload` per bound position (the same
       slot discipline as `EnumIs` / `EnumPayload`).
-- [ ] The destructuring binding `(pattern) = expr;` lowers to: evaluate
+- [x] The destructuring binding `(pattern) = expr;` lowers to: evaluate
       `expr` once into a temp slot, then one field read per position (D6:
       Copy → copy; owned → deep copy).
+
+> **Status: done** (2026-12-12). Four MIR instructions landed in
+> `lower/mir.rs` — `TupleNew(u16)`, `TupleGet` (index on the stack, per
+> BYTECODE §5.22), `TupleIs`, `TuplePayload(u16)`. Lowering:
+> `TupleLit` emits elements in source order then `TupleNew(n)` (in a
+> function body **and** on the flat global-init path, where a tuple literal
+> is just as reorder-free as an array); a tuple
+> `Field` emits `Const i; TupleGet` (struct fields keep `GetField`); the
+> generic `choose` chain gained an irrefutable tuple-pattern arm
+> (`TupleIs`, then `Dup; TuplePayload(i); StoreLocal` per position, with
+> the arm's guard still retrying the next alternative); and
+> `lower_subpattern_match` gained a recursive `Tuple` arm so a tuple
+> pattern nested in an `Ok`/`Err`/enum payload reuses the same attempt
+> chain (the failure edge adds one to `extra_below` for the tuple subject).
+>
+> **As-built corrections / gaps**:
+> - `TupleIs` is an **identity that validates the value is a tuple**
+>   (`t → t`, stack-neutral), not a bool-producing test. Because a tuple
+>   has no variants, a tuple pattern's test cannot fail for well-typed
+>   code, so the lowering emits no conditional jump for it; the
+>   per-element sub-patterns carry the only failure edges. This matches
+>   the `t → t` stack column in BYTECODE §5.23 and makes the "guard"
+>   always true.
+> - `TuplePayload` needs a `u16` element index. The planning table's
+>   operand column said `—`, but an operand-less form cannot select a
+>   position (an index on the stack would make the delta `−2+1`, not the
+>   documented `−1+1`). BYTECODE §5.23 was corrected in this change;
+>   **A-T11 must encode `TuplePayload` with that `u16` operand**.
+> - A-T11's `TupleGet` bullet says "Verify checks the index operand
+>   `0 ≤ i < n`". There is **no** index operand: BYTECODE §5.22 and this
+>   lowering put the index on the runtime stack (`Const i; TupleGet`), so
+>   verify can only check the stack shape (`pops 2, pushes 1`) and the VM
+>   must do the range check (`TupleIndexOutOfRange`). Correct that bullet
+>   when A-T11 lands.
+> - The destructuring statement implements the **flat `Bind` form** only
+>   (every element an `Ident`/wildcard). The `Assign` form (D33) keeps
+>   the A-T08 `Unit; Pop` placeholder and nested element patterns
+>   (`(None, b) = t;`) are a loud `UnsupportedFeature` naming **A-T12**,
+>   which owns the per-element recursion and the existing-slot writes.
+>   The top-level generic `choose` arm is likewise flat-binding-only;
+>   nested element patterns there name **A-T12/A-T15**.
+> - Codegen is a deliberate staging gate: `codegen/encoder.rs`
+>   `mir_opcode` rejects all four MIR tuple instructions with "tuple
+>   opcodes … land in A-T11". A valid tuple program therefore lowers to
+>   MIR but does not encode yet — the A-T11 card flips the gate and adds
+>   `FieldTypeTag::Tuple = 14` plus the v10 content trigger.
+>
+> **A-T11 handoff (integration gaps found while probing this card)**:
+> - `FieldTypeTag::of` still carries the A-T05 `debug_assert!(false)` arm
+>   for `Type::Tuple`. A tuple **struct field** is *not* rejected by
+>   typeck today (the A-T05 note's claim is stale; a `struct P { a: (int,
+>   int) }` probe type-checks), it is only masked because function
+>   encoding reaches the tuple-opcode gate before `struct_defs` is built.
+>   A-T11 must replace that arm with `FieldTypeTag::Tuple = 14`.
+> - `ast_type_is_copy` (the declaration-level verdict used for
+>   struct/enum `copy` flags) still returns `false` for `Type::Tuple`,
+>   while `Type::is_copy` implements the D5 conjunction. A struct with an
+>   all-Copy tuple field is therefore marked non-Copy today; A-T11 (or an
+>   A-T07 follow-up) must align the declaration-level rule.
+>
+> Seven new lower tests (`lower/tests.rs`): literal construction, positional
+> read, owned-tuple destructuring reads, flat `choose` bindings, a tuple
+> pattern nested in a `Result` payload, the global-initializer path, and the
+> A-T12 nested-destructure staging error. `cargo fmt --check`, `cargo clippy
+> --workspace --all-targets -- -D warnings`, and `cargo test --workspace`
+> are clean / green.
 
 ### A-T11 — Bytecode v10: the four tuple opcodes + `FieldTypeTag::Tuple`
 
 - [ ] `TupleNew` **`0xA7`**: operand `u16 n`, stack `−n+1`. Verify checks
       `n ≥ 2` (D1). VM pushes a fresh `Tuple` value.
-- [ ] `TupleGet` **`0xA8`**: stack `t i → v`. Verify checks the index
-      operand `0 ≤ i < n` when the arity is known from the type table.
-      Runtime re-check (`TupleIndexOutOfRange`).
-- [ ] `TupleIs` **`0xA9`**: stack `t → t` (peek, always true — the attempt
-      chain's slot-filler, mirroring `EnumIs`).
-- [ ] `TuplePayload` **`0xAA`**: stack `t → v` (the value form of
-      `TupleGet`, mirroring `EnumPayload`).
+- [ ] `TupleGet` **`0xA8`**: stack `t i → v` (the index is a **runtime
+      stack value**, not an operand — A-T10 as-built). Verify checks the
+      stack shape (`pops 2, pushes 1`); the range check `0 ≤ i < n` is
+      runtime (`TupleIndexOutOfRange`), because the index is generally not
+      a compile-time constant.
+- [ ] `TupleIs` **`0xA9`**: stack `t → t` (identity — validates the value
+      is a tuple; the attempt chain's always-true slot-filler, mirroring
+      `EnumIs`).
+- [ ] `TuplePayload` **`0xAA`**: operand `u16 index`, stack `t → v` (the
+      pattern-attempt form of `TupleGet`, mirroring `EnumPayload`'s
+      payload index — A-T10 as-built).
 - [ ] `FieldTypeTag::Tuple = 14` in `fleen-compiler/src/codegen/bytecode.rs`
       (alongside `Map = 13`); the `.flnc` reader accepts `{0..=14}`.
 - [ ] The `Tuple` runtime value is **not serialized** (the `Map` / `Enum`

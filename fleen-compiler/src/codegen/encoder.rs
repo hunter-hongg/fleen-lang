@@ -301,6 +301,19 @@ fn mir_opcode(kind: &MirInstrKind) -> Result<Opcode, CodegenError> {
         // the version to 8 (content-driven, D13).
         MirInstrKind::PartialApply(_) => Opcode::PartialApply,
         MirInstrKind::NewMap(_) => Opcode::NewMap,
+        // 0.1.0 board A (A-T10): the MIR tuple instructions are lowered, but
+        // their bytecode opcodes (0xA7–0xAA, v10) and `FieldTypeTag::Tuple`
+        // land in A-T11. Rejecting here keeps codegen total and makes the
+        // staging gate loud instead of mis-encoding.
+        MirInstrKind::TupleNew(_)
+        | MirInstrKind::TupleGet
+        | MirInstrKind::TupleIs
+        | MirInstrKind::TuplePayload(_) => {
+            return Err(CodegenError {
+                message: "tuple opcodes (TupleNew/TupleGet/TupleIs/TuplePayload) land in A-T11"
+                    .to_string(),
+            });
+        }
     };
     Ok(op)
 }
