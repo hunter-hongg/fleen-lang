@@ -331,18 +331,15 @@ impl Type {
             Type::Int | Type::Float | Type::Bool | Type::Unit => true,
             Type::Func(_, _) => true,
             Type::Result(t, e) => t.is_copy() && e.is_copy(),
-            // 0.1.0 board A (D12): a tuple is **always owned** — its
-            // identity is the aggregate of its elements, so a copy of a whole
-            // tuple would fork any reference-counted element. Never Copy,
-            // even when every element would be (the map posture). The
-            // constant `false` is decided by D12 itself (A-T07), not
-            // recomputed per element. This arm is listed here as a defensive
-            // staging gate: the combined `Type::Map | Tuple | …` fallthrough
-            // already covers it (clippy `unreachable_patterns`), but the
-            // separate arm keeps the D12 rationale visible next to the other
-            // Copy-type arms and survives the fallthrough being folded
-            // together later.
-            Type::Tuple(_) => false,
+            // 0.1.0 board A (D5): a tuple is Copy iff **every element is** —
+            // the struct rule (`is_copy((T₁, …, Tₙ)) = ∧ is_copy(Tᵢ)`). The
+            // argument-dependent rule (0.0.7 D2) carries over for tuples
+            // containing type-parameter elements: decided at the use site.
+            // (The earlier staging note claimed tuples are "always owned",
+            // citing D12 — but D12 governs *destructuring*, not ownership;
+            // A-T07's card names D5, which is a conjunction, so a Copy
+            // element tuple like `(int, bool)` is Copy.)
+            Type::Tuple(ts) => ts.iter().all(Type::is_copy),
             // D2: a struct is Copy iff every field is Copy — precomputed
             // per declaration by the struct-table pass (dependency order).
             Type::Struct(info) => info.copy,

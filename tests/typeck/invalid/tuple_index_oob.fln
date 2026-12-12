@@ -1,0 +1,9 @@
+// 0.1.0 board A (A-T07, D4): `t.i` with `i` past the end of a tuple is
+// `TupleIndexOutOfRange` — tuple arity is part of the type, so the check is
+// always compile-time. Valid indices for a 2-element tuple are `0`..`2`
+// (end-exclusive).
+func main(): int {
+    t = (1, 2);
+    t.5
+}
+// expect-typeck: TupleIndexOutOfRange

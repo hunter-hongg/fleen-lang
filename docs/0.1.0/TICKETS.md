@@ -6,8 +6,9 @@
 > a card may reopen one only by adding a new decision entry, not by editing it
 > silently. D33 (board A post-plan revision) is the one such entry so far.
 >
-> **Status**: planning complete; A-T01–A-T06 done (AST, parser, resolver);
-> **A-T07 is the next card**.
+> **Status**: planning complete; A-T01–A-T07 done (AST, parser, resolver,
+> typeck — tuple type, positional field index, `is_copy`); **A-T08 is the next
+> card**.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -284,16 +285,34 @@
       resolver, typeck and the lowering; A-T04's record and B-T09 point
       there.
 
-### A-T07 — Typeck: tuple type, field index, `is_copy`
+### A-T07 — Typeck: tuple type, field index, `is_copy` — **DONE**
 
-- [ ] Type inference for `Expr::Tuple` → `Type::Tuple` of the element types.
-- [ ] Field access `t.i`: `i` must be a valid index into the tuple arity;
-      out-of-range is `TupleIndexOutOfRange` (compile-time when the arity is
-      statically known — always, since tuple arity is part of the type).
-- [ ] `is_copy((T₁, …, Tₙ)) = conjunction of elements` (D5); the
+- [x] Type inference for `Expr::Tuple` → `Type::Tuple` of the element types.
+      Each element is checked in source order; each element type is sealed
+      with the shared `check_payload_storable` walk (a `channel` / `Future` /
+      `ptr` element is rejected at construction — the struct/array/box
+      posture; D6 governs *deep-copy* at a read, not the storable seal).
+- [x] Field access `t.i`: `i` must be a valid index into the tuple arity;
+      out-of-range is `TupleIndexOutOfRange` (compile-time — arity is part
+      of the type). A named segment `t.x` is the distinct
+      `TupleFieldNotFound` (tuples are positional-only, D4), so the fix is
+      actionable. The parser accepts `t.0` / `t.1` … (the `.` is followed by
+      an integer literal, whose decimal spelling becomes the field string;
+      non-numeric segments stay ordinary field / module access).
+- [x] `is_copy((T₁, …, Tₙ)) = conjunction of elements` (D5); the
       argument-dependent rule (0.0.7 D2) carries over for tuples containing
-      type-parameter elements.
-- [ ] `()` in type position unifies with `unit` (D3).
+      type-parameter elements. This **revises** the A-T05 staging note that
+      a tuple is "always owned" (which cited D12 — D12 governs
+      *destructuring*, not ownership).
+- [x] `()` in type position unifies with `unit` (D3) — landed with A-T04
+      (`()` parses as `Type::Unit`; expression `()` is still rejected, so
+      only the type-position alias exists, per D3).
+- Pulled forward (implemented + fixtures verified here, ahead of their own
+  cards so the tuple surface is coherent): D7 `==` / `!=` →
+  `EqNotComparable`, D8 `as string` → `ToStrUnsupported`, and the D9 map-key
+  fixture (`tuple_as_map_key.fln`, verified to report
+  `MapKeyNotComparable`). A-T08/A-T09 remain open for their remaining scope
+  (destructuring typeck, refutable-pattern rejection, map-value check).
 
 ### A-T08 — Typeck: tuple typing + `==` and `as string` rejections
 

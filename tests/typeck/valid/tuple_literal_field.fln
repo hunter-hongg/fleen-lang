@@ -1,0 +1,7 @@
+// 0.1.0 board A (A-T07, D1/D4/D5/D6): a tuple literal infers `Type::Tuple`
+// of its element types; `t.i` reads positionally; `is_copy` is the
+// conjunction of the elements (all-Copy here → the tuple is Copy).
+func main(): int {
+    t = (1, 2, 3);
+    t.0 + t.1 + t.2
+}

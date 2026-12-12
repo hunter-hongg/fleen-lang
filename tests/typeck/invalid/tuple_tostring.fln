@@ -1,0 +1,7 @@
+// 0.1.0 board A (A-T08, D8): a tuple cannot be stringified — `as string` on
+// a tuple is `ToStrUnsupported`, the same posture as the 0.0.6 enums.
+func main(): string {
+    t = (1, 2);
+    t as string
+}
+// expect-typeck: ToStrUnsupported

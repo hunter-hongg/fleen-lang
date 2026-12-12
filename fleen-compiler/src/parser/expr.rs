@@ -250,9 +250,22 @@ impl Parser {
                 let span = self.span(expr.span().start, self.prev_span_end());
                 expr = Expr::Index(Box::new(expr), Box::new(index), span);
             } else if self.matches(&TokenKind::Dot) {
-                // Field / module member access
-                let field = self.parse_namespace_segment()?;
-                expr = Expr::Field(Box::new(expr), field);
+                // Field access is *positional* for a tuple (0.1.0 board A,
+                // A-T07): `t.0`, `t.1`, … index the tuple's elements (D4).
+                // A `.` followed immediately by an integer literal is the
+                // tuple positional form — the field string is the index's
+                // decimal spelling, which the resolver routes to module-path
+                // handling only when the head is a bare identifier (a tuple
+                // head never is), and which typeck interprets positionally.
+                // Otherwise the segment is an ordinary field / module member.
+                if let TokenKind::IntLit(idx) = self.current_kind() {
+                    let idx = *idx;
+                    self.advance();
+                    expr = Expr::Field(Box::new(expr), idx.to_string());
+                } else {
+                    let field = self.parse_namespace_segment()?;
+                    expr = Expr::Field(Box::new(expr), field);
+                }
             } else if self.matches(&TokenKind::Question) {
                 // 0.0.2: Result propagation suffix; binds tighter than any
                 // prefix (`deref b?` = `deref(b?)`), chains left-to-right

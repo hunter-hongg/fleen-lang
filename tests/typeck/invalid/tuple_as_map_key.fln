@@ -1,0 +1,7 @@
+// 0.1.0 board A (A-T09/A-T13, D9): a tuple cannot be a map key — the key
+// whitelist `{int, bool, string}` (0.0.11 D5) is unchanged, and a tuple key
+// would need deep `==` (0.1.1). Reports `MapKeyNotComparable`.
+func main(): unit {
+    m = map { (1, 2) -> 3 };
+}
+// expect-typeck: MapKeyNotComparable

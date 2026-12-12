@@ -1,0 +1,9 @@
+// 0.1.0 board A (A-T07, D4): tuples have no named members — access is
+// positional only (`t.0`, `t.1`, …). A named segment `t.x` is
+// `TupleFieldNotFound` (distinct from the out-of-range `TupleIndexOutOfRange`
+// so the fix is actionable: use a numeric index).
+func main(): int {
+    t = (1, 2);
+    t.x
+}
+// expect-typeck: TupleFieldNotFound

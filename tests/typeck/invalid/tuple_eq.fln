@@ -1,0 +1,8 @@
+// 0.1.0 board A (A-T08, D7): a tuple has no `==` / `!=` — element comparison
+// needs the 0.1.1 deep-equality / traits work, the same posture as struct /
+// array / enum / map.
+func main(): bool {
+    t = (1, 2);
+    t == (1, 2)
+}
+// expect-typeck: EqNotComparable

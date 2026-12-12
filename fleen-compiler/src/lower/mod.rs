@@ -1825,14 +1825,13 @@ impl<'a> FnBodyCx<'a> {
                 }
             }
             TypedExprHir::TupleLit { elems, span, .. } => {
-                // 0.1.0 board A (A-T05): typeck still rejects tuple literals
-                // with the `UnsupportedFeature` placeholder (their real
-                // typing lands in A-T07; the binding/ownership
-                // disambiguation is A-T08), so no valid source reaches here —
-                // the arm keeps the match total (SPEC §4: defensive,
-                // documents why it cannot happen yet) and names the lowering
-                // card (A-T10), where `TupleNew` / `TupleGet` construction
-                // lands. The per-element destructure lowering is A-T12.
+                // 0.1.0 board A (A-T07): tuple literals now *type-check* (the
+                // `Type::Tuple` of their element types), so valid source does
+                // reach this arm — but construction lowering is still
+                // pending, so it stays a normal total failure (SPEC §4:
+                // defensive, documents why it cannot proceed yet) and names
+                // the lowering card (A-T10), where `TupleNew` / `TupleGet`
+                // land. The per-element destructure lowering is A-T12.
                 let _ = elems;
                 return Err(LowerError::new(
                     LowerErrorKind::UnsupportedFeature {

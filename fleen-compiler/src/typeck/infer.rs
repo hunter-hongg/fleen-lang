@@ -2384,26 +2384,40 @@ impl TypeChecker {
             ExprHir::Bool(b, span) => Ok(TypedExprHir::Bool(b, span)),
             ExprHir::Str(s, span) => Ok(TypedExprHir::Str(s, span)),
             ExprHir::TupleLit(elems, span) => {
-                // 0.1.0 board A (A-T05): the tuple literal's element type
-                // inference / unification and the construction type come in
-                // A-T07 (binding/ownership disambiguation is A-T08). The
-                // resolver threads the literal through, so this arm IS
-                // reachable for source like `t = (1, "x");`. Type-check each
-                // element so its own errors surface, then report the
-                // Unsupported recovery placeholder (the codebase's posture)
-                // so the compile stays a normal total failure. The
-                // per-element destructure lowering is A-T12 (construction
-                // opcodes in A-T10).
+                // 0.1.0 board A (A-T07): the tuple literal's type is the
+                // `Type::Tuple` of its element types (D1). Each element is
+                // checked in source order and its type recorded; a tuple is
+                // a value-carrying container, so each element type is sealed
+                // with the `contains_*` storable discipline (the same walk a
+                // struct field / array element / box cell apply) — a
+                // `channel` / `Future` / `ptr` element makes the tuple a
+                // carrier of a non-storable handle. Ownership for the
+                // *bindings* a tuple feeds (`t = (…)`; the destructuring
+                // `(a, b) = …`) is A-T08; the construction lowering is
+                // A-T10 (this arm's real typing is what makes `TupleNew`
+                // reachable there).
+                let mut telems = Vec::with_capacity(elems.len());
+                let mut tys = Vec::with_capacity(elems.len());
                 for e in elems {
-                    self.typeck_expr(e, None)?;
+                    let te = self.typeck_expr(e, None)?;
+                    let ty = te.ty();
+                    // A tuple is a value-carrying container, so each element
+                    // obeys the same `contains_*` storable discipline a struct
+                    // field / array element / box cell apply (D6 governs
+                    // *deep-copy* at a field read, not the storable seal). A
+                    // `channel` / `Future` / `ptr` element would make the
+                    // tuple a carrier of a non-storable handle. Errors are
+                    // recorded, not returned, so one literal with several bad
+                    // elements reports each (the map-literal posture).
+                    self.check_payload_storable(&ty, span);
+                    tys.push(ty);
+                    telems.push(te);
                 }
-                self.add_error(
-                    TypeckErrorKind::UnsupportedFeature {
-                        feature: "tuple literals (real typing lands in A-T07)".to_string(),
-                    },
+                Ok(TypedExprHir::TupleLit {
+                    elems: telems,
+                    ty: Type::Tuple(tys),
                     span,
-                );
-                Err(())
+                })
             }
             // 0.0.10 T05 (D5, the stringly-typed conversion rule): each
             // embedded expression must be embeddable as a string. `string`
@@ -3427,8 +3441,22 @@ impl TypeChecker {
         // suspended frames, and either operand's frame read is a fork.
         // 0.0.6 T04 (D3): enums have no `==` either — matching via `choose`
         // is the comparison story (same posture as structs/arrays).
-        if matches!(op, "==" | "!=")
-            && (typed_lhs.ty().as_enum().is_some()
+        if matches!(op, "==" | "!=") {
+            // 0.1.0 board A (D7): a tuple has no `==` either — element
+            // comparison needs the 0.1.1 deep-equality / traits work, the
+            // same posture as the struct / array / enum / map rejections
+            // below. (`unify` has already forced both operands to the same
+            // type, so a left-side check covers the comparison.) Routed to
+            // the dedicated `EqNotComparable` kind, which names the 0.1.1
+            // fix, rather than the generic `InvalidOperand`.
+            if matches!(typed_lhs.ty(), Type::Tuple(_)) {
+                self.add_error(
+                    TypeckErrorKind::EqNotComparable { ty: typed_lhs.ty() },
+                    typed_lhs.span(),
+                );
+                return Err(());
+            }
+            if typed_lhs.ty().as_enum().is_some()
                 || matches!(typed_lhs.ty(), Type::Struct(_) | Type::Array(_))
                 // 0.0.11 T03 (D5): a map has no `==` either — deep map
                 // equality needs the 0.1.0 traits work, the same posture
@@ -3439,16 +3467,17 @@ impl TypeChecker {
                 || typed_lhs.ty().contains_channel()
                 || typed_lhs.ty().contains_future()
                 || typed_rhs.ty().contains_channel()
-                || typed_rhs.ty().contains_future())
-        {
-            self.add_error(
-                TypeckErrorKind::InvalidOperand {
-                    op: op.to_string(),
-                    ty: typed_lhs.ty(),
-                },
-                typed_lhs.span(),
-            );
-            return Err(());
+                || typed_rhs.ty().contains_future()
+            {
+                self.add_error(
+                    TypeckErrorKind::InvalidOperand {
+                        op: op.to_string(),
+                        ty: typed_lhs.ty(),
+                    },
+                    typed_lhs.span(),
+                );
+                return Err(());
+            }
         }
 
         // For logical operators, operands must be Bool
@@ -5488,6 +5517,58 @@ impl TypeChecker {
             return Err(());
         }
         let info = match target {
+            // 0.1.0 board A (A-T07, D4): a tuple's fields are *positional*
+            // — `t.0`, `t.1`, … index the elements, and the field string is
+            // the index's decimal spelling. A numeric segment (`all digits`)
+            // is interpreted positionally: out of range →
+            // `TupleIndexOutOfRange`; a non-numeric segment (`t.x`) →
+            // `TupleFieldNotFound` (tuples have no named members). A Copy
+            // tuple reads as a copy, an owned tuple as a deep copy (D6 —
+            // the struct rule), so the read never disturbs the tuple; the
+            // tuple itself is never partially moved.
+            Type::Tuple(elems) => {
+                let idx: Option<u16> =
+                    if !field.is_empty() && field.bytes().all(|b| b.is_ascii_digit()) {
+                        field.parse::<u16>().ok()
+                    } else {
+                        None
+                    };
+                let idx = match idx {
+                    Some(i) => i,
+                    None => {
+                        let tuple_name = tuple_type_name(elems);
+                        let span = typed_obj.span();
+                        self.add_error(
+                            TypeckErrorKind::TupleFieldNotFound { tuple_name, field },
+                            span,
+                        );
+                        return Err(());
+                    }
+                };
+                if idx as usize >= elems.len() {
+                    // A tuple is always ≥ 2 elements (D1: the parser rejects
+                    // smaller literals; `()` is `unit` per D3), so the
+                    // `len - 1` in the Display impl cannot underflow.
+                    debug_assert!(!elems.is_empty(), "tuple arity is always ≥ 2 (D1)");
+                    self.add_error(
+                        TypeckErrorKind::TupleIndexOutOfRange {
+                            tuple_name: tuple_type_name(elems),
+                            index: idx as u32,
+                            len: elems.len() as u32,
+                        },
+                        typed_obj.span(),
+                    );
+                    return Err(());
+                }
+                let elem_ty = elems[idx as usize].clone();
+                let obj_span = typed_obj.span();
+                return Ok(TypedExprHir::Field {
+                    obj: Box::new(typed_obj),
+                    field_idx: idx,
+                    ty: elem_ty,
+                    span: obj_span,
+                });
+            }
             Type::Struct(info) => (**info).clone(),
             Type::Box(_) => {
                 // A box must be read with `deref` first (also covers
@@ -5753,6 +5834,20 @@ impl TypeChecker {
         let typed_inner = self.typeck_expr(inner, None)?;
         let target_ty = self.convert_type(&target, span);
 
+        // 0.1.0 board A (D8): a tuple cannot be stringified — the
+        // dedicated `ToStrUnsupported` kind (the 0.0.6 enum posture)
+        // names the tuple specifically, rather than the generic
+        // `UnsupportedCast` whitelist below.
+        if matches!(typed_inner.ty(), Type::Tuple(_)) && matches!(target_ty, Type::String) {
+            self.add_error(
+                TypeckErrorKind::ToStrUnsupported {
+                    ty: typed_inner.ty(),
+                },
+                span,
+            );
+            return Err(());
+        }
+
         // 0.0.2 whitelist: only int/float/bool → string.
         let valid = matches!(typed_inner.ty(), Type::Int | Type::Float | Type::Bool)
             && matches!(target_ty, Type::String);
@@ -5839,6 +5934,14 @@ fn hir_field_path(expr: &ExprHir) -> String {
         ExprHir::Str(s, _) => format!("\"{s}\""),
         _ => "<expr>".to_string(),
     }
+}
+
+/// Render a tuple's element types as a source-shaped name (`(int, string)`)
+/// for tuple error messages (0.1.0 board A, A-T07). Only element types are
+/// shown — the elements always carry full detail.
+fn tuple_type_name(elems: &[Type]) -> String {
+    let inner: Vec<String> = elems.iter().map(|t| t.name_with(true)).collect();
+    format!("({})", inner.join(", "))
 }
 
 impl Default for TypeChecker {

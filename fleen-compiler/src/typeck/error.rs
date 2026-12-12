@@ -185,6 +185,25 @@ pub enum TypeckErrorKind {
     /// A struct literal or field access names a field the struct does not
     /// declare.
     UnknownField { struct_name: String, field: String },
+    /// `t.i` where `i` is past the end of a tuple (0.1.0 board A, A-T07/D4):
+    /// carries the tuple's element count and the out-of-range index.
+    TupleIndexOutOfRange {
+        tuple_name: String,
+        index: u32,
+        len: u32,
+    },
+    /// `t.x` (a named segment) on a tuple: tuples have no named members —
+    /// positional only (`t.0`, `t.1`, …). Distinguishing this from
+    /// `TupleIndexOutOfRange` keeps the fix actionable ("use a numeric
+    /// index" vs "the index is out of range").
+    TupleFieldNotFound { tuple_name: String, field: String },
+    /// `==` / `!=` on a tuple (0.1.0 board A, D7): element comparison needs
+    /// the 0.1.1 deep-equality / traits work — the same posture as struct /
+    /// array / enum / map. Hint: deep equality arrives with 0.1.1.
+    EqNotComparable { ty: Type },
+    /// `as string` on a tuple (0.1.0 board A, D8): a tuple does not
+    /// stringify — the same posture as the 0.0.6 enums.
+    ToStrUnsupported { ty: Type },
     /// `move p.f`: structs own their fields exclusively; copy instead.
     /// Carries the field path (`o.name`) for the help text.
     MoveOutOfStruct { path: String },
@@ -753,6 +772,42 @@ impl TypeckErrorKind {
                     f,
                     "`{struct_name}` has no field `{field}` — help: check \
                      the declaration of `{struct_name}`"
+                )
+            }
+            TypeckErrorKind::TupleIndexOutOfRange {
+                tuple_name,
+                index,
+                len,
+            } => {
+                write!(
+                    f,
+                    "tuple index `{index}` is out of range for `{tuple_name}` \
+                     (a {len}-element tuple) — help: valid indices are \
+                     `0`..`{n}`, end-exclusive",
+                    n = len - 1
+                )
+            }
+            TypeckErrorKind::TupleFieldNotFound { tuple_name, field } => {
+                write!(
+                    f,
+                    "tuple `{tuple_name}` has no field `{field}` — tuples are \
+                     accessed positionally: use `t.0`, `t.1`, …"
+                )
+            }
+            TypeckErrorKind::EqNotComparable { ty } => {
+                write!(
+                    f,
+                    "`==` is not defined for `{}` — deep equality arrives \
+                     with 0.1.1",
+                    ty.name_with(curry)
+                )
+            }
+            TypeckErrorKind::ToStrUnsupported { ty } => {
+                write!(
+                    f,
+                    "`{}` cannot be converted to a string with `as string` — \
+                     tuples do not stringify",
+                    ty.name_with(curry)
                 )
             }
             TypeckErrorKind::MoveOutOfStruct { path } => {

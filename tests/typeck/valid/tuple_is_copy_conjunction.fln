@@ -1,0 +1,8 @@
+// 0.1.0 board A (A-T07, D5): `is_copy((T₁, …, Tₙ))` is the conjunction of
+// the elements — a tuple of all-Copy elements is Copy; a tuple holding a
+// non-Copy element (`string` here) is owned, so a read of `t.0` deep-copies
+// (D6, the struct rule).
+func main(): string {
+    t = (7, "x");
+    t.1
+}
