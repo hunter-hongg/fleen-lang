@@ -107,7 +107,6 @@ pub enum PayloadKind {
     Bool,
     Str,
     Boxed,
-    /// `Ref` handle read-only borrow. 0.0.4 T08.
     Ref,
     /// The tuple projection container (0.1.0 A-T11).
     Tuple,
@@ -386,8 +385,10 @@ impl fmt::Display for Value {
             }
             Value::Ptr(_) => write!(f, "<ptr>"),
             Value::Cell(_) => write!(f, "<cell>"),
-            // The projection container is runtime state, not user-visible
-            // text (A-T11): elements render positionally, like `Struct`.
+            // The projection container is runtime state, not source syntax:
+            // elements render positionally in source order, like `Struct` /
+            // `Arr`. It is reachable only from VM diagnostics and tests —
+            // typeck rejects `as string` on a tuple (A-T11).
             Value::Tuple(elems) => {
                 write!(f, "(")?;
                 for (i, elem) in elems.iter().enumerate() {

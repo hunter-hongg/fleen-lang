@@ -1,8 +1,8 @@
 //! Static verification of bytecode modules (BYTECODE.md §8).
 
 use fleen_compiler::codegen::{
-    Const, Func, FuncId, MODULE_VERSION_V8, Module, Opcode, V2_OPCODE_BASE, V3_OPCODE_BASE,
-    V4_OPCODE_BASE, V5_OPCODE_BASE, V6_OPCODE_BASE, V8_OPCODE_BASE,
+    Const, Func, FuncId, MODULE_VERSION_V8, MODULE_VERSION_V9, MODULE_VERSION_V10, Module, Opcode,
+    V2_OPCODE_BASE, V3_OPCODE_BASE, V4_OPCODE_BASE, V5_OPCODE_BASE, V6_OPCODE_BASE, V8_OPCODE_BASE,
 };
 
 /// A verification failure.
@@ -411,6 +411,13 @@ pub fn func_index(code: &[u8], d: &Decoded) -> Result<u16, VerifyError> {
 pub fn slot_index(code: &[u8], d: &Decoded) -> Result<u16, VerifyError> {
     u16_at(code, d.pc + 1)
 }
+/// The `u16` operand of an instruction whose number names no table slot —
+/// `TupleNew`'s arity, for example (0.1.0 A-T11, BYTECODE.md §5.21). The
+/// reader is the same width as the index readers above; the name states
+/// what the number means at the use site.
+pub fn u16_operand(code: &[u8], d: &Decoded) -> Result<u16, VerifyError> {
+    u16_at(code, d.pc + 1)
+}
 pub fn global_index(code: &[u8], d: &Decoded) -> Result<u16, VerifyError> {
     u16_at(code, d.pc + 1)
 }
@@ -667,69 +674,82 @@ fn walk_function(
     }
     let is_boundary = |t: usize| boundaries.binary_search(&t).is_ok();
 
+    // Version gates (0.0.2 U07 pattern, 0.1.0 A-T11 generalized): one table,
+    // checked per instruction in ascending version order. A gate either owns a
+    // contiguous block at or above a base byte (the v2–v8 layout,
+    // BYTECODE.md §4.2) or an explicit set the range rule cannot express — the
+    // v10 tuple block 0xA7–0xAA sits **inside** the v2 range 0x80–0xAF
+    // (BYTECODE.md §8 checklist). An explicit comparison, not something that
+    // holds "naturally" (the 0.0.2 U07 lesson); v7 added no opcodes, so it has
+    // no entry. The error constructors stay as the public `VerifyError`
+    // variants; the table only drives the checks.
+    enum VersionGate {
+        // Every opcode at or above this byte.
+        From(u8),
+        // Explicit members, for a content-driven bump whose opcodes sit
+        // inside an earlier gate's range.
+        Only(&'static [Opcode]),
+    }
+    // The v10 tuple block. Boards B/D own `MapSet` / `ChanClose` / `Select`:
+    // `MapSet` (0xA6) sits inside the v2 range too and joins this list with
+    // B-T05; `ChanClose` (0xCF) / `Select` (0xD0) sit above `V8_OPCODE_BASE`
+    // (0xCE), where no base byte separates them from v8's `PartialApply`, so
+    // they join the list with D-T07 instead of getting a range gate.
+    const V10_OPCODES: [Opcode; 4] = [
+        Opcode::TupleNew,
+        Opcode::TupleGet,
+        Opcode::TupleIs,
+        Opcode::TuplePayload,
+    ];
+    // The fn-pointer tuple trips clippy's type-complexity lint; the shape is
+    // intentional (one entry per gated version), so the lint is allowed here
+    // rather than the table being restructured.
+    #[allow(clippy::type_complexity)]
+    const VERSION_GATES: [(u16, VersionGate, fn(usize, u8) -> VerifyError); 8] = [
+        (2, VersionGate::From(V2_OPCODE_BASE), |pc, byte| {
+            VerifyError::V2OpcodeInV1Module { pc, byte }
+        }),
+        (3, VersionGate::From(V3_OPCODE_BASE), |pc, byte| {
+            VerifyError::V3OpcodeInV1V2Module { pc, byte }
+        }),
+        (4, VersionGate::From(V4_OPCODE_BASE), |pc, byte| {
+            VerifyError::V4OpcodeInV1V2V3Module { pc, byte }
+        }),
+        (5, VersionGate::From(V5_OPCODE_BASE), |pc, byte| {
+            VerifyError::V5OpcodeInV1V2V3V4Module { pc, byte }
+        }),
+        (6, VersionGate::From(V6_OPCODE_BASE), |pc, byte| {
+            VerifyError::V6OpcodeInV1V2V3V4V5Module { pc, byte }
+        }),
+        (
+            MODULE_VERSION_V8,
+            VersionGate::From(V8_OPCODE_BASE),
+            |pc, byte| VerifyError::V8OpcodeInV1V2V3V4V5V6V7Module { pc, byte },
+        ),
+        (
+            MODULE_VERSION_V9,
+            VersionGate::Only(&[Opcode::NewMap]),
+            |pc, byte| VerifyError::V9OpcodeInV1V2V3V4V5V6V7V8Module { pc, byte },
+        ),
+        (
+            MODULE_VERSION_V10,
+            VersionGate::Only(&V10_OPCODES),
+            |pc, byte| VerifyError::V10OpcodeInV1V2V3V4V5V6V7V8V9Module { pc, byte },
+        ),
+    ];
+
     for d in &at {
-        // Version gate table (0.0.2 U07 pattern, one entry per gated
-        // version): v1 opcode numbers are all below V2_OPCODE_BASE and v2
-        // ones at or above it (BYTECODE.md §4.2), so a single comparison
-        // keeps each gated version's instructions out of the older modules
-        // — an explicit comparison, not something that holds "naturally"
-        // (the 0.0.2 U07 lesson). The gates are checked in ascending order;
-        // v7 added no opcodes, so it has no entry. The error constructors
-        // stay as the public `VerifyError` variants; the table only drives
-        // the checks.
-        // The fn-pointer tuple trips clippy's type-complexity lint; the
-        // shape is intentional (one entry per gated version), so the lint
-        // is allowed here rather than the table being restructured.
-        #[allow(clippy::type_complexity)]
-        const VERSION_GATES: [(u16, u8, fn(usize, u8) -> VerifyError); 6] = [
-            (2, V2_OPCODE_BASE, |pc, byte| {
-                VerifyError::V2OpcodeInV1Module { pc, byte }
-            }),
-            (3, V3_OPCODE_BASE, |pc, byte| {
-                VerifyError::V3OpcodeInV1V2Module { pc, byte }
-            }),
-            (4, V4_OPCODE_BASE, |pc, byte| {
-                VerifyError::V4OpcodeInV1V2V3Module { pc, byte }
-            }),
-            (5, V5_OPCODE_BASE, |pc, byte| {
-                VerifyError::V5OpcodeInV1V2V3V4Module { pc, byte }
-            }),
-            (6, V6_OPCODE_BASE, |pc, byte| {
-                VerifyError::V6OpcodeInV1V2V3V4V5Module { pc, byte }
-            }),
-            (MODULE_VERSION_V8, V8_OPCODE_BASE, |pc, byte| {
-                VerifyError::V8OpcodeInV1V2V3V4V5V6V7Module { pc, byte }
-            }),
-        ];
-        for (min_version, base, err) in VERSION_GATES {
-            if module.version < min_version && (d.opcode as u8) >= base {
+        for (min_version, gate, err) in VERSION_GATES {
+            if module.version >= min_version {
+                continue;
+            }
+            let gated = match gate {
+                VersionGate::From(base) => (d.opcode as u8) >= base,
+                VersionGate::Only(members) => members.contains(&d.opcode),
+            };
+            if gated {
                 return Err(err(d.pc, d.opcode as u8));
             }
-        }
-        // 0.0.11 T05: `NewMap` (0xAF) requires bytecode v9 (D7).
-        if module.version < 9 && d.opcode == Opcode::NewMap {
-            return Err(VerifyError::V9OpcodeInV1V2V3V4V5V6V7V8Module {
-                pc: d.pc,
-                byte: d.opcode as u8,
-            });
-        }
-        // 0.1.0 A-T11: the v10 opcodes require bytecode v10 (BYTECODE §8
-        // checklist: the `0xA6–0xAA` block sits **inside** the v2 range
-        // `0x80–0xAF`, so the range gates cannot catch it — this is the
-        // explicit set membership test; the `0xCF`/`0xD0` block (boards B/D)
-        // IS above the v2 range and is caught by the range rule, so it needs
-        // no entry here).
-        const V10_OPCODES: [Opcode; 4] = [
-            Opcode::TupleNew,
-            Opcode::TupleGet,
-            Opcode::TupleIs,
-            Opcode::TuplePayload,
-        ];
-        if module.version < 10 && V10_OPCODES.contains(&d.opcode) {
-            return Err(VerifyError::V10OpcodeInV1V2V3V4V5V6V7V8V9Module {
-                pc: d.pc,
-                byte: d.opcode as u8,
-            });
         }
         match d.opcode {
             // 0.0.3 V02: `StructNew`'s struct id must index the
@@ -756,7 +776,7 @@ fn walk_function(
                 // the operand pass because it is about the operand, not the
                 // runtime stack (the stack-effect pass independently checks
                 // the `min n` depth).
-                let n = slot_index(code, d)?;
+                let n = u16_operand(code, d)?;
                 if n < 2 {
                     return Err(VerifyError::TupleArityBelowTwo { pc: d.pc, n });
                 }

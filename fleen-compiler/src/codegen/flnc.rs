@@ -4,7 +4,7 @@ use super::bytecode::*;
 
 const MAGIC: &[u8; 4] = b"FLNC";
 
-/// Versions this reader accepts: 0.0.1 (v1) through 0.0.11 (v9).
+/// Versions this reader accepts: 0.0.1 (v1) through 0.1.0 (v10).
 ///
 /// v2 adds instructions and fills `span_map`; v3 adds the struct
 /// instructions and the appended `struct_defs` table (read only for
@@ -21,6 +21,13 @@ const MAGIC: &[u8; 4] = b"FLNC";
 /// content-driven, so a v9 stream differs from v8 only by that
 /// opcode's presence (no new table; the descriptive `FieldTypeTag::Map = 13`
 /// tag lands with it, D7).
+/// v10 (0.1.0 A-T11/PLAN §2) adds the tuple instructions
+/// 0xA7–0xAA and the descriptive `FieldTypeTag::Tuple = 14` tag —
+/// content-driven, so a v10 stream differs from v9 only by those opcodes'
+/// presence (no new table; BYTECODE.md §9). `FieldTypeTag` decoding is
+/// **version-blind**: `decode_field_tag` accepts any byte `<= 14` in every
+/// version, and the opcode gate is what ties a tag to the version that
+/// makes it meaningful (BYTECODE.md §9).
 /// The field order and widths of every existing table are unchanged
 /// (BYTECODE.md §9), so a v1 file reads unmodified.
 const READ_VERSIONS: [u16; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];

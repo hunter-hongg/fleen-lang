@@ -1270,14 +1270,19 @@ Constant pool:
       (§5.20–§5.23), `ChanClose` 0xCF / `Select` 0xD0 (§5.24–§5.25). The `0xA6–0xAA` block sits
       **inside** the v2 range `0x80–0xAF` (§4.2), so a bare range comparison cannot catch it —
       the checker needs an explicit set membership test for `{0xA6..=0xAA, 0xCF, 0xD0}` in any
-      v1–v9 module → `BadOpcode` (`docs/0.1.0/TICKETS.md` A-T11 / B-T06 / D-T07). The
-      `0xCF` / `0xD0` block **is** above the v2 range and is caught by the range rule.
-      **As-built (A-T11)**: verify implements exactly this — the explicit set test covers the
-      tuple opcodes (`{0xA7..=0xAA}`, new `V10OpcodeInV1V2V3V4V5V6V7V8V9Module` error, same
-      gate pattern as the 0.0.11 `NewMap` gate) and rejects them in every v1–v9 module;
-      version 1 also trips its `V2OpcodeInV1Module` range gate first (ascending gate order).
+      v1–v9 module → `BadOpcode` (`docs/0.1.0/TICKETS.md` A-T11 / B-T06 / D-T07). Neither
+      half is caught by a range rule: `0xA6–0xAA` sits inside the v2 range, and `0xCF` / `0xD0`
+      sit above `V8_OPCODE_BASE` (0xCE) where no base byte separates them from v8's
+      `PartialApply` — the v8 range gate only fires for versions below 8, so a v9 module would
+      slip through. The whole set therefore rides the v10 membership entry.
+      **As-built (A-T11)**: verify implements exactly this — one gate table
+      (`VersionGate::From(base)` for the contiguous v2–v8 blocks, `VersionGate::Only(&[Opcode])`
+      for the sets a range cannot express) with a v10 membership entry covering the tuple
+      opcodes (`{0xA7..=0xAA}`, new `V10OpcodeInV1V2V3V4V5V6V7V8V9Module` error), which rejects
+      them in every v1–v9 module; version 1 also trips its `V2OpcodeInV1Module` range gate
+      first (ascending gate order). The 0.0.11 `NewMap` gate was folded into the same table.
       `MapSet` / `ChanClose` / `Select` are boards B/D — when their instructions exist, the
-      set literal grows to `{0xA6..=0xAA, 0xCF, 0xD0}`. Also as-built: `TupleNew`'s `n ≥ 2`
+      membership list grows to `{0xA6..=0xAA, 0xCF, 0xD0}`. Also as-built: `TupleNew`'s `n ≥ 2`
       check (D1) lives in the walk pass (the parser enforces it on literals; this guards the
       forged-bytecode route), and `TupleGet`'s stack shape is `pops 2, pushes 1` — the index
       is a runtime stack value (the A-T10 as-built), so the `0 ≤ i < n` range check is the
@@ -1456,6 +1461,7 @@ Rules:
 - The constant pool `tag` only accepts `0/1/2`; anything else is a format error.
 - Later versions (2+) only **append new tables at the end**; the field order and widths of existing tables remain stable.
 - `version` accepts `{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}` (from 0.1.0 on); v3 appends `struct_defs`; v4 and v5 change no table; v6 appends `enum_defs`; v7 adds the `type_param_count: u32` per `enum_defs` entry (no new table); v8 (content-driven, D13) changes no table — its only delta is the `PartialApply` opcode (§5.18); v9 (content-driven, D7) changes no table — its only delta is the `NewMap` opcode (§5.19); v10 (**generalized** content-driven, `docs/0.1.0/PLAN.md` §2) changes no table — its deltas are the seven new opcodes (§5.20–§5.25) plus `FieldTypeTag::Tuple = 14` (§2). The reader rejects a `field_types` / `payload_types` tag byte `> 14`.
+- `FieldTypeTag` decoding is **version-blind**: any tag byte `<= 14` is accepted at every version. A tag only becomes meaningful through the opcode that consumes it, and the opcode/version gate (§8) is what ties the two together — so a forged `v9` module may carry tag `14` and still fails there, not here.
 
 ---
 

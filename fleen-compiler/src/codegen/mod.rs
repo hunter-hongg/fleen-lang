@@ -58,10 +58,10 @@ pub const MODULE_VERSION_V9: u16 = 9;
 /// Bytecode version emitted when at least one v10-trigger instruction was
 /// encoded (0.1.0 A-T11, content-driven bump, PLAN §2). The v10 trigger set
 /// is `MapSet` / `TupleNew` / `ChanClose` / `Select`; only `TupleNew` exists
-/// in MIR today (boards B/D own their instructions), so the scan checks
-/// `TupleNew` and the other three stay in the condition as the shape of
-/// the full rule. The delta from v9 is the tuple opcode group 0xA7–0xAA
-/// plus the `FieldTypeTag::Tuple = 14` tag — no new table.
+/// in MIR today, so `is_v10_trigger` matches that one variant — boards B/D
+/// add their own variants to that `matches!` when their lowering lands.
+/// The delta from v9 is the tuple opcode group 0xA7–0xAA plus the
+/// `FieldTypeTag::Tuple = 14` tag — no new table.
 pub const MODULE_VERSION_V10: u16 = 10;
 
 /// Lower MIR into a bytecode module.
@@ -99,10 +99,11 @@ pub fn codegen(mir: Mir) -> Result<Bytecode, CodegenError> {
     // 0.1.0 A-T11 (PLAN §2): the v10 content-driven trigger set is
     // `MapSet` / `TupleNew` / `ChanClose` / `Select`, decided structurally
     // over the MIR — **not** by a byte scan of the encoded stream (0.0.11
-    // D7 concern). Only `TupleNew` exists in MIR today (boards B/D own
-    // their instructions' lowering, B-T05/D-T06); when those land, their
-    // variants join the `matches!` here — the trigger set, not the version
-    // constant, is what grows.
+    // D7 concern). Only `TupleNew` exists in MIR today, so `is_v10_trigger`
+    // matches that one variant; when board B lands `MapSet` (B-T05) and
+    // board D its `ChanClose` / `Select` (D-T06), their variants join the
+    // `matches!` there — the trigger set, not the version constant, is what
+    // grows.
     let has_v10_trigger = funcs.iter().any(|f| blocks_have_v10_trigger(&f.blocks))
         || globals.iter().any(|g| instrs_have_v10_trigger(&g.init));
 

@@ -1062,12 +1062,11 @@ impl TypeChecker {
             ),
             ast::Type::Array(elem) => Type::Array(Box::new(self.convert_type(elem, span))),
             // 0.1.0 board A (A-T05): a tuple type converts element-wise. The
-            // element storable checks (no `Future` / `channel` / `ptr` in any
-            // slot) are A-T07 (the element-typing card), and the always-owned
-            // `is_copy` verdict: the D5-style per-element conjunction is
-            // implemented by `Type::is_copy` (A-T07); this declaration-level
-            // walk stays conservatively false — the known divergence recorded
-            // in the A-T07 handoff notes (aligned with A-T11).
+            // element storable seal (no `Future` / `channel` / `ptr` in any
+            // slot) is `check_payload_storable` (A-T07), the declaration-level
+            // `is_copy` verdict is the D5 conjunction in `ast_type_is_copy` /
+            // `ast_type_is_copy_with_enums` (A-T07, aligned by A-T11), and
+            // this walk only converts the elements.
             ast::Type::Tuple(elems) => {
                 Type::Tuple(elems.iter().map(|e| self.convert_type(e, span)).collect())
             }

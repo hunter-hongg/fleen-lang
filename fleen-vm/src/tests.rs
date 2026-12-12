@@ -2116,6 +2116,26 @@ fn eq_on_two_arrays_is_defensive_error() {
 }
 
 #[test]
+fn value_tuple_display() {
+    // `Value::Tuple` renders `(a, b)` — positional, in source order, deep
+    // elements rendered recursively (the `Struct` / `Arr` shape). Reachable
+    // from VM diagnostics and tests only: typeck rejects `as string` on a
+    // tuple (A-T11).
+    assert_eq!(
+        Value::Tuple(Box::new([Value::Int(1), Value::Int(2)])).to_string(),
+        "(1, 2)"
+    );
+    assert_eq!(
+        Value::Tuple(Box::new([
+            Value::Str("x".into()),
+            Value::Arr(Box::new([Value::Int(1)])),
+        ]))
+        .to_string(),
+        "(x, [1])"
+    );
+}
+
+#[test]
 fn value_arr_display() {
     // `Value::Arr` renders `[a, b]` (deep elements rendered recursively).
     assert_eq!(

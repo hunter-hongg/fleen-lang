@@ -2409,11 +2409,8 @@ impl Vm {
             Opcode::ArrNew => {
                 let s = take!(2);
                 let n = u16::from_le_bytes([s[0], s[1]]) as usize;
-                if self.stack.len() < n {
-                    return Err(RuntimeErrorKind::StackUnderflow);
-                }
-                let elems: Vec<Value> = self.stack.split_off(self.stack.len() - n);
-                self.stack.push(Value::Arr(elems.into_boxed_slice()));
+                let elems = self.take_n_values(n)?;
+                self.stack.push(Value::Arr(elems));
             }
             // 0.1.0 A-T11: tuple opcodes (bytecode v10, 0xA7–0xAA).
             // `TupleNew` pops the n elements and pushes the tuple; source
@@ -2424,11 +2421,8 @@ impl Vm {
             Opcode::TupleNew => {
                 let s = take!(2);
                 let n = u16::from_le_bytes([s[0], s[1]]) as usize;
-                if self.stack.len() < n {
-                    return Err(RuntimeErrorKind::StackUnderflow);
-                }
-                let elems: Vec<Value> = self.stack.split_off(self.stack.len() - n);
-                self.stack.push(Value::Tuple(elems.into_boxed_slice()));
+                let elems = self.take_n_values(n)?;
+                self.stack.push(Value::Tuple(elems));
             }
             // `TupleGet` (§5.22): pops the runtime index and the tuple,
             // pushes element `index`. The index is a stack value (the A-T10
@@ -3399,6 +3393,20 @@ impl Vm {
         };
         self.stack.push(Value::Bool(f(r)));
         Ok(())
+    }
+
+    /// Move the top `n` elements off the operand stack as a boxed slice, for
+    /// the container constructors (`ArrNew` / `TupleNew` share one shape: the
+    /// elements are already on the stack with element 0 deepest, so source
+    /// order is element order). The defensive depth check stays for the
+    /// forged-bytecode route — verify already checked `n` and the `min n`
+    /// stack effect.
+    fn take_n_values(&mut self, n: usize) -> Result<Box<[Value]>, RuntimeErrorKind> {
+        if self.stack.len() < n {
+            return Err(RuntimeErrorKind::StackUnderflow);
+        }
+        let elems: Vec<Value> = self.stack.split_off(self.stack.len() - n);
+        Ok(elems.into_boxed_slice())
     }
 }
 

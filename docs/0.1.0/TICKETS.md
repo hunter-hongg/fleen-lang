@@ -6,13 +6,13 @@
 > a card may reopen one only by adding a new decision entry, not by editing it
 > silently. D33 (board A post-plan revision) is the one such entry so far.
 >
-> **Status**: planning complete; A-T01–A-T10 done (AST, parser, resolver,
+> **Status**: planning complete; A-T01–A-T11 done (AST, parser, resolver,
 > typeck — tuple type, positional field index, `is_copy`, destructuring
 > statements, refutable-pattern rejection, `==` / `as string` rejections,
 > tuple-in-map K/V slot checks; lower — `TupleNew` / `TupleGet`, tuple
-> patterns in `choose`, flat destructuring binding); **A-T11 is the next
-> card** (bytecode v10 + `FieldTypeTag::Tuple`; it must also encode the MIR
-> tuple instructions, which codegen rejects loudly until then).
+> patterns in `choose`, flat destructuring binding; bytecode — v10, the four
+> tuple opcodes, `FieldTypeTag::Tuple`, verify + VM); **A-T12 is the next
+> card** (lower: destructuring binding).
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -542,6 +542,56 @@
 - [x] The `Tuple` runtime value is **not serialized** (the `Map` / `Enum`
       posture).
 - [x] The v10 content-driven trigger set includes `TupleNew` (PLAN §2).
+
+> **Status: done** (2026-12-12). Committed as `9676802`; the two-axis review
+> (standards + spec) ran over that commit and its findings were folded in the
+> same card before closing. Test coverage added here: 8 codegen tests, 7 verify tests
+> (including the v9-module-with-a-v10-opcode rejection), 9 VM tests (dispatch,
+> `TupleIndexOutOfRange`, the forged-route `StackShape` backstops, the run
+> gate), the `value_tuple_display` witness added in the review fold (10 VM tests
+> total), and the `MoveOfCopyType` typeck
+> witness. `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D
+> warnings`, and `cargo test --workspace` are clean / green.
+>
+> **As-built corrections from the review round**:
+> - The version gate in `fleen-verify` is now **one table**: `VersionGate::From(base)`
+>   for the contiguous v2–v8 blocks and `VersionGate::Only(&[Opcode])` for the
+>   sets a range cannot express. `NewMap` (v9) and the tuple block (v10) were
+>   folded into it, replacing the two hand-written `if` checks — so the v10
+>   membership list has exactly one home and boards B/D grow it by adding
+>   members (`MapSet` with B-T05; `ChanClose` / `Select` with D-T07, since
+>   0xCF/0xD0 sit above `V8_OPCODE_BASE` where no base byte separates them from
+>   v8's `PartialApply`).
+> - `V10_OPCODES` moved out of the per-instruction loop body to the gate table
+>   (it was re-declared on every instruction).
+> - `TupleNew`'s arity read now goes through the new `u16_operand` reader rather
+>   than `slot_index` — the operand names no table slot, and the old name was
+>   misleading at that call site.
+> - `ArrNew` / `TupleNew` share one `Vm::take_n_values(n)` helper (they were a
+>   verbatim duplicate; the defensive underflow check moved inside it).
+> - `Value::Tuple`'s `Display` arm existed without a witness and its comment
+>   claimed the value was "not user-visible text" while rendering positionally;
+>   the comment now says runtime-state-not-source-syntax (reachable from VM
+>   diagnostics and tests; typeck rejects `as string` with `ToStrUnsupported`,
+>   D8) and `value_tuple_display` pins `(1, 2)` / `(x, [1])`.
+> - Removed the unrelated `/// Ref handle read-only borrow. 0.0.4 T08.` line the
+>   commit had added to `PayloadKind::Ref` (scope creep — the sibling variants
+>   carry no docs, and the attribution was never verified).
+> - Doc drift fixed: `flnc.rs`'s module doc said the reader accepted "through
+>   0.0.11 (v9)" while `READ_VERSIONS` was already `{1..10}`; `MODULE_VERSION_V10`'s
+>   doc and the `has_v10_trigger` comment claimed the scan checked "the other
+>   three" while `is_v10_trigger` matches `TupleNew` only; `convert_type`'s tuple
+>   comment still said the declaration-level `is_copy` walk "stays conservatively
+>   false" after A-T11 aligned it (and named a non-existent `ast_type_is_storable`).
+> - `docs/BYTECODE.md` §9 now states the `FieldTypeTag` decoding is
+>   **version-blind** (any byte `<= 14` at every version; the opcode gate is what
+>   ties a tag to its version) — the spec gap the review found, since a forged
+>   `v9` module may carry tag 14 and still fails at the opcode gate, not here.
+> - Recorded as accepted, not fixed: `TuplePayload`'s index is not
+>   arity-checked at verify time (the `EnumPayload` posture — the VM's
+>   `StackShape` / payload lookup is the backstop), and `Value::Tuple` /
+>   `Value::Arr` remain two variants over the same `Box<[Value]>` shape (the D2/D6
+>   ownership distinction is the reason they are separate types).
 
 ### A-T12 — Lower: destructuring binding
 
