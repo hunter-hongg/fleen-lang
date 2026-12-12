@@ -1,6 +1,6 @@
 //! Core interpreter loop.
 
-use fleen_compiler::codegen::{Const, FuncId, MODULE_VERSION_V9, Module, Opcode};
+use fleen_compiler::codegen::{Const, FuncId, MODULE_VERSION_V10, Module, Opcode};
 
 use crate::error::{RuntimeError, RuntimeErrorKind};
 use crate::executor::{Scheduler, Task};
@@ -73,6 +73,12 @@ fn deep_fork_kind(v: &Value) -> Option<DeepFork> {
         // same copy rules as array/enum payloads (D8: insertion order, deep
         // copy on clone).
         Value::Map(cell) => cell.data.values().find_map(deep_fork_kind),
+        // 0.1.0 A-T11: a tuple is a container like an array — its elements
+        // travel with the same copy rules. Typeck rejects Future/channel
+        // payloads in the element positions today (the element-storable
+        // discipline), so this is the forged-bytecode backstop (the same
+        // shape as the Enum arm).
+        Value::Tuple(elems) => elems.iter().find_map(deep_fork_kind),
         _ => None,
     }
 }
@@ -344,7 +350,7 @@ impl Vm {
         // flag-blind). Structurally v8 differs from v7 by the `PartialApply`
         // opcode only; executing it lands with T08 (function-value captures)
         // and is rejected below until then.
-        if !(1..=MODULE_VERSION_V9).contains(&self.module.version) {
+        if !(1..=MODULE_VERSION_V10).contains(&self.module.version) {
             return Err(RuntimeErrorKind::UnsupportedVersion(self.module.version));
         }
         let entry = self.module.entry;
@@ -2408,6 +2414,76 @@ impl Vm {
                 }
                 let elems: Vec<Value> = self.stack.split_off(self.stack.len() - n);
                 self.stack.push(Value::Arr(elems.into_boxed_slice()));
+            }
+            // 0.1.0 A-T11: tuple opcodes (bytecode v10, 0xA7–0xAA).
+            // `TupleNew` pops the n elements and pushes the tuple; source
+            // order is element order (the literal lowers with element 0
+            // deepest), so the `ArrNew` split_off shape applies verbatim.
+            // verify checked `n ≥ 2` and the stack depth; the defensive
+            // underflow check stays (the forged-bytecode route).
+            Opcode::TupleNew => {
+                let s = take!(2);
+                let n = u16::from_le_bytes([s[0], s[1]]) as usize;
+                if self.stack.len() < n {
+                    return Err(RuntimeErrorKind::StackUnderflow);
+                }
+                let elems: Vec<Value> = self.stack.split_off(self.stack.len() - n);
+                self.stack.push(Value::Tuple(elems.into_boxed_slice()));
+            }
+            // `TupleGet` (§5.22): pops the runtime index and the tuple,
+            // pushes element `index`. The index is a stack value (the A-T10
+            // as-built — one byte, no operand), so the `0 ≤ i < n` range
+            // check is here, not in verify (D6-style: not defensive — this
+            // is the documented runtime behavior of `t.i`).
+            Opcode::TupleGet => {
+                let i = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
+                let t = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
+                let idx = match i {
+                    Value::Int(i) => i,
+                    _ => return Err(RuntimeErrorKind::StackShape),
+                };
+                let Value::Tuple(elems) = t else {
+                    return Err(RuntimeErrorKind::StackShape);
+                };
+                if idx < 0 || idx as usize >= elems.len() {
+                    return Err(RuntimeErrorKind::TupleIndexOutOfRange {
+                        index: idx,
+                        len: elems.len(),
+                    });
+                }
+                // A read is a copy-out: Copy elements copy naturally, owned
+                // elements deep-copy through the slot clone (the array/
+                // struct field-read posture). The tuple stays intact —
+                // `t.i` never moves out of `t`.
+                self.stack.push(elems[idx as usize].clone());
+            }
+            // `TupleIs` (§5.23): the identity slot — the tuple comes back
+            // unchanged. Validation only: a non-tuple underneath is
+            // malformed (StackShape), mirroring `EnumIs`'s payload-mismatch
+            // backstop.
+            Opcode::TupleIs => {
+                let t = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
+                if !matches!(t, Value::Tuple(_)) {
+                    return Err(RuntimeErrorKind::StackShape);
+                }
+                self.stack.push(t);
+            }
+            // `TuplePayload` (§5.23): the pattern-attempt form — pops the
+            // tuple and pushes element `index` (the compile-time u16 the
+            // pattern lowering derived). An out-of-range index is malformed
+            // bytecode (StackShape, the EnumPayload posture), not the
+            // runtime range error.
+            Opcode::TuplePayload => {
+                let s = take!(2);
+                let index = u16::from_le_bytes([s[0], s[1]]) as usize;
+                let t = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
+                let Value::Tuple(elems) = t else {
+                    return Err(RuntimeErrorKind::StackShape);
+                };
+                if index >= elems.len() {
+                    return Err(RuntimeErrorKind::StackShape);
+                }
+                self.stack.push(elems[index].clone());
             }
             // 0.0.11 T05: map literal construction (bytecode 0xAF, v9).
             // Map keys are restricted to int/bool/string by typeck (D5), so the

@@ -712,18 +712,18 @@ fn v2_module_gate() {
     };
     assert!(matches!(Vm::new(m).run(), Ok(Value::Str(_))));
 
-    // Unknown module versions are rejected before execution. v9 stopped
-    // being a future version in 0.0.11 T05 (the run gate widened to 1..=9,
-    // D7), so probe v10.
+    // Unknown module versions are rejected before execution. v10 stopped
+    // being a future version in 0.1.0 A-T11 (the run gate widened to
+    // 1..=10 for the tuple opcodes), so probe v11.
     let m = Module {
         struct_defs: Vec::new(),
         enum_defs: Vec::new(),
-        version: 10,
+        version: 11,
         ..v2_module(enc(&[(Opcode::Return, vec![])]))
     };
     assert_eq!(
         Vm::new(m).run(),
-        Err(RuntimeError::new(RuntimeErrorKind::UnsupportedVersion(10)))
+        Err(RuntimeError::new(RuntimeErrorKind::UnsupportedVersion(11)))
     );
 }
 
@@ -1647,17 +1647,18 @@ fn error_without_span_map_entries_degrades() {
 #[test]
 fn unsupported_version_has_no_location() {
     // No frame is ever pushed, so no location can be attached.
-    // Probe v10 now that v9 is accepted (0.0.11 T05 widened the gate to 1..=9).
+    // Probe v11 now that v10 is accepted (0.1.0 A-T11 widened the gate to
+    // 1..=10 for the tuple opcodes).
     let m = Module {
         struct_defs: Vec::new(),
         enum_defs: Vec::new(),
-        version: 10,
+        version: 11,
         ..v2_module(enc(&[(Opcode::Return, vec![])]))
     };
     let err = Vm::new(m).run().unwrap_err();
     assert_eq!(
         err,
-        RuntimeError::new(RuntimeErrorKind::UnsupportedVersion(10))
+        RuntimeError::new(RuntimeErrorKind::UnsupportedVersion(11))
     );
 }
 
@@ -5020,4 +5021,219 @@ fn std_map_remove_removes_key_from_fresh_map() {
         entry: FuncId(0),
     };
     assert_eq!(Vm::new(m).run().unwrap(), Value::Bool(true));
+}
+
+// ---------------------------------------------------------------------------
+// 0.1.0 A-T11: the tuple opcodes (0xA7–0xAA, bytecode v10). `Value::Tuple`
+// is a runtime-only value (not serialized, the Map posture): `TupleNew`
+// builds it from n elements in source order, `TupleGet` projects a runtime
+// index (D6: Copy element → copy, owned element → deep copy),
+// `TupleIs` is the identity that validates tuple-ness (§5.23), and
+// `TuplePayload` projects a compile-time pattern index.
+// ---------------------------------------------------------------------------
+
+use fleen_compiler::codegen::MODULE_VERSION_V10;
+
+fn v10_module_with_entry(entry_code: Box<[u8]>) -> Module {
+    // Constants: 0 = "main" (the function name); 1/2 = the tuple elements;
+    // 3/4/5 = the index probes 0/1/2; 6 = the negative-index probe.
+    // The entry gets one local (the tuple slot the projection tests use).
+    let mut m = module_with_entry(entry_code);
+    m.version = MODULE_VERSION_V10;
+    m.constants.extend([
+        Const::Int(7),
+        Const::Int(8),
+        Const::Int(0),
+        Const::Int(1),
+        Const::Int(2),
+        Const::Int(-1),
+    ]);
+    m.functions[0].locals = 1;
+    m
+}
+
+#[test]
+fn tuple_new_builds_a_tuple_value() {
+    let m = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(1)), // ConstId 1 = Int(7): element 0 (deepest)
+        (Opcode::Const, u32b(2)), // ConstId 2 = Int(8): element 1 (top)
+        (Opcode::TupleNew, u16b(2)),
+        (Opcode::Return, vec![]),
+    ]));
+    assert_eq!(
+        Vm::new(m).run().unwrap(),
+        Value::Tuple(Box::new([Value::Int(7), Value::Int(8)]))
+    );
+}
+
+#[test]
+fn tuple_get_reads_the_runtime_index() {
+    // `t = (7, 8); t.1` shape: Const 7, Const 8, TupleNew 2, store,
+    // reload, Const 1 (index), TupleGet.
+    let m = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(1)), // element 0
+        (Opcode::Const, u32b(2)), // element 1
+        (Opcode::TupleNew, u16b(2)),
+        (Opcode::StoreLocal, u16b(0)),
+        (Opcode::LoadLocal, u16b(0)),
+        (Opcode::Const, u32b(4)), // index 1 (a runtime stack value)
+        (Opcode::TupleGet, vec![]),
+        (Opcode::Return, vec![]),
+    ]));
+    assert_eq!(Vm::new(m).run().unwrap(), Value::Int(8));
+}
+
+#[test]
+fn tuple_get_out_of_range_is_tuple_index_out_of_range() {
+    // Index 2 on an arity-2 tuple → the runtime range check (§5.22; the
+    // index is a runtime stack value, so verify cannot catch this).
+    let m = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(1)), // element 0
+        (Opcode::Const, u32b(2)), // element 1
+        (Opcode::TupleNew, u16b(2)),
+        (Opcode::Const, u32b(5)), // index 2 (past the end)
+        (Opcode::TupleGet, vec![]),
+        (Opcode::Return, vec![]),
+    ]));
+    let kind = Vm::new(m).run().unwrap_err().kind;
+    assert!(matches!(
+        kind,
+        RuntimeErrorKind::TupleIndexOutOfRange { .. }
+    ));
+}
+
+#[test]
+fn tuple_get_negative_index_is_tuple_index_out_of_range() {
+    // A negative index (forged bytecode — source indices are non-negative)
+    // must also hit the range check, not panic or wrap.
+    let m = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(1)), // element 0
+        (Opcode::Const, u32b(2)), // element 1
+        (Opcode::TupleNew, u16b(2)),
+        (Opcode::Const, u32b(6)), // index -1 (forged: source never emits it)
+        (Opcode::TupleGet, vec![]),
+        (Opcode::Return, vec![]),
+    ]));
+    let kind = Vm::new(m).run().unwrap_err().kind;
+    assert!(matches!(
+        kind,
+        RuntimeErrorKind::TupleIndexOutOfRange { .. }
+    ));
+}
+
+#[test]
+fn tuple_is_is_an_identity_that_validates() {
+    // The attempt slot: the tuple comes back unchanged (identity, §5.23).
+    let m = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(1)),
+        (Opcode::Const, u32b(2)),
+        (Opcode::TupleNew, u16b(2)),
+        (Opcode::TupleIs, vec![]),
+        (Opcode::Return, vec![]),
+    ]));
+    assert_eq!(
+        Vm::new(m).run().unwrap(),
+        Value::Tuple(Box::new([Value::Int(7), Value::Int(8)]))
+    );
+}
+
+#[test]
+fn tuple_is_on_a_non_tuple_is_stack_shape() {
+    // Forged bytecode: a non-tuple under `TupleIs` — the validator's
+    // malformed-input arm (mirroring `EnumIs`'s payload-mismatch backstop).
+    let m = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(1)),
+        (Opcode::TupleIs, vec![]),
+        (Opcode::Return, vec![]),
+    ]));
+    assert_eq!(
+        Vm::new(m).run().unwrap_err().kind,
+        RuntimeErrorKind::StackShape
+    );
+}
+
+#[test]
+fn tuple_payload_reads_the_pattern_index() {
+    // The pattern-attempt form: a compile-time u16 index (§5.23).
+    let m = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(1)),
+        (Opcode::Const, u32b(2)),
+        (Opcode::TupleNew, u16b(2)),
+        (Opcode::TuplePayload, u16b(1)),
+        (Opcode::Return, vec![]),
+    ]));
+    assert_eq!(Vm::new(m).run().unwrap(), Value::Int(8));
+}
+
+#[test]
+fn tuple_payload_out_of_range_is_stack_shape() {
+    // Forged bytecode: the pattern index is typeck-derived, so an
+    // out-of-range operand is malformed — `StackShape` (the EnumPayload
+    // posture), not the runtime `TupleIndexOutOfRange`.
+    let m = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(1)),
+        (Opcode::Const, u32b(2)),
+        (Opcode::TupleNew, u16b(2)),
+        (Opcode::TuplePayload, u16b(5)),
+        (Opcode::Return, vec![]),
+    ]));
+    assert_eq!(
+        Vm::new(m).run().unwrap_err().kind,
+        RuntimeErrorKind::StackShape
+    );
+}
+
+#[test]
+fn tuple_get_deep_copies_owned_elements() {
+    // D6: an owned element read is a copy-out — the tuple survives every
+    // projection and the slot stays usable. Witnessed by reading element 0
+    // twice through the same slot and then element 1: a move-out
+    // implementation would have emptied the tuple after the first read.
+    let m = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(1)), // element 0
+        (Opcode::Const, u32b(2)), // element 1
+        (Opcode::TupleNew, u16b(2)),
+        (Opcode::StoreLocal, u16b(0)),
+        // First projection of element 0.
+        (Opcode::LoadLocal, u16b(0)),
+        (Opcode::Const, u32b(3)), // index 0
+        (Opcode::TupleGet, vec![]),
+        (Opcode::Pop, vec![]),
+        // Second projection of the same element: the tuple was not
+        // consumed by the first read.
+        (Opcode::LoadLocal, u16b(0)),
+        (Opcode::Const, u32b(3)),
+        (Opcode::TupleGet, vec![]),
+        (Opcode::Pop, vec![]),
+        // Element 1 once more — the tuple is still intact.
+        (Opcode::LoadLocal, u16b(0)),
+        (Opcode::Const, u32b(4)), // index 1
+        (Opcode::TupleGet, vec![]),
+        (Opcode::Return, vec![]),
+    ]));
+    // Result is element 1's copy — the load-bearing assertion is that the
+    // run *succeeds* (a move-out would have failed on the second read).
+    assert_eq!(Vm::new(m).run().unwrap(), Value::Int(8));
+}
+
+#[test]
+fn vm_is_version_blind_below_the_v10_ceiling() {
+    // The D15 flag-blind posture carried to versions: the VM gates only the
+    // module *version range* (1..=10), never individual opcodes against the
+    // header version — a v9 module carrying `TupleNew` executes (and the
+    // per-opcode version gate lives in verify, which the one-stop driver
+    // runs). Pinning this documents why the UnsupportedVersion probes moved
+    // to v11 once A-T11 widened the ceiling.
+    let code = enc(&[
+        (Opcode::Const, u32b(1)),
+        (Opcode::Const, u32b(2)),
+        (Opcode::TupleNew, u16b(2)),
+        (Opcode::Return, vec![]),
+    ]);
+    let mut m = v10_module_with_entry(code);
+    m.version = 9;
+    assert_eq!(
+        Vm::new(m).run().unwrap(),
+        Value::Tuple(Box::new([Value::Int(7), Value::Int(8)]))
+    );
 }

@@ -1687,11 +1687,12 @@ impl TypeChecker {
             ast::Type::Ptr(_) => false,
             // 0.0.11 T02 (D1/D2): a map is always owned — never Copy.
             ast::Type::Map { .. } => false,
-            // 0.1.0 board A (A-T07): the declaration-level tuple verdict is
-            // conservatively non-Copy — the known divergence from the D5
-            // conjunction in `Type::is_copy`, recorded in the A-T07 handoff
-            // notes (to align with A-T11).
-            ast::Type::Tuple(_) => false,
+            // 0.1.0 board A (A-T11): the declaration-level tuple verdict is
+            // the D5 conjunction — Copy iff every element is (the same rule
+            // as `Type::is_copy`'s `Type::Tuple` arm). This replaces A-T07's
+            // conservative non-Copy staging verdict; an all-Copy tuple field
+            // now keeps its struct Copy.
+            ast::Type::Tuple(elems) => elems.iter().all(|e| self.ast_type_is_copy_with_enums(e)),
         }
     }
 
@@ -1822,13 +1823,14 @@ impl TypeChecker {
             // cannot be a struct field in the async world; T03 enforces the
             // boundary).
             ast::Type::Map { .. } => false,
-            // 0.1.0 board A (A-T07): the declaration-level tuple verdict is
-            // conservatively non-Copy (the D5 conjunction lives in
-            // `Type::is_copy`; aligning this walk is an A-T11 handoff item).
-            // Whether a tuple may be a *struct field* (the tag table has no
-            // tuple tag yet) is settled with the element storable discipline
-            // in A-T11; the Copy verdict is independent of that.
-            ast::Type::Tuple(_) => false,
+            // 0.1.0 board A (A-T11): the declaration-level tuple verdict is
+            // the D5 conjunction — Copy iff every element is (the same rule
+            // as `Type::is_copy`'s `Type::Tuple` arm). This replaces A-T07's
+            // conservative non-Copy staging verdict; an all-Copy tuple field
+            // now keeps its struct Copy.
+            ast::Type::Tuple(elems) => elems
+                .iter()
+                .all(|e| self.ast_type_is_copy(e, raw, in_progress)),
         }
     }
 

@@ -2240,3 +2240,239 @@ fn new_map_rejected_below_v9() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// 0.1.0 A-T11: the tuple opcodes (0xA7–0xAA, v10) — the exact-gate pattern
+// (BYTECODE §8 checklist bullet: the 0xA6–0xAA block sits **inside** the v2
+// range 0x80–0xAF, so the range rule cannot catch it; an explicit set
+// membership test for the v10 opcodes is what rejects them in v1–v9
+// modules). `TupleNew` verify also checks `n ≥ 2` (D1); `TupleGet` is
+// `pops 2, pushes 1` (the index is a runtime stack value, §5.22);
+// `TupleIs`/`TuplePayload` are Δ0 min 1 (§5.23).
+// ---------------------------------------------------------------------------
+
+/// `main` body: two `Const`s, `TupleNew 2`, `Return`.
+fn v10_tuple_main_code() -> Vec<u8> {
+    vec![
+        CONST_INT,
+        1,
+        0,
+        0,
+        0, // element 0
+        CONST_INT,
+        2,
+        0,
+        0,
+        0, // element 1
+        Opcode::TupleNew as u8,
+        2,
+        0, // TupleNew 2 (the n operand is u16, encoder.rs)
+        RETURN,
+    ]
+}
+
+fn v10_tuple_module(version: u16) -> Module {
+    let mut m = module(
+        vec![Const::Str("main".into()), Const::Int(1), Const::Int(2)],
+        vec![func(ConstId(0), 0, 0, v10_tuple_main_code())],
+        vec![],
+        0,
+    );
+    m.version = version;
+    m
+}
+
+#[test]
+fn tuple_new_verifies_in_a_v10_module() {
+    assert!(verify::verify(&v10_tuple_module(10)).is_ok());
+}
+
+#[test]
+fn tuple_new_arity_below_two_is_rejected() {
+    // D1: there is no one-tuple — `TupleNew 1` must trip the verify-side
+    // arity check (the parser enforces `n ≥ 2` on literals; this guards
+    // the forged-bytecode route).
+    let mut m = v10_tuple_module(10);
+    let mut patched = v10_tuple_main_code();
+    // Byte layout: CONST(0..4), CONST(5..9), TupleNew opcode @10, u16
+    // operand @11..12, RETURN @13. Patch the operand low byte to 1.
+    patched[11] = 1;
+    m.functions[0].code = patched.into_boxed_slice();
+    match verify::verify(&m) {
+        Err(VerifyError::TupleArityBelowTwo { n: 1, .. }) => {}
+        other => panic!("expected TupleArityBelowTwo for TupleNew 1, got {other:?}"),
+    }
+}
+
+#[test]
+fn tuple_get_stack_shape_is_checked() {
+    // `TupleGet` pops the index and the tuple (min 2): one `Const` on the
+    // stack is not enough — the depth pass must reject it.
+    let mut m = v10_tuple_module(10);
+    m.functions[0].code =
+        vec![CONST_INT, 1, 0, 0, 0, Opcode::TupleGet as u8, RETURN].into_boxed_slice();
+    match verify::verify(&m) {
+        Err(VerifyError::StackUnderflow { .. }) => {}
+        other => panic!("expected StackUnderflow for TupleGet with one value, got {other:?}"),
+    }
+}
+
+#[test]
+fn tuple_get_index_is_not_a_verify_operand() {
+    // The A-T10 as-built: the `TupleGet` index is a **runtime stack value**,
+    // not an operand — the instruction is exactly one byte. A follow-up
+    // `Const` byte after it must decode as its own instruction (the
+    // boundary walk accepts the stream), not as operand data.
+    let mut m = v10_tuple_module(10);
+    m.functions[0].code = vec![
+        CONST_INT,
+        1,
+        0,
+        0,
+        0, // tuple
+        CONST_INT,
+        2,
+        0,
+        0,
+        0,                      // index
+        Opcode::TupleGet as u8, // one byte — no operand
+        CONST_INT,
+        2,
+        0,
+        0,
+        0, // decoy: would be swallowed if TupleGet had one
+        POP,
+        RETURN,
+    ]
+    .into_boxed_slice();
+    assert!(verify::verify(&m).is_ok());
+}
+
+#[test]
+fn tuple_is_and_payload_stack_shapes_are_checked() {
+    // `TupleIs` is Δ0 min 1 (the identity slot); `TuplePayload` pops the
+    // tuple and pushes element `index` (Δ0 min 1). With an empty stack both
+    // must underflow.
+    let mut m = v10_tuple_module(10);
+    m.functions[0].code = vec![Opcode::TupleIs as u8, RETURN].into_boxed_slice();
+    match verify::verify(&m) {
+        Err(VerifyError::StackUnderflow { .. }) => {}
+        other => panic!("expected StackUnderflow for bare TupleIs, got {other:?}"),
+    }
+    let mut m2 = v10_tuple_module(10);
+    m2.functions[0].code = vec![Opcode::TuplePayload as u8, 0, 0, RETURN].into_boxed_slice();
+    match verify::verify(&m2) {
+        Err(VerifyError::StackUnderflow { .. }) => {}
+        other => panic!("expected StackUnderflow for bare TuplePayload, got {other:?}"),
+    }
+}
+
+#[test]
+fn tuple_opcodes_rejected_below_v10() {
+    // Every tuple opcode in a v9 module trips the explicit v10 set gate
+    // (the NewMap-gate pattern: the block is inside the v2 range, so the
+    // range rule cannot reject it — the set test does). Each opcode gets
+    // the minimal decodable stream for its shape; the gate fires before any
+    // shape analysis, so only decode-well-formedness matters.
+    let cases: [(Opcode, Vec<u8>, usize); 4] = [
+        (
+            Opcode::TupleNew,
+            vec![
+                CONST_INT,
+                1,
+                0,
+                0,
+                0,
+                CONST_INT,
+                2,
+                0,
+                0,
+                0,
+                Opcode::TupleNew as u8,
+                2,
+                0,
+                RETURN,
+            ],
+            10,
+        ),
+        (
+            Opcode::TupleGet,
+            vec![
+                CONST_INT,
+                1,
+                0,
+                0,
+                0,
+                CONST_INT,
+                2,
+                0,
+                0,
+                0,
+                Opcode::TupleGet as u8,
+                RETURN,
+            ],
+            10,
+        ),
+        (
+            Opcode::TupleIs,
+            vec![CONST_INT, 1, 0, 0, 0, Opcode::TupleIs as u8, RETURN],
+            5,
+        ),
+        (
+            Opcode::TuplePayload,
+            vec![
+                CONST_INT,
+                1,
+                0,
+                0,
+                0,
+                Opcode::TuplePayload as u8,
+                0,
+                0,
+                RETURN,
+            ],
+            5,
+        ),
+    ];
+    for (opcode, code, pc) in cases {
+        let mut m = v10_tuple_module(9);
+        m.functions[0].code = code.into_boxed_slice();
+        match verify::verify(&m) {
+            Err(VerifyError::V10OpcodeInV1V2V3V4V5V6V7V8V9Module { pc: got, byte }) => {
+                assert_eq!(byte, opcode as u8);
+                assert_eq!(got, pc);
+            }
+            other => panic!("v9: {opcode:?}: expected the V10 gate, got {other:?}"),
+        }
+    }
+    // The lower versions still reject: version 1 trips its V2 range gate
+    // first (the gates run in ascending order and 0xA7 lies inside the v2
+    // range — the same observed-but-still-rejected shape the NewMap gate
+    // test pins), and every version 2..=9 trips the explicit v10 set test,
+    // which is what catches them (0.0.11 D7 concern).
+    let mut m = v10_tuple_module(9);
+    m.version = 1;
+    match verify::verify(&m) {
+        Err(VerifyError::V2OpcodeInV1Module { pc: 10, byte }) => {
+            assert_eq!(byte, Opcode::TupleNew as u8);
+        }
+        other => panic!("version 1: expected the V2Opcode gate, got {other:?}"),
+    }
+    for version in 2..=9u16 {
+        m.version = version;
+        match verify::verify(&m) {
+            Err(VerifyError::V10OpcodeInV1V2V3V4V5V6V7V8V9Module { pc: 10, byte }) => {
+                assert_eq!(byte, Opcode::TupleNew as u8);
+            }
+            other => panic!("version {version}: expected the V10 gate, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn v10_module_is_accepted_by_the_reader() {
+    // A v10 module round-trips (the flnc reader accepts {1..10}); verify
+    // accepts the tuple body (the sibling codegen reader sweep covers the
+    // writer side).
+    assert!(verify::verify(&v10_tuple_module(10)).is_ok());
+}

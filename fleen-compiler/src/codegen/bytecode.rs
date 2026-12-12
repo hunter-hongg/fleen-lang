@@ -172,6 +172,8 @@ pub enum FieldTypeTag {
     Enum = 12,
     /// `Map` (0.0.11 T05): a map value, represented by the map table.
     Map = 13,
+    /// `Tuple` (0.1.0 A-T11): a tuple value; elements travel by value.
+    Tuple = 14,
 }
 
 impl FieldTypeTag {
@@ -217,29 +219,20 @@ impl FieldTypeTag {
             // honest "a slot exists here" placeholder the non-storable types
             // use. The format's Map tag lands with T05 (the `NewMap` opcode).
             Type::Map(_, _) => FieldTypeTag::Map,
+            // 0.1.0 board A (A-T11): a tuple field is legal — the runtime
+            // value is a container whose elements travel by value, and the
+            // element types obey the same storable discipline the struct
+            // itself enforces (a `contains_future`/`contains_channel`/
+            // `contains_ptr` hit on any element is rejected by typeck),
+            // so the A-T05 staging `debug_assert!(false)` arm becomes the
+            // real tag (BYTECODE §5.21: `FieldTypeTag::Tuple = 14`).
+            Type::Tuple(_) => FieldTypeTag::Tuple,
             // `Var` is only in std builtin signatures (V06); it is always
             // resolved to a concrete type before codegen ever runs.
             Type::Var(_) => {
                 debug_assert!(
                     false,
                     "Type::Var reached codegen: schematic signatures must be resolved before codegen"
-                );
-                FieldTypeTag::Unit
-            }
-            // 0.1.0 board A (A-T05): a tuple in a struct field / enum payload
-            // is rejected by typeck (A-T07/A-T08) and lower (A-T10) today
-            // (the element-storable discipline and the format's `Tuple` tag
-            // land in A-T11), so this arm is a total-match guard only — `Unit`
-            // is the same honest "a slot exists here" placeholder the
-            // non-storable types use. The `debug_assert!(false)` is the
-            // intentional staging gate the A-T05 as-built record documents:
-            // any source that actually gets a tuple field through typeck
-            // today will panic in debug builds, not silently mis-encode,
-            // until A-T11 lands the real tag.
-            Type::Tuple(_) => {
-                debug_assert!(
-                    false,
-                    "Type::Tuple reached codegen: tuple fields/payloads land in A-T11"
                 );
                 FieldTypeTag::Unit
             }
@@ -323,10 +316,24 @@ pub enum Opcode {
     IsErr = 0xA2,
     UnwrapOk = 0xA3,
     UnwrapErr = 0xA4,
+    // 0xA6–0xAA the 0.1.0 v10 additions (the 0xA5–0xAF gap, §4.2):
+    // `MapSet` 0xA6 lands with board B (B-T06); the tuple group is here.
     // 0xA5+ further 0.0.2 extensions
     /// Convert a scalar (int/float/bool) on the stack to a fresh owned string.
     /// 0.0.2 U13 (F8): `e as string`.
     ToStr = 0xA5,
+    // 0xA7–0xAA tuples (0.1.0 A-T11, bytecode v10; §5.21–§5.23). The
+    // element order on the stack is source order (element 0 deepest),
+    // matching `StructNew`'s convention (§5.12).
+    /// Pop n element values (n = the u16 operand) into a fresh tuple.
+    TupleNew = 0xA7,
+    /// Pop the runtime index i then the tuple, push the i-th element copy.
+    TupleGet = 0xA8,
+    /// Validate the top is a tuple and leave it unchanged (the pattern
+    /// attempt's always-true slot, mirroring `EnumIs`).
+    TupleIs = 0xA9,
+    /// Pop the tuple, push element `index` (the u16 operand).
+    TuplePayload = 0xAA,
     // 0xB0–0xB3 structs (0.0.3 V02, bytecode v3)
     /// Pop n field values (n = struct table entry) into struct `struct_id`.
     StructNew = 0xB0,
@@ -517,6 +524,11 @@ impl Opcode {
             Opcode::PartialApply => 1,
             // 0.0.11 T05: `NewMap` carries the pair count.
             Opcode::NewMap => 2,
+            // 0.1.0 A-T11: the tuple group (§5.21–§5.23). `TupleNew`/`TuplePayload`
+            // carry one u16 each (the arity / the pattern element index);
+            // `TupleGet`/`TupleIs` are operand-less — `TupleGet`'s index is a
+            // runtime stack value, not an operand (the A-T10 as-built).
+            Opcode::TupleNew | Opcode::TuplePayload => 2,
             _ => 0,
         }
     }
@@ -579,6 +591,10 @@ impl Opcode {
             0xA3 => Opcode::UnwrapOk,
             0xA4 => Opcode::UnwrapErr,
             0xA5 => Opcode::ToStr,
+            0xA7 => Opcode::TupleNew,
+            0xA8 => Opcode::TupleGet,
+            0xA9 => Opcode::TupleIs,
+            0xAA => Opcode::TuplePayload,
             0xB0 => Opcode::StructNew,
             0xB1 => Opcode::GetField,
             0xB2 => Opcode::SetFieldLocal,

@@ -510,24 +510,38 @@
 
 ### A-T11 — Bytecode v10: the four tuple opcodes + `FieldTypeTag::Tuple`
 
-- [ ] `TupleNew` **`0xA7`**: operand `u16 n`, stack `−n+1`. Verify checks
+> **As-built**: implemented on the TDD seams — codegen (opcodes + operand widths, the tag,
+> the content-driven v10 trigger scan, the reader's `{1..10}` + tag `{0..=14}`), verify (the
+> stack-effect rows, the `n ≥ 2` walk check, the explicit v10 set gate with the new
+> `V10OpcodeInV1V2V3V4V5V6V7V8V9Module` error), the VM (run gate `1..=10`, the non-serialized
+> `Value::Tuple`, `PayloadKind::Tuple`, the four dispatch arms with the runtime
+> `TupleIndexOutOfRange` for `TupleGet` and the `StackShape` backstops for the forged routes,
+> the `deep_fork_kind` tuple container arm), and typeck (the A-T10 handoff item: the
+> declaration-level `ast_type_is_copy` / `ast_type_is_copy_with_enums` tuple verdicts now
+> implement the D5 conjunction — Copy iff every element is — replacing A-T07's conservative
+> non-Copy staging; a struct with an all-Copy tuple field is Copy, witnessed by
+> `MoveOfCopyType` on `move p`). Non-tuple modules stay byte-identical (the v10 trigger is
+> `TupleNew` only, scanned structurally over the MIR including global initializers).
+> Handoff item 1 (the `FieldTypeTag::of` staging gate) is retired — the tag branch is live.
+>
+- [x] `TupleNew` **`0xA7`**: operand `u16 n`, stack `−n+1`. Verify checks
       `n ≥ 2` (D1). VM pushes a fresh `Tuple` value.
-- [ ] `TupleGet` **`0xA8`**: stack `t i → v` (the index is a **runtime
+- [x] `TupleGet` **`0xA8`**: stack `t i → v` (the index is a **runtime
       stack value**, not an operand — A-T10 as-built). Verify checks the
       stack shape (`pops 2, pushes 1`); the range check `0 ≤ i < n` is
       runtime (`TupleIndexOutOfRange`), because the index is generally not
       a compile-time constant.
-- [ ] `TupleIs` **`0xA9`**: stack `t → t` (identity — validates the value
+- [x] `TupleIs` **`0xA9`**: stack `t → t` (identity — validates the value
       is a tuple; the attempt chain's always-true slot-filler, mirroring
       `EnumIs`).
-- [ ] `TuplePayload` **`0xAA`**: operand `u16 index`, stack `t → v` (the
+- [x] `TuplePayload` **`0xAA`**: operand `u16 index`, stack `t → v` (the
       pattern-attempt form of `TupleGet`, mirroring `EnumPayload`'s
       payload index — A-T10 as-built).
-- [ ] `FieldTypeTag::Tuple = 14` in `fleen-compiler/src/codegen/bytecode.rs`
+- [x] `FieldTypeTag::Tuple = 14` in `fleen-compiler/src/codegen/bytecode.rs`
       (alongside `Map = 13`); the `.flnc` reader accepts `{0..=14}`.
-- [ ] The `Tuple` runtime value is **not serialized** (the `Map` / `Enum`
+- [x] The `Tuple` runtime value is **not serialized** (the `Map` / `Enum`
       posture).
-- [ ] The v10 content-driven trigger set includes `TupleNew` (PLAN §2).
+- [x] The v10 content-driven trigger set includes `TupleNew` (PLAN §2).
 
 ### A-T12 — Lower: destructuring binding
 

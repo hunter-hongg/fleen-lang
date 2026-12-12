@@ -59,6 +59,13 @@ pub enum VerifyError {
         needed: i64,
         actual: i64,
     },
+    /// `TupleNew`'s arity operand is 0 or 1 (0.1.0 A-T11, D1 — there is no
+    /// one-tuple; the parser enforces `n ≥ 2` on literals, so this guards
+    /// the forged-bytecode route).
+    TupleArityBelowTwo {
+        pc: usize,
+        n: u16,
+    },
     /// Two control-flow predecessors disagree on stack depth.
     StackDepthMismatch {
         pc: usize,
@@ -124,6 +131,15 @@ pub enum VerifyError {
     /// A v9 instruction (`NewMap`, 0xAF) appears in a v1–v8 module
     /// (0.0.11 T05; the explicit gate).
     V9OpcodeInV1V2V3V4V5V6V7V8Module {
+        pc: usize,
+        byte: u8,
+    },
+    /// A v10 instruction (the tuple group 0xA7–0xAA and — with boards B/D —
+    /// `MapSet` 0xA6 / `ChanClose` 0xCF / `Select` 0xD0) appears in a
+    /// v1–v9 module (0.1.0 A-T11; the explicit set gate — the 0xA6–0xAA
+    /// block sits inside the v2 range, so the range rule cannot catch it,
+    /// BYTECODE §8).
+    V10OpcodeInV1V2V3V4V5V6V7V8V9Module {
         pc: usize,
         byte: u8,
     },
@@ -210,6 +226,12 @@ impl std::fmt::Display for VerifyError {
                     "stack underflow at pc {pc}: needs {needed}, has {actual}"
                 )
             }
+            Self::TupleArityBelowTwo { pc, n } => {
+                write!(
+                    f,
+                    "TupleNew at pc {pc} has arity {n}, below the minimum 2 (there is no one-tuple)"
+                )
+            }
             Self::StackDepthMismatch {
                 pc,
                 expected,
@@ -281,6 +303,12 @@ impl std::fmt::Display for VerifyError {
                 write!(
                     f,
                     "opcode 0x{byte:02x} at pc {pc} requires bytecode v9, module is v1/v2/v3/v4/v5/v6/v7/v8"
+                )
+            }
+            Self::V10OpcodeInV1V2V3V4V5V6V7V8V9Module { pc, byte } => {
+                write!(
+                    f,
+                    "opcode 0x{byte:02x} at pc {pc} requires bytecode v10, module is v1–v9"
                 )
             }
             Self::StructIndexOutOfRange { pc, index } => {
@@ -551,6 +579,22 @@ pub fn stack_effect(code: &[u8], d: &Decoded, module: &Module) -> Result<(i64, i
             let n = slot_index(code, d)? as i64;
             (1 - 2 * n, 2 * n)
         }
+        // 0.1.0 A-T11: tuples (bytecode v10, 0xA7–0xAA; §5.21–§5.23).
+        // `TupleNew` pops the n elements and pushes the tuple (Δ 1-n, min n);
+        // the `n ≥ 2` arity check is the walk pass's job (D1 — there is no
+        // one-tuple). `TupleGet` pops the runtime index and the tuple and
+        // pushes the element copy (`t i → v`, Δ−1, min 2 — the index is a
+        // runtime stack value, not an operand, so verify can only check the
+        // shape; the 0 ≤ i < n range check is the VM's). `TupleIs` is the
+        // identity slot (`t → t`, Δ0, min 1). `TuplePayload` pops the tuple
+        // and pushes element `index` (`t → v`, Δ0, min 1).
+        Opcode::TupleNew => {
+            let n = slot_index(code, d)? as i64;
+            (1 - n, n)
+        }
+        Opcode::TupleGet => (-1, 2),
+        Opcode::TupleIs => (0, 1),
+        Opcode::TuplePayload => (0, 1),
         // 0.0.3 V04: range (BYTECODE v3, 0xB9–0xBB). `MakeRange` pops the two
         // int bounds and pushes the Range (start end → r, Δ−1, min 2);
         // `RangeStart`/`RangeEnd` are peek-shaped like `ArrLen` (r → r int,
@@ -669,6 +713,24 @@ fn walk_function(
                 byte: d.opcode as u8,
             });
         }
+        // 0.1.0 A-T11: the v10 opcodes require bytecode v10 (BYTECODE §8
+        // checklist: the `0xA6–0xAA` block sits **inside** the v2 range
+        // `0x80–0xAF`, so the range gates cannot catch it — this is the
+        // explicit set membership test; the `0xCF`/`0xD0` block (boards B/D)
+        // IS above the v2 range and is caught by the range rule, so it needs
+        // no entry here).
+        const V10_OPCODES: [Opcode; 4] = [
+            Opcode::TupleNew,
+            Opcode::TupleGet,
+            Opcode::TupleIs,
+            Opcode::TuplePayload,
+        ];
+        if module.version < 10 && V10_OPCODES.contains(&d.opcode) {
+            return Err(VerifyError::V10OpcodeInV1V2V3V4V5V6V7V8V9Module {
+                pc: d.pc,
+                byte: d.opcode as u8,
+            });
+        }
         match d.opcode {
             // 0.0.3 V02: `StructNew`'s struct id must index the
             // `struct_defs` table; the field count is cross-checked via the
@@ -686,6 +748,18 @@ fn walk_function(
                 // Structural cross-check: the id/variant must index enum_defs.
                 // The stack-effect pass reuses the same helper below.
                 enum_new_payload_count(code, d, module)?;
+            }
+            Opcode::TupleNew => {
+                // D1 (there is no one-tuple): the arity operand must be ≥ 2.
+                // The parser enforces this on literals; this guards the
+                // forged-bytecode route (BYTECODE §5.21). The check lives in
+                // the operand pass because it is about the operand, not the
+                // runtime stack (the stack-effect pass independently checks
+                // the `min n` depth).
+                let n = slot_index(code, d)?;
+                if n < 2 {
+                    return Err(VerifyError::TupleArityBelowTwo { pc: d.pc, n });
+                }
             }
             Opcode::Const => {
                 let idx = const_index(code, d)?;

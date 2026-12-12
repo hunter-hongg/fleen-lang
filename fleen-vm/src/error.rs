@@ -63,6 +63,11 @@ pub enum RuntimeErrorKind {
     /// design (D3); the error carries the faulting instruction's span via
     /// the span_map (V01).
     IndexOutOfRange { index: i64, len: usize },
+    /// A tuple projection index was outside `0..len` (0.1.0 A-T11). Like
+    /// `IndexOutOfRange` this is *not* defensive: the `t.i` index is a
+    /// runtime stack value (the A-T10 as-built), so the range check is
+    /// the VM's (verify checks only the stack shape; BYTECODE §5.22).
+    TupleIndexOutOfRange { index: i64, len: usize },
     /// `std.os.exit(code)` requested process termination (0.0.3 V06).
     /// This is *not* a failure — the intrinsic must unwind the interpreter
     /// loop from inside a call chain, and the runtime-error channel is the
@@ -178,6 +183,9 @@ impl std::fmt::Display for RuntimeErrorKind {
             }
             RuntimeErrorKind::IndexOutOfRange { index, len } => {
                 write!(f, "index {index} out of range (array length {len})")
+            }
+            RuntimeErrorKind::TupleIndexOutOfRange { index, len } => {
+                write!(f, "tuple index {index} out of range (length {len})")
             }
             RuntimeErrorKind::Exit(code) => write!(f, "process exited with code {code}"),
             RuntimeErrorKind::FutureNotResumable => {

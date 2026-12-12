@@ -4954,3 +4954,28 @@ fn tuple_pattern_on_non_tuple_scrutinee_is_pattern_type_mismatch() {
         "expected PatternTypeMismatch {{ pattern: \"tuple\" }}, got {errs:?}"
     );
 }
+
+#[test]
+fn struct_with_all_copy_tuple_field_is_copy() {
+    // The declaration-level D5 conjunction (the A-T10 handoff item): the
+    // struct `copy` flag is computed through `ast_type_is_copy`, which must
+    // apply the same all-elements rule as `Type::is_copy`'s `Type::Tuple`
+    // arm — an all-Copy tuple field keeps the struct Copy. Witness:
+    // `move` on a Copy value is `MoveOfCopyType`.
+    let errs = compile_err(
+        "struct P { t: (int, bool) }\n\
+         func go() {\n    p = P { t: (1, true) };\n    q = move p;\n}",
+    );
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MoveOfCopyType { .. })),
+        "expected MoveOfCopyType (P is Copy), got {errs:?}"
+    );
+    // The owned sibling (a string element in the tuple) moves fine — the
+    // verdict is element-dependent, not "tuples are always owned".
+    compile_ok(
+        "struct P { t: (int, string) }\n\
+         func go() {\n    p = P { t: (1, \"x\") };\n    q = move p;\n}",
+    );
+}

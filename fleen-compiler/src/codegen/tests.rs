@@ -1824,3 +1824,193 @@ fn reader_accepts_every_version_one_through_nine() {
         assert_eq!(parsed.version, version);
     }
 }
+
+// ------------------- 0.1.0 A-T11: tuples (bytecode v10, 0xA7–0xAA) --------
+
+#[test]
+fn tuple_opcodes_encode_with_expected_opcode_and_width() {
+    // Lock the numbering and the operand widths of the whole tuple group
+    // so a codegen regression is caught (the array-group shape, and the
+    // as-built A-T10 corrections: `TupleGet` has no operand — the index is
+    // a runtime stack value — and `TuplePayload` carries a `u16` element
+    // index, BYTECODE §5.21–§5.23).
+    assert_eq!(Opcode::TupleNew as u8, 0xA7);
+    assert_eq!(Opcode::TupleGet as u8, 0xA8);
+    assert_eq!(Opcode::TupleIs as u8, 0xA9);
+    assert_eq!(Opcode::TuplePayload as u8, 0xAA);
+
+    // The 0xA5→0xA6 gap stays open for board B's `MapSet`; the next free
+    // byte after 0xAA is 0xAB.
+    assert_eq!(Opcode::from_byte(0xA6), None);
+    assert_eq!(Opcode::from_byte(0xAB), None);
+
+    // Round trip through `from_byte` keeps every tuple opcode decodable.
+    for op in [
+        Opcode::TupleNew,
+        Opcode::TupleGet,
+        Opcode::TupleIs,
+        Opcode::TuplePayload,
+    ] {
+        assert_eq!(Opcode::from_byte(op as u8), Some(op));
+    }
+
+    // Operand widths: `TupleNew` carries one u16 (`n`); `TupleGet`/`TupleIs`
+    // are operand-less; `TuplePayload` carries one u16 (the pattern index).
+    assert_eq!(Opcode::TupleNew.instr_len(), 3);
+    assert_eq!(Opcode::TupleGet.instr_len(), 1);
+    assert_eq!(Opcode::TupleIs.instr_len(), 1);
+    assert_eq!(Opcode::TuplePayload.instr_len(), 3);
+}
+
+#[test]
+fn tuple_mir_instructions_encode_their_operands() {
+    // A hand-built MIR function encodes the four tuple instructions with
+    // the operand bytes BYTECODE §5.21–§5.23 document.
+    let f = main_func(vec![MirBlock {
+        id: BlockId(0),
+        instrs: vec![
+            instr(MirInstrKind::ConstInt(7)),
+            instr(MirInstrKind::ConstInt(8)),
+            instr(MirInstrKind::TupleNew(2)),
+            instr(MirInstrKind::StoreLocal(0)),
+            instr(MirInstrKind::LoadLocal(0)),
+            instr(MirInstrKind::ConstInt(1)),
+            instr(MirInstrKind::TupleGet),
+            instr(MirInstrKind::Pop),
+            instr(MirInstrKind::LoadLocal(0)),
+            instr(MirInstrKind::TupleIs),
+            instr(MirInstrKind::Pop),
+            instr(MirInstrKind::LoadLocal(0)),
+            instr(MirInstrKind::TuplePayload(0)),
+        ],
+        terminator: Terminator::Return,
+    }]);
+    let mir = Mir {
+        structs: Vec::new(),
+        enums: Vec::new(),
+        funcs: vec![f],
+        globals: vec![],
+    };
+    let module = codegen(mir).expect("codegen");
+    let code = &module.functions[0].code;
+    // Walk the encoded stream: after the two `Const`s and the name
+    // constants, the tuple instructions appear with the exact byte shapes.
+    let find = |needle: &[u8]| {
+        code.windows(needle.len())
+            .position(|w| w == needle)
+            .unwrap_or_else(|| panic!("encoded stream lacks {needle:?}: {code:?}"))
+    };
+    // TupleNew 2: opcode + u16 little-endian 2.
+    assert!(find(&[Opcode::TupleNew as u8, 2, 0]) > 0);
+    // TupleGet / TupleIs: single byte, followed by the next instruction's
+    // opcode (Pop), so the two-byte window [op, Pop] pins operand-lessness.
+    let pop = Opcode::Pop as u8;
+    assert!(find(&[Opcode::TupleGet as u8, pop]) > 0);
+    assert!(find(&[Opcode::TupleIs as u8, pop]) > 0);
+    // TuplePayload 0: opcode + u16 little-endian 0, directly before Return.
+    assert!(find(&[Opcode::TuplePayload as u8, 0, 0, Opcode::Return as u8]) > 0);
+}
+
+#[test]
+fn tuple_projection_opcodes_alone_do_not_lift_the_module_to_v10() {
+    // PLAN §2's trigger set names `TupleNew` only (BYTECODE §5.23: "neither
+    // opcode is a v10 trigger on its own — only `TupleNew` triggers v10"). A module whose MIR carries the projection shapes — `TupleGet`,
+    // `TupleIs`, `TuplePayload` — but no `TupleNew` cannot arise from
+    // source (typeck demands a tuple value first), so the negative side is
+    // pinned at the MIR seam: the hand-built module stays at the v8
+    // baseline (byte-identical posture, 0.0.11 D7 — the version follows
+    // emitted content, not opcode presence in general).
+    let f = main_func(vec![MirBlock {
+        id: BlockId(0),
+        instrs: vec![
+            instr(MirInstrKind::ConstInt(7)),
+            instr(MirInstrKind::ConstInt(1)),
+            instr(MirInstrKind::TupleGet),
+            instr(MirInstrKind::Pop),
+            instr(MirInstrKind::ConstInt(7)),
+            instr(MirInstrKind::TupleIs),
+            instr(MirInstrKind::Pop),
+            instr(MirInstrKind::ConstInt(7)),
+            instr(MirInstrKind::TuplePayload(0)),
+        ],
+        terminator: Terminator::Return,
+    }]);
+    let mir = Mir {
+        structs: Vec::new(),
+        enums: Vec::new(),
+        funcs: vec![f],
+        globals: vec![],
+    };
+    let module = codegen(mir).expect("codegen");
+    assert_eq!(module.version, MODULE_VERSION);
+}
+
+#[test]
+fn tuple_literal_lifts_the_module_to_v10() {
+    // Content-driven (PLAN §2): one `TupleNew` anywhere in the module —
+    // here in `main` — lifts the version to 10, so old readers reject it.
+    let src = "func main(): int {\n    t = (7, 8);\n    t.1\n}\n";
+    let module = compile_full(src);
+    assert_eq!(module.version, MODULE_VERSION_V10);
+    assert_eq!(module.version, 10);
+
+    // The encoded stream round-trips with the v10 version preserved
+    // (READ_VERSIONS accepts it, BYTECODE §9).
+    let bytes = to_bytes(&module);
+    let parsed = from_bytes(&bytes).expect("v10 round trip");
+    assert_eq!(parsed.version, MODULE_VERSION_V10);
+}
+
+#[test]
+fn tuple_read_in_main_lifts_the_module_to_v10() {
+    // The positive end-to-end shape: `t = (7, 8); t.0` lowers to
+    // `TupleNew` + `Const i; TupleGet`, so the module lifts to v10 (the
+    // literal is the trigger; the read rides along).
+    let src = "func main(): int {\n    t = (7, 8);\n    t.0\n}\n";
+    let module = compile_full(src);
+    assert_eq!(module.version, MODULE_VERSION_V10);
+}
+
+#[test]
+fn tuple_in_global_initializer_lifts_the_module_to_v10() {
+    // The merged-module reality (the partial-init precedent): a tuple
+    // literal inside a global initializer is spliced into the synthesized
+    // `__init__`, so it lifts the whole module. A function-body-only scan
+    // would miss it.
+    let src = "t: (int, int) = (3, 4);\nfunc main(): int { t.1 }\n";
+    let module = compile_full(src);
+    assert_eq!(module.version, MODULE_VERSION_V10);
+}
+
+#[test]
+fn struct_tuple_field_encodes_tag_14() {
+    // A-T10 handoff: the A-T05 staging `debug_assert!(false)` arm is
+    // replaced by the real `FieldTypeTag::Tuple = 14` (BYTECODE §5.21 —
+    // a tuple struct field is legal, its elements obey the storable
+    // discipline), so a struct with a tuple field encodes cleanly.
+    let src = "struct P {\n    a: (int, int),\n}\nfunc main(): int {\n    p = P { a: (1, 2) };\n    p.a.0\n}\n";
+    let module = compile_full(src);
+    let s = &module.struct_defs[0];
+    assert_eq!(s.field_types[0] as u8, 14);
+    assert!(matches!(s.field_types[0], FieldTypeTag::Tuple));
+    // The p.a.0 read also encodes TupleGet/TuplePayload shapes; the version
+    // lifted (the literal TupleNew).
+    assert_eq!(module.version, MODULE_VERSION_V10);
+}
+
+#[test]
+fn reader_accepts_every_version_one_through_ten() {
+    // A-T11 widens READ_VERSIONS to {1..10}; the writer emits `version`
+    // verbatim and gates tables on it, so sweeping the version over a
+    // plain module pins the reader to accept all ten without a layout
+    // change (BYTECODE §9) — the v1..9 sweep's extension.
+    let module =
+        compile_full("func add(a: int, b: int): int { a + b }\nfunc main(): int { add(1, 2) }\n");
+    for version in 1u16..=10 {
+        let mut m = module.clone();
+        m.version = version;
+        let parsed = from_bytes(&to_bytes(&m))
+            .unwrap_or_else(|e| panic!("version {version} should decode: {e}"));
+        assert_eq!(parsed.version, version);
+    }
+}

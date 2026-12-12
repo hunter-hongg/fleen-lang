@@ -21,6 +21,13 @@
 >
 > **Status: planning complete, not started.** See `docs/0.1.0/PLAN.md`
 > (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (57 cards).
+>
+> **Implementation progress (board A)**: A-T01–A-T11 are implemented and green
+> (A-T11: the four tuple opcodes encode, verify, and execute — bytecode v10 by
+> the generalized content-driven rule, `TupleNew` only; the tag, the reader,
+> the version gate, the non-serialized `Value::Tuple`, the runtime
+> `TupleIndexOutOfRange`, and the typeck D5 `is_copy` conjunction all landed;
+> `MapSet` / `ChanClose` / `Select` remain boards B/D).
 
 #### Planned — Board A: Tuples (D1–D12)
 - Tuple literal `(e₁, …, eₙ)` with `n ≥ 2`; `(e)` stays grouping (there is no

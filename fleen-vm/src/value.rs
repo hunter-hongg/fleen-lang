@@ -107,7 +107,10 @@ pub enum PayloadKind {
     Bool,
     Str,
     Boxed,
+    /// `Ref` handle read-only borrow. 0.0.4 T08.
     Ref,
+    /// The tuple projection container (0.1.0 A-T11).
+    Tuple,
     Result,
     Struct,
     Arr,
@@ -144,6 +147,7 @@ impl PayloadKind {
             PayloadKind::Cell => "cell",
             PayloadKind::Enum => "enum",
             PayloadKind::Map => "map",
+            PayloadKind::Tuple => "tuple",
         }
     }
 }
@@ -171,6 +175,9 @@ impl Value {
             Value::Cell(_) => PayloadKind::Cell,
             Value::Enum { .. } => PayloadKind::Enum,
             Value::Map(_) => PayloadKind::Map,
+            // 0.1.0 A-T11: the pattern-matching projection container (v10,
+            // runtime-only — never serialized, the Map posture).
+            Value::Tuple(_) => PayloadKind::Tuple,
         }
     }
 }
@@ -212,6 +219,14 @@ pub enum Value {
     /// The derived `PartialEq` compares handles structurally and exists for
     /// tests only; the `Eq` instruction dereferences before comparing.
     Ref { base: u32, slot: u16 },
+    /// The tuple projection container (0.1.0 A-T11, bytecode v10):
+    /// elements in source order. A runtime-only value — never serialized
+    /// (the Map posture: the format has no tuple constant encoding and
+    /// `to_constant` never sees one; the VM is the only producer). Not
+    /// Copy (D2): deep-copied by `clone`, moved by assignment. Produced by
+    /// `TupleNew` and consumed by `TupleGet` / `TupleIs` / `TuplePayload`;
+    /// `Eq`/`Ne` reject it like every other aggregate (D7).
+    Tuple(Box<[Value]>),
     /// `Ok(v)` payload of a `Result` value.
     Ok(Box<Value>),
     /// `Err(e)` payload of a `Result` value.
@@ -371,6 +386,18 @@ impl fmt::Display for Value {
             }
             Value::Ptr(_) => write!(f, "<ptr>"),
             Value::Cell(_) => write!(f, "<cell>"),
+            // The projection container is runtime state, not user-visible
+            // text (A-T11): elements render positionally, like `Struct`.
+            Value::Tuple(elems) => {
+                write!(f, "(")?;
+                for (i, elem) in elems.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{elem}")?;
+                }
+                write!(f, ")")
+            }
         }
     }
 }

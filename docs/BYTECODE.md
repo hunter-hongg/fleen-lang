@@ -1272,6 +1272,16 @@ Constant pool:
       the checker needs an explicit set membership test for `{0xA6..=0xAA, 0xCF, 0xD0}` in any
       v1–v9 module → `BadOpcode` (`docs/0.1.0/TICKETS.md` A-T11 / B-T06 / D-T07). The
       `0xCF` / `0xD0` block **is** above the v2 range and is caught by the range rule.
+      **As-built (A-T11)**: verify implements exactly this — the explicit set test covers the
+      tuple opcodes (`{0xA7..=0xAA}`, new `V10OpcodeInV1V2V3V4V5V6V7V8V9Module` error, same
+      gate pattern as the 0.0.11 `NewMap` gate) and rejects them in every v1–v9 module;
+      version 1 also trips its `V2OpcodeInV1Module` range gate first (ascending gate order).
+      `MapSet` / `ChanClose` / `Select` are boards B/D — when their instructions exist, the
+      set literal grows to `{0xA6..=0xAA, 0xCF, 0xD0}`. Also as-built: `TupleNew`'s `n ≥ 2`
+      check (D1) lives in the walk pass (the parser enforces it on literals; this guards the
+      forged-bytecode route), and `TupleGet`'s stack shape is `pops 2, pushes 1` — the index
+      is a runtime stack value (the A-T10 as-built), so the `0 ≤ i < n` range check is the
+      VM's (`TupleIndexOutOfRange`), not verify's.
 
 ### Per-Instruction Stack Depth Effect (Δdepth)
 
@@ -1317,6 +1327,10 @@ The stack-depth analysis is based on a static table (`n` is the operand count):
 | `EnumNew(enum_id, variant_id)` | `1 − n` (n = `enum_defs[enum_id].variants[variant_id].payload_types.len()`) | n |
 | `EnumIs` | 0 (`e → bool`) | 1 |
 | `EnumPayload` | 0 (`e → p`) | 1 |
+| `TupleNew(n)` | `1 − n` (n = the arity operand) | n |
+| `TupleGet` | −1 (`t i → v`) | 2 |
+| `TupleIs` | 0 (`t → t`) | 1 |
+| `TuplePayload(index)` | 0 (`t → v`) | 1 |
 | `Return` | treated as a path terminator | 1 (the return value is on the stack top) |
 
 > **U07 erratum**: `AllocBox`'s net effect is **0** (`v → b`: the value is replaced by the box),

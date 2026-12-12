@@ -23,7 +23,7 @@ const MAGIC: &[u8; 4] = b"FLNC";
 /// tag lands with it, D7).
 /// The field order and widths of every existing table are unchanged
 /// (BYTECODE.md §9), so a v1 file reads unmodified.
-const READ_VERSIONS: [u16; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const READ_VERSIONS: [u16; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 /// Error produced by `from_bytes`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -360,6 +360,8 @@ fn decode_field_tag(byte: u8) -> Result<FieldTypeTag, FlncError> {
         11 => FieldTypeTag::Range,
         12 => FieldTypeTag::Enum,
         13 => FieldTypeTag::Map,
+        // 0.1.0 A-T11: the tuple tag (§5.21).
+        14 => FieldTypeTag::Tuple,
         t => return Err(FlncError(format!("bad field type tag {t}"))),
     })
 }

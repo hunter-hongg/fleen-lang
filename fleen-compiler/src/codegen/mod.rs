@@ -35,7 +35,13 @@ use crate::lower::mir::{Mir, MirBlock, MirInstr, MirInstrKind};
 /// Version 9 (0.0.11 T05/D7) adds the `NewMap` instruction 0xAF — likewise
 /// **content-driven**: emitted only when at least one `NewMap` was encoded,
 /// else the module stays at its v7/v8 baseline (a map-free module is
-/// byte-identical to 0.0.10 output, D7). Readers accept all nine.
+/// byte-identical to 0.0.10 output, D7). Version 10 (0.1.0 A-T11, PLAN §2)
+/// adds the tuple instructions 0xA7–0xAA and `FieldTypeTag::Tuple = 14` —
+/// likewise **content-driven**: emitted only when at least one v10-trigger
+/// instruction (`TupleNew` today; `MapSet` / `ChanClose` / `Select` are
+/// boards B/D) was encoded, else the module stays at its v7/v8/v9 baseline
+/// (a tuple-free module is byte-identical to 0.0.11 output). Readers
+/// accept all ten.
 pub const MODULE_VERSION: u16 = 8;
 
 /// Bytecode version emitted when at least one `PartialApply` instruction
@@ -48,6 +54,15 @@ pub const MODULE_VERSION_V8: u16 = 8;
 /// is that opcode — no new table, no `FieldTypeTag` layout change beyond
 /// the descriptive `Map = 13` tag (D7).
 pub const MODULE_VERSION_V9: u16 = 9;
+
+/// Bytecode version emitted when at least one v10-trigger instruction was
+/// encoded (0.1.0 A-T11, content-driven bump, PLAN §2). The v10 trigger set
+/// is `MapSet` / `TupleNew` / `ChanClose` / `Select`; only `TupleNew` exists
+/// in MIR today (boards B/D own their instructions), so the scan checks
+/// `TupleNew` and the other three stay in the condition as the shape of
+/// the full rule. The delta from v9 is the tuple opcode group 0xA7–0xAA
+/// plus the `FieldTypeTag::Tuple = 14` tag — no new table.
+pub const MODULE_VERSION_V10: u16 = 10;
 
 /// Lower MIR into a bytecode module.
 ///
@@ -81,6 +96,15 @@ pub fn codegen(mir: Mir) -> Result<Bytecode, CodegenError> {
         || globals.iter().any(|g| instrs_have_partial(&g.init));
     let has_new_map = funcs.iter().any(|f| blocks_have_newmap(&f.blocks))
         || globals.iter().any(|g| instrs_have_newmap(&g.init));
+    // 0.1.0 A-T11 (PLAN §2): the v10 content-driven trigger set is
+    // `MapSet` / `TupleNew` / `ChanClose` / `Select`, decided structurally
+    // over the MIR — **not** by a byte scan of the encoded stream (0.0.11
+    // D7 concern). Only `TupleNew` exists in MIR today (boards B/D own
+    // their instructions' lowering, B-T05/D-T06); when those land, their
+    // variants join the `matches!` here — the trigger set, not the version
+    // constant, is what grows.
+    let has_v10_trigger = funcs.iter().any(|f| blocks_have_v10_trigger(&f.blocks))
+        || globals.iter().any(|g| instrs_have_v10_trigger(&g.init));
 
     let mut pool = ConstPool::new();
 
@@ -198,7 +222,9 @@ pub fn codegen(mir: Mir) -> Result<Bytecode, CodegenError> {
         .collect();
 
     Ok(Module {
-        version: if has_new_map {
+        version: if has_v10_trigger {
+            MODULE_VERSION_V10
+        } else if has_new_map {
             MODULE_VERSION_V9
         } else if has_partial_apply {
             MODULE_VERSION_V8
@@ -237,6 +263,26 @@ fn instrs_have_newmap(instrs: &[MirInstr]) -> bool {
     instrs
         .iter()
         .any(|i| matches!(i.kind, MirInstrKind::NewMap(_)))
+}
+
+/// Whether any instruction in these blocks is a v10 content-driven
+/// trigger (0.1.0 A-T11, PLAN §2): the set is `MapSet` / `TupleNew` /
+/// `ChanClose` / `Select`, but only `TupleNew` exists in MIR today
+/// (`MapSet` is B-T05, `ChanClose`/`Select` are D-T06). Shared by the
+/// function-body scan and the global-initializer scan; structural over
+/// the MIR, never a byte scan of the stream.
+fn is_v10_trigger(kind: &MirInstrKind) -> bool {
+    matches!(kind, MirInstrKind::TupleNew(_))
+}
+
+fn blocks_have_v10_trigger(blocks: &[MirBlock]) -> bool {
+    blocks
+        .iter()
+        .any(|b| b.instrs.iter().any(|i| is_v10_trigger(&i.kind)))
+}
+
+fn instrs_have_v10_trigger(instrs: &[MirInstr]) -> bool {
+    instrs.iter().any(|i| is_v10_trigger(&i.kind))
 }
 
 /// The instruction-level scan backing `blocks_have_partial`; used directly

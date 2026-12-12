@@ -123,6 +123,10 @@ impl Encoder {
             // 0.0.8 T07: the applied-argument count rides as one u8.
             MirInstrKind::PartialApply(k) => self.emit_u8(*k),
             MirInstrKind::NewMap(n) => self.emit_u16(*n),
+            // 0.1.0 A-T11: the tuple group (§5.21–§5.23). `TupleNew` carries
+            // the arity; `TupleGet`/`TupleIs` are operand-less (the `TupleGet`
+            // index is a runtime stack value); `TuplePayload` carries the
+            // compile-time pattern element index (the A-T10 as-built).
             MirInstrKind::BindMatch(slot) => self.emit_u16(*slot),
             // 0.0.3 V02: struct instructions. `SetField*` carry two u16
             // operands (slot/gid + field offset).
@@ -158,6 +162,8 @@ impl Encoder {
             MirInstrKind::CloneGlobal(gid) => self.emit_u16(*gid),
             MirInstrKind::MakeRefLocal(slot) => self.emit_u16(*slot),
             MirInstrKind::AddrOf(place) => self.emit_u16(*place),
+            MirInstrKind::TupleNew(n) => self.emit_u16(*n),
+            MirInstrKind::TuplePayload(idx) => self.emit_u16(*idx),
             _ => {}
         }
         let written = self.code.len() - before;
@@ -301,19 +307,13 @@ fn mir_opcode(kind: &MirInstrKind) -> Result<Opcode, CodegenError> {
         // the version to 8 (content-driven, D13).
         MirInstrKind::PartialApply(_) => Opcode::PartialApply,
         MirInstrKind::NewMap(_) => Opcode::NewMap,
-        // 0.1.0 board A (A-T10): the MIR tuple instructions are lowered, but
-        // their bytecode opcodes (0xA7–0xAA, v10) and `FieldTypeTag::Tuple`
-        // land in A-T11. Rejecting here keeps codegen total and makes the
-        // staging gate loud instead of mis-encoding.
-        MirInstrKind::TupleNew(_)
-        | MirInstrKind::TupleGet
-        | MirInstrKind::TupleIs
-        | MirInstrKind::TuplePayload(_) => {
-            return Err(CodegenError {
-                message: "tuple opcodes (TupleNew/TupleGet/TupleIs/TuplePayload) land in A-T11"
-                    .to_string(),
-            });
-        }
+        // 0.1.0 board A (A-T11): the four tuple instructions encode as the
+        // v10 opcode group 0xA7–0xAA (BYTECODE §5.21–§5.23). `TupleNew`
+        // lifts the module version to 10 (content-driven, PLAN §2).
+        MirInstrKind::TupleNew(_) => Opcode::TupleNew,
+        MirInstrKind::TupleGet => Opcode::TupleGet,
+        MirInstrKind::TupleIs => Opcode::TupleIs,
+        MirInstrKind::TuplePayload(_) => Opcode::TuplePayload,
     };
     Ok(op)
 }
