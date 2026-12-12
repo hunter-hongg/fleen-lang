@@ -6,10 +6,10 @@
 > a card may reopen one only by adding a new decision entry, not by editing it
 > silently. D33 (board A post-plan revision) is the one such entry so far.
 >
-> **Status**: planning complete; A-T01–A-T08 done (AST, parser, resolver,
+> **Status**: planning complete; A-T01–A-T09 done (AST, parser, resolver,
 > typeck — tuple type, positional field index, `is_copy`, destructuring
-> statements, refutable-pattern rejection, `==` / `as string` rejections);
-> **A-T09 is the next card**.
+> statements, refutable-pattern rejection, `==` / `as string` rejections,
+> tuple-in-map K/V slot checks); **A-T10 is the next card**.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -312,8 +312,9 @@
   cards so the tuple surface is coherent): D7 `==` / `!=` →
   `EqNotComparable`, D8 `as string` → `ToStrUnsupported`, and the D9 map-key
   fixture (`tuple_as_map_key.fln`, verified to report
-  `MapKeyNotComparable`). A-T08/A-T09 remain open for their remaining scope
-  (destructuring typeck, refutable-pattern rejection, map-value check).
+  `MapKeyNotComparable`). A-T08's scope (destructuring typeck, refutable-
+  pattern rejection) is done; A-T09's scope (the D9 map-value `MapValueNotOwned`
+  check) is done.
 
 ### A-T08 — Typeck: tuple typing + `==` and `as string` rejections
 
@@ -353,13 +354,34 @@
   The fixture `destructure_refutable.fln` carries its `expect-typeck:`
   directive; the TICKETS A-T13 checkbox is the A-T13 card's to close.
 
-### A-T09 — Typeck: tuple in map K/V slots
+### A-T09 — Typeck: tuple in map K/V slots — **DONE**
 
-- [ ] Tuple as map **key** → `MapKeyNotComparable` (the whitelist
-      `{int, bool, string}` is unchanged, D9).
-- [ ] Tuple as map **value** → accepted iff every element is Copy; otherwise
+- [x] Tuple as map **key** → `MapKeyNotComparable` (the whitelist
+      `{int, bool, string}` is unchanged, D9). Verified: `check_map_key`
+      already rejects any type outside the whitelist, including tuples.
+      Fixture: `tests/typeck/invalid/tuple_as_map_key.fln` (landed with
+      A-T07's D9 pull-forward).
+- [x] Tuple as map **value** → accepted iff every element is Copy; otherwise
       `MapValueNotOwned` (D9). The element-Copy check reuses the D5
-      `is_copy` rule.
+      `is_copy` conjunction rule (`Type::is_copy` on the tuple type).
+      The check lives in `check_map_value_storable` (the shared seal that
+      runs at type annotation, literal inference, and `m[k]` read routes),
+      so all four call sites are covered.
+
+  **As-built (this commit)**: `MapValueNotOwned { found: Type }` added to
+  `TypeckErrorKind` (the D9 diagnostic, named after the value slot's
+  requirement — a map read deep-copies, so the value must be Copy-safe).
+  The tuple arm in `check_map_value_storable` uses `Type::is_copy` on the
+  element list (the D5 conjunction, already implemented by A-T07).
+  The `contains_*` walk does NOT descend into `Type::Tuple`, so a tuple
+  wrapping a `Future`/`channel`/`ptr` element is caught here (not by the
+  three existing storable checks) — the diagnostic is `MapValueNotOwned`
+  in every case, not `FutureNotStorable` etc.
+  12 new unit tests in `typeck/tests.rs` (annotation + literal + read
+  routes, all-Copy accepted, each non-Copy element type rejected);
+  1 new fixture `tests/typeck/invalid/tuple_owned_in_map.fln`.
+  `cargo clippy -p fleen-compiler -- -D warnings` and `cargo fmt --check`
+  clean; full test suite green.
 
 ### A-T10 — Lower: `TupleNew` / `TupleGet`; tuple pattern attempt chain
 
@@ -404,20 +426,20 @@
 
 ### A-T13 — Tuple invalid fixtures
 
-- [ ] `tests/typeck/invalid/tuple_eq.fln` (`EqNotComparable`).
-- [ ] `tests/typeck/invalid/tuple_tostring.fln` (`ToStrUnsupported`).
-- [ ] `tests/typeck/invalid/tuple_as_map_key.fln` (`MapKeyNotComparable`).
-- [ ] `tests/typeck/invalid/tuple_index_oob.fln` (`TupleIndexOutOfRange`).
-- [ ] `tests/typeck/invalid/tuple_bad_field.fln` (named access `t.x` — the
+- [x] `tests/typeck/invalid/tuple_eq.fln` (`EqNotComparable`).
+- [x] `tests/typeck/invalid/tuple_tostring.fln` (`ToStrUnsupported`).
+- [x] `tests/typeck/invalid/tuple_as_map_key.fln` (`MapKeyNotComparable`).
+- [x] `tests/typeck/invalid/tuple_index_oob.fln` (`TupleIndexOutOfRange`).
+- [x] `tests/typeck/invalid/tuple_bad_field.fln` (named access `t.x` — the
       diagnostic is the field-not-found form, not `TupleIndexOutOfRange`).
-- [ ] `tests/typeck/invalid/tuple_owned_in_map.fln`
+- [x] `tests/typeck/invalid/tuple_owned_in_map.fln`
       (`MapValueNotOwned`).
 - [ ] `tests/parser/invalid/tuple_single.fln` (`(1)` is grouping, not a
       one-tuple — the fixture asserts `(1)` still means "the expression `1`").
-- [ ] `tests/resolver/invalid/destructure_dup.fln` (`DuplicateBinding`).
-- [ ] `tests/resolver/invalid/destructure_mixed.fln`
+- [x] `tests/resolver/invalid/destructure_dup.fln` (`DuplicateBinding`).
+- [x] `tests/resolver/invalid/destructure_mixed.fln`
       (`DestructureMixedNewExisting`).
-- [ ] `tests/typeck/invalid/destructure_refutable.fln`
+- [x] `tests/typeck/invalid/destructure_refutable.fln`
       (`NonExhaustiveDestructure` — a refutable enum pattern in a
       destructuring binding).
 

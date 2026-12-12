@@ -4382,6 +4382,130 @@ fn map_type_annotation_rejects_a_foreign_value_type() {
 // above — the literal is now a real map at the typeck level, and T05 lands
 // the lowering / access opcodes.)
 
+// ========== 0.1.0 board A (A-T09/D9): tuple in map K/V slots ==========
+
+#[test]
+fn map_value_rejects_owned_tuple_elements() {
+    // D9: a tuple in the V slot is accepted iff every element is Copy.
+    // `string` is not Copy, so `(int, string)` is rejected.
+    let errs = compile_err("func f(m: map[int, (int, string)]): int { 0 }");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
+        "expected MapValueNotOwned for `(int, string)` value, got {errs:?}"
+    );
+}
+
+#[test]
+fn map_value_rejects_array_in_tuple() {
+    // D9: `[T]` is always owned (0.0.3 D3), so `(int, [int])` is rejected.
+    let errs = compile_err("func f(m: map[int, (int, [int])]): int { 0 }");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
+        "expected MapValueNotOwned for `(int, [int])` value, got {errs:?}"
+    );
+}
+
+#[test]
+fn map_value_rejects_box_in_tuple() {
+    // D9: `box<T>` is not Copy, so `(int, box<int>)` is rejected.
+    let errs = compile_err("func f(m: map[int, (int, box<int>)]): int { 0 }");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
+        "expected MapValueNotOwned for `(int, box<int>)` value, got {errs:?}"
+    );
+}
+
+#[test]
+fn map_value_rejects_future_in_tuple() {
+    // D9: `Future<T>` is not Copy, so `(int, Future<int>)` is rejected.
+    let errs = compile_err("func f(m: map[int, (int, Future<int>)]): int { 0 }");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
+        "expected MapValueNotOwned for `(int, Future<int>)` value, got {errs:?}"
+    );
+}
+
+#[test]
+fn map_value_rejects_channel_in_tuple() {
+    // D9: `channel<T>` is not Copy, so `(int, channel<int>)` is rejected.
+    let errs = compile_err("func f(m: map[int, (int, channel<int>)]): int { 0 }");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
+        "expected MapValueNotOwned for `(int, channel<int>)` value, got {errs:?}"
+    );
+}
+
+#[test]
+fn map_value_rejects_ptr_in_tuple() {
+    // D9: `ptr<T>` is not Copy, so `(int, ptr<int>)` is rejected.
+    let errs = compile_err("func f(m: map[int, (int, ptr<int>)]): int { 0 }");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
+        "expected MapValueNotOwned for `(int, ptr<int>)` value, got {errs:?}"
+    );
+}
+
+#[test]
+fn map_value_accepts_all_copy_tuple() {
+    // D9: a tuple of all-Copy elements (`int`, `float`, `bool`) is accepted
+    // in the V slot.
+    compile_ok("func f(m: map[int, (int, float, bool)]): int { 0 }");
+}
+
+#[test]
+fn map_value_accepts_copy_result_in_tuple() {
+    // D9: `Result[int, float]` is Copy (both elements Copy), so
+    // `(int, Result[int, float])` is accepted.
+    compile_ok("func f(m: map[int, (int, Result[int, float])]): int { 0 }");
+}
+
+#[test]
+fn map_literal_value_rejects_owned_tuple() {
+    // D9 at the literal site: a map literal with a non-Copy tuple value
+    // reports `MapValueNotOwned`.
+    let errs = compile_err("func f(): int { m = map { 1 -> (1, \"a\") }; 0 }");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
+        "expected MapValueNotOwned for literal `(1, \"a\")` value, got {errs:?}"
+    );
+}
+
+#[test]
+fn map_literal_value_accepts_copy_tuple() {
+    // D9 at the literal site: a map literal with an all-Copy tuple value
+    // typechecks cleanly.
+    let hir = compile_ok("func f(): int { m = map { 1 -> (1, 2) }; 0 }");
+    // The local `m` should be `map[int, (int, int)]`.
+    let _ = hir;
+}
+
+#[test]
+fn map_key_rejects_tuple() {
+    // D9: the key whitelist `{int, bool, string}` is unchanged — a tuple key
+    // is `MapKeyNotComparable` (not a new diagnostic).
+    let errs = compile_err("func f(m: map[(int, int), int]): int { 0 }");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MapKeyNotComparable { .. })),
+        "expected MapKeyNotComparable for tuple key, got {errs:?}"
+    );
+}
+
 // ========== 0.0.11 T04: `m[k]` access through `index_suffix` ==========
 
 #[test]

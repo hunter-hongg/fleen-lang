@@ -1,0 +1,8 @@
+// 0.1.0 board A (A-T09/D9): a tuple with a non-Copy element cannot be a map
+// value. `string` is not Copy, so `(int, string)` is rejected with
+// `MapValueNotOwned` (the D5 conjunction rule: a tuple is Copy iff every
+// element is Copy). The fix is to use an all-Copy tuple.
+func main(): unit {
+    m: map[int, (int, string)] = map { 1 -> (1, "a") };
+}
+// expect-typeck: MapValueNotOwned

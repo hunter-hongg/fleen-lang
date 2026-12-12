@@ -1244,6 +1244,10 @@ impl TypeChecker {
     /// (`m[k]`) deep-copies the value, so a Future value would fork a
     /// suspended frame, a channel value would alias the shared buffer, and a
     /// pointer value would hand out aliasing access in safe code.
+    ///
+    /// 0.1.0 board A (A-T09/D9): a tuple in the `V` slot is accepted iff
+    /// every element is Copy (the D5 conjunction). A non-Copy element makes
+    /// the deep-copy-on-read unsound, reported as `MapValueNotOwned`.
     fn check_map_value_storable(&mut self, ty: &Type, span: Span) -> Result<(), ()> {
         // A map value is a full value position: the same contains_* seal a
         // struct field / array element / box cell applies (D6). The
@@ -1260,6 +1264,21 @@ impl TypeChecker {
         }
         if ty.contains_ptr() {
             self.add_error(TypeckErrorKind::PtrNotStorable, span);
+            return Err(());
+        }
+        // D9 (0.1.0 board A): a tuple in the V slot is accepted iff every
+        // element is Copy (the D5 conjunction, `Type::is_copy`). The
+        // `contains_*` walk above does NOT descend into `Type::Tuple`, so
+        // a tuple wrapping a non-Copy element (e.g. `string`, `[int]`,
+        // `box<int>`, `Future<int>`, `channel<int>`, `ptr<int>`) would
+        // slip through the three checks — this arm closes that gap.
+        if let Type::Tuple(elems) = ty
+            && !elems.iter().all(Type::is_copy)
+        {
+            self.add_error(
+                TypeckErrorKind::MapValueNotOwned { found: ty.clone() },
+                span,
+            );
             return Err(());
         }
         Ok(())

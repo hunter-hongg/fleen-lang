@@ -352,6 +352,12 @@ pub enum TypeckErrorKind {
     /// A later map-literal value does not match the value type established
     /// by the first value (or by the annotation) — 0.0.11 T03.
     MapValueTypeMismatch { expected: Type, found: Type },
+    /// A map value slot contains a tuple with a non-Copy element
+    /// (0.1.0 board A, A-T09/D9): a map read (`m[k]`) deep-copies the
+    /// value, so a non-Copy element (e.g. `string`, `[T]`, `box<T>`,
+    /// `Future<T>`, `channel<T>`, `ptr<T>`) would be unsound. The fix is
+    /// to make every element Copy (the D5 conjunction rule).
+    MapValueNotOwned { found: Type },
 }
 
 impl TypeckErrorKind {
@@ -921,6 +927,16 @@ impl TypeckErrorKind {
                     f,
                     "map values must have one uniform type: expected `{}`, found `{}`",
                     expected.name_with(curry),
+                    found.name_with(curry)
+                )
+            }
+            TypeckErrorKind::MapValueNotOwned { found } => {
+                write!(
+                    f,
+                    "map value type `{}` is not owned — a tuple value in the `V` slot \"
+                     must have every element Copy (the D5 conjunction rule); \"
+                     non-Copy elements (`string`, `[T]`, `box<T>`, `Future<T>`, \"
+                     `channel<T>`, `ptr<T>`) would make a map read unsound",
                     found.name_with(curry)
                 )
             }
