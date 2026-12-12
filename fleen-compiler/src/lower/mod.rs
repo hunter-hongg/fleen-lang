@@ -1079,6 +1079,19 @@ impl<'a> FnBodyCx<'a> {
                 // block (see `lower_loop_jump`).
                 TypedStmtHir::Break(_) => self.lower_loop_jump(fb, false),
                 TypedStmtHir::Continue(_) => self.lower_loop_jump(fb, true),
+                // 0.1.0 board A (A-T08): the destructuring statement has
+                // passed typeck, but its opcode lowering is A-T12 — emit a
+                // `Unit` placeholder followed by `Pop` so the block's stack
+                // stays balanced (the statement produces no value, exactly
+                // like a `x = e;` expression statement's RHS). The compile
+                // is total, so a valid destructuring program reaches
+                // codegen/verify/VM and runs to completion (the pattern is
+                // simply not yet applied). A-T12 replaces this arm with
+                // the real per-element read / write sequence.
+                TypedStmtHir::Destructure { span, .. } => {
+                    fb.emit(MirInstr::new(MirInstrKind::Unit, *span));
+                    fb.emit(MirInstr::new(MirInstrKind::Pop, *span));
+                }
                 TypedStmtHir::Error => {}
             }
         }

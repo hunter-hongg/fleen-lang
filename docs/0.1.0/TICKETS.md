@@ -6,9 +6,10 @@
 > a card may reopen one only by adding a new decision entry, not by editing it
 > silently. D33 (board A post-plan revision) is the one such entry so far.
 >
-> **Status**: planning complete; A-T01–A-T07 done (AST, parser, resolver,
-> typeck — tuple type, positional field index, `is_copy`); **A-T08 is the next
-> card**.
+> **Status**: planning complete; A-T01–A-T08 done (AST, parser, resolver,
+> typeck — tuple type, positional field index, `is_copy`, destructuring
+> statements, refutable-pattern rejection, `==` / `as string` rejections);
+> **A-T09 is the next card**.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -316,21 +317,41 @@
 
 ### A-T08 — Typeck: tuple typing + `==` and `as string` rejections
 
-- [ ] Typeck the destructuring statement the resolver emits (A-T05's
+- [x] Typeck the destructuring statement the resolver emits (A-T05's
       placeholder is "destructuring bindings … not supported yet"): unify each
       pattern position against the value's element type (a tuple arity
       mismatch is `ArityMismatch`); each element's ownership follows D6
       (Copy → copy; owned → deep copy) for the `Bind` form and is a plain
-      assignment for the `Assign` form (D33).
-- [ ] Reject a refutable pattern at the statement position —
+      assignment for the `Assign` form (D33). *As-built*: `TypedStmtHir::Destructure`
+      walks the value (a non-tail read), then marks each `Bind`-form binding
+      alive via `pattern_bindings`; the `Assign`-form targets are already tracked
+      and stay a sound conservative read. Tuple patterns in `choose` now
+      exercise the element patterns against the scrutinee's element types, and
+      `patterns_are_total` + `check_exhaustiveness` handle tuple scrutinees.
+- [x] Reject a refutable pattern at the statement position —
       `NonExhaustiveDestructure` (D11), the check A-T06's record attributes
       here. `(1, a) = t;` and `(Some(a), b) = t;` are the two shapes; the
       fixture is `tests/typeck/invalid/destructure_refutable.fln` (A-T13).
-- [ ] `==` on a tuple → `EqNotComparable` (D7); hint: "deep equality
-      arrives with 0.1.1".
-- [ ] `as string` on a tuple → `ToStrUnsupported` (D8); also rejected as
+- [x] `==` on a tuple → `EqNotComparable` (D7); hint: "deep equality
+      arrives with 0.1.1". Fixture: `tests/typeck/invalid/tuple_eq.fln`.
+- [x] `as string` on a tuple → `ToStrUnsupported` (D8); also rejected as
       an interpolation operand (`InterpUnsupportedType`, 0.0.10 D5
-      extension).
+      extension). Fixture: `tests/typeck/invalid/tuple_tostring.fln`.
+
+  **As-built (2026-12-10)**: `TypedStmtHir::Destructure` consumes the resolver's
+  `mode` field (D11 `Bind` / D33 `Assign`) — the typeck arm now matches it
+  instead of using `..` (the A-T06 record's "typeck still matches with `..`"
+  note is obsolete from this card on). `pattern_is_refutable` treats
+  `PatternHir::Error` as refutable (one whose shape parse-recovery could not
+  establish must not be accepted into the statement); `patterns_are_total`
+  gained a shared `non_tuple_pattern_is_total` fallthrough (factored out of
+  the duplicated `_` arm, the 0.1.0 A-T08 review's Duplicated-Code finding)
+  plus a `Type::Tuple` arm so tuple scrutinees in `choose` exhaust against
+  their element types. The SPEC §11 `expect()` sweep found the two residual
+  `.expect("one-element …")` calls at `parser/mod.rs:1570` / `parser/expr.rs:902`
+  (both now `let...else` slice patterns — see LESSON.md L13 follow-up).
+  The fixture `destructure_refutable.fln` carries its `expect-typeck:`
+  directive; the TICKETS A-T13 checkbox is the A-T13 card's to close.
 
 ### A-T09 — Typeck: tuple in map K/V slots
 

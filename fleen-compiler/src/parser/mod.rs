@@ -1562,16 +1562,15 @@ impl Parser {
                         return Ok(ast::Type::Base(ast::BaseType::Unit));
                     } else if params.len() == 1 {
                         // Exactly one element: a grouping, not a tuple
-                        // (D2/D3) — collapse to the inner type. `first().cloned()`
-                        // instead of `pop().expect(...)` (SPEC §11: no `expect`
-                        // in non-test code; the length guard above makes the
-                        // element always present, but `first()` states that
-                        // without a panic-prone call).
-                        return Ok(params
-                            .first()
-                            .cloned()
-                            .expect("one-element grouping")
-                            .clone());
+                        // (D2/D3) — collapse to the inner type. The
+                        // `let...else` makes the single-element invariant
+                        // structural (SPEC §11: no `expect` / `unwrap` in
+                        // non-test code; the length guard above makes the
+                        // pattern total).
+                        let [only] = params.as_slice() else {
+                            unreachable!("guarded by len == 1");
+                        };
+                        return Ok(only.clone());
                     } else {
                         return Ok(ast::Type::Tuple(params));
                     }

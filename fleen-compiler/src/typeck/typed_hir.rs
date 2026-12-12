@@ -734,6 +734,18 @@ pub enum TypedStmtHir {
     /// `continue` statement (0.0.9 T03, D4): jump to the innermost loop's
     /// next-iteration edge. Same shape as [`TypedStmtHir::Break`].
     Continue(Span),
+    /// `(p₁, …, pₙ) = expr;` — destructuring binding or assignment (0.1.0
+    /// board A, A-T08). Each pattern position was unified against the
+    /// matching tuple element's type; `mode` is the resolver's whole-pattern
+    /// classification (`Bind` = fresh bindings, `Assign` = writes into
+    /// pre-bound slots, D11/D33). Lowering emits one field read per position
+    /// (A-T12); the construction opcodes are A-T10.
+    Destructure {
+        pattern: Box<TypedPatternHir>,
+        value: Box<TypedExprHir>,
+        mode: DestructureMode,
+        span: Span,
+    },
     Error,
 }
 

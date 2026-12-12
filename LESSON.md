@@ -438,11 +438,17 @@ the resolver arm and the placeholder arms' owning ticket.
 comments in the resolver / typeck / lower / codegen staging arms to name the
 owning cards (A-T07 / A-T08 / A-T10 / A-T11 / A-T12), and the SPEC §11
 `expect()` sweep found the one remaining `expect(params.pop())` at
-`parser/mod.rs:1564` (now `params.first().cloned().expect("one-element
-grouping")` — a length-guarded panic, the `params.first()` idiom already in
-the file). The as-built record in `docs/0.1.0/TICKETS.md` A-T05 now
-reflects both sides of the commit (the AST shapes *and* the semantic-phase
-arms).
+`parser/mod.rs:1564` (rewritten as a length-guarded `let...else` slice
+pattern — `let [only] = params.as_slice() else { unreachable!(…) }` — so
+the invariant is structural, not a panic-prone call).
+
+**Follow-up (2026-12-10, A-T08 review):** the A-T08 two-axis review found
+that the `let...else` rewrite was *documented* in the as-built record but
+the panic-prone `.expect("one-element grouping")` / `.expect("one-element
+pattern")` calls were left in place at `parser/mod.rs:1570` and
+`parser/expr.rs:902`, contradicting this lesson's own "closed when"
+clause (no `expect()` in non-test code outside a documented invariant).
+Both are now `let...else` slice patterns; the sweep is genuinely clean.
 
 ---
 
@@ -478,11 +484,16 @@ say so.
   affected files (`git show <sha> -- fleen-compiler/src`) and confirm
   the as-built note mentions every file the commit actually changed.
 - The SPEC §11 `expect()` sweep is a good gate: any `expect()` in
-  non-test code is a SPEC §11 violation and must be either a `debug_!
-  ` assertion (invariant) or a length-guarded panic with a comment
-  naming the invariant.
+  non-test code is a SPEC §11 violation and must be replaced with a
+  `let...else` slice pattern (the invariant made structural) or a
+  `debug_assert!` — not a length-guarded `.expect()` panic, which keeps
+  the panic-prone call in place even when the guard makes it
+  unreachable.
 
 **Closed when**: an as-built record lists every file the ticket's commit
 actually changed, and the SPEC §11 `expect()` sweep finds no remaining
 `expect()` / `unwrap()` / `panic!` in non-test code outside the
-documented invariant (the length-guarded `params.first()` idiom).
+documented invariant — verified on 2026-12-10 (the A-T08 review found
+the two residual `.expect("one-element …")` calls still in place at
+`parser/mod.rs:1570` / `parser/expr.rs:902`, now rewritten as
+`let...else` slice patterns).

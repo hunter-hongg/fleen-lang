@@ -97,6 +97,12 @@ pub enum TypeckErrorKind {
     UnhandledResult { ty: Type },
     /// `Ok`/`Err` pattern used on a non-Result scrutinee.
     PatternTypeMismatch { pattern: &'static str, found: Type },
+    /// 0.1.0 board A (A-T08, D11): a destructuring statement
+    /// `(p₁, …, pₙ) = expr;` uses a pattern that can fail at runtime — a
+    /// literal, an enum pattern with a payload, or an or-pattern without an
+    /// irrefutable alternative. Destructuring only accepts irrefutable
+    /// patterns; use `choose` for the refutable case.
+    NonExhaustiveDestructure { ty: Type },
     /// 0.0.6 T05: an enum-variant pattern `Variant(..)` that does not match
     /// the scrutinee — either the scrutinee is not an enum, or it names a
     /// variant the scrutinee's enum does not declare.
@@ -551,6 +557,15 @@ impl TypeckErrorKind {
                     "`{pattern}` pattern requires a matching scrutinee, \
                      found `{}`",
                     found.name_with(curry)
+                )
+            }
+            TypeckErrorKind::NonExhaustiveDestructure { ty } => {
+                write!(
+                    f,
+                    "destructuring statement's pattern can fail against `{}`; \
+                     help: destructuring accepts only irrefutable patterns — \
+                     use `choose` for the refutable case",
+                    ty.name_with(curry)
                 )
             }
             TypeckErrorKind::EnumPatternMismatch { variant, found } => {

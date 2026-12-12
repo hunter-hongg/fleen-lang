@@ -1,0 +1,13 @@
+// 0.1.0 board A / A-T08 (D11): destructuring accepts only irrefutable
+// patterns. A payload-bearing enum pattern (`Some(a)`) can fail at runtime,
+// so a destructuring statement that uses one is NonExhaustiveDestructure —
+// the same posture as 0.0.7's "guarded arms never count" in the choose
+// exhaustiveness check, applied to the statement form.
+enum Option<T> { Some(T), None, }
+
+func main(): int {
+    o = Option.Some(1);
+    (Some(a), b) = (o, 2);
+    0
+}
+// expect-typeck: NonExhaustiveDestructure

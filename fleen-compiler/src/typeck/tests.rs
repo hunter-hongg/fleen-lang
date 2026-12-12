@@ -4627,3 +4627,135 @@ fn chained_index_without_question_outside_result_fn_is_rejected() {
         "expected the bare chain to stay Result[…], got {errs:?}"
     );
 }
+
+// ========== 0.1.0 board A / A-T08: destructuring statements & tuple patterns
+
+#[test]
+fn destructuring_binds_each_element_to_its_tuple_slot_type() {
+    // D11: `(a, b) = (1, "hi");` binds `a: int` and `b: string` — each
+    // position was unified against the matching tuple element's type. The
+    // `a + 1` body succeeds only if `a` really carries `int`.
+    // (Construction lowering is A-T10, so the source reaches typeck but the
+    // backend still rejects the tuple literal until A-T10 lands; we assert
+    // at the typeck stage here.)
+    let hir = compile_ok("func main(): int {\n    t = (1, \"hi\");\n    (a, b) = t;\n    a + 1\n}");
+    assert!(!hir.items.is_empty());
+}
+
+#[test]
+fn destructuring_arity_mismatch_is_arity() {
+    // D11: the tuple pattern spells out one position per element; a pattern
+    // with the wrong number of positions is an `ArityMismatch`.
+    let errs =
+        compile_err("func main(): int {\n    t = (1, \"hi\");\n    (a, b, c) = t;\n    0\n}");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::ArityMismatch { .. })),
+        "expected ArityMismatch, got {errs:?}"
+    );
+}
+
+#[test]
+fn destructuring_refutable_enum_pattern_rejected() {
+    // D11: destructuring accepts only irrefutable patterns; an enum pattern
+    // with payloads (`Some(a)`) can fail at runtime, so a destructuring
+    // statement using it is `NonExhaustiveDestructure` — reported at the
+    // statement's span (one diagnostic, not a cascade).
+    let errs = compile_err(
+        "enum Option<T> { Some(T), None, }\n\
+         func main(): int {\n    o = Option.Some(1);\n    (Some(a), b) = (o, 2);\n    0\n}",
+    );
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::NonExhaustiveDestructure { .. })),
+        "expected NonExhaustiveDestructure, got {errs:?}"
+    );
+}
+
+#[test]
+fn destructuring_refutable_literal_pattern_rejected() {
+    // D11: a literal pattern in a destructuring statement can fail (a
+    // non-matching int), so it is refutable too.
+    let errs = compile_err("func main(): int {\n    (1, b) = (1, 2);\n    0\n}");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::NonExhaustiveDestructure { .. })),
+        "expected NonExhaustiveDestructure, got {errs:?}"
+    );
+}
+
+#[test]
+fn destructuring_type_guard_is_refutable() {
+    // D11: even a syntactically total type guard is an explicit constraint
+    // at the pattern position, so a destructuring statement carrying one is
+    // refutable (same posture as 0.0.7's "guarded arms never count" in the
+    // exhaustiveness check).
+    let errs = compile_err("func main(): int {\n    (x: int, b) = (1, 2);\n    0\n}");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::NonExhaustiveDestructure { .. })),
+        "expected NonExhaustiveDestructure, got {errs:?}"
+    );
+}
+
+#[test]
+fn destructuring_assign_form_runs_typeck_total() {
+    // D33: `(a, b) = existing;` is the assignment form when every name is
+    // already bound here. Typeck still runs the arity + element unification
+    // (the compile is total), so a well-formed assign-form statement
+    // typechecks (no `UnsupportedFeature` placeholder) — the per-binding
+    // type verification is A-T08's next step.
+    let hir = compile_ok(
+        "func main(): int {\n    a = 1;\n    b = 2;\n    (a, b) = (3, 4);\n    a + b\n}",
+    );
+    assert!(!hir.items.is_empty());
+}
+
+#[test]
+fn tuple_pattern_in_choose_is_now_typed() {
+    // A-T08: the tuple pattern arm was previously a placeholder that
+    // reported `UnsupportedFeature`; now it types element patterns against
+    // the scrutinee's element types. A well-formed tuple pattern in a
+    // `choose` arm on a tuple scrutinee typechecks (no `Unsupported`).
+    let hir = compile_ok(
+        "func main(): int {\n    t = (1, \"hi\");\n    choose t {\n        when (a, b) { a }\n    }\n}",
+    );
+    assert!(!hir.items.is_empty());
+}
+
+#[test]
+fn tuple_pattern_in_choose_arity_mismatch_is_rejected() {
+    // Tuple arity is part of the type; a pattern with the wrong number of
+    // positions on a tuple scrutinee is `ArityMismatch`.
+    let errs = compile_err(
+        "func main(): int {\n    t: (int, string) = (1, \"hi\");\n    choose t {\n        when (a, b, c) { a }\n    }\n}",
+    );
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::ArityMismatch { .. })),
+        "expected ArityMismatch, got {errs:?}"
+    );
+}
+
+#[test]
+fn tuple_pattern_on_non_tuple_scrutinee_is_pattern_type_mismatch() {
+    // The 0.0.6 T05 posture: a non-tuple scrutinee against a tuple pattern
+    // names the shape (`tuple`) and the value's type.
+    let errs =
+        compile_err("func main(): int {\n    choose 42 {\n        when (a, b) { a }\n    }\n}");
+    assert!(
+        err_kinds(&errs).iter().any(|k| matches!(
+            k,
+            TypeckErrorKind::PatternTypeMismatch {
+                pattern: "tuple",
+                ..
+            }
+        )),
+        "expected PatternTypeMismatch {{ pattern: \"tuple\" }}, got {errs:?}"
+    );
+}

@@ -248,6 +248,34 @@ impl<'a> Cx<'a> {
             // set of paths that reach later statements.
             TypedStmtHir::Break(_) => {}
             TypedStmtHir::Continue(_) => {}
+            // 0.1.0 board A (A-T08): a destructuring statement produces its
+            // value in a non-tail (stored-into-slots) position, and each
+            // fresh `Bind`-form binding becomes an `Alive` place (the read
+            // the statement performs on the value is a copy per position).
+            // `Assign`-form targets were declared earlier and are already
+            // tracked — the Ident walk below treats them as reads, which
+            // is the sound conservative posture (D33 lets the statement
+            // re-assign them, so a `Moved` state here is a real use of a
+            // moved value). A-T12's real lowering refines these semantics
+            // if needed; the total-failure rule does not change.
+            TypedStmtHir::Destructure { pattern, value, .. } => {
+                self.walk_expr(value, false);
+                // Each fresh `Bind`-form binding becomes an `Alive` place
+                // (mirrors `walk_var_binding`'s fall-through). For
+                // `Assign`-form targets the re-assignment re-arms the
+                // binding too — same sound posture as a plain `x = e`
+                // rebind (D33 lets the statement re-assign a previously
+                // moved binding, mirroring the whole-statement classification).
+                // The `TypedPatternHir::Tuple` arm of `pattern_bindings`
+                // recurses into element patterns, so nested names are
+                // collected in source order.
+                let mut ids = Vec::new();
+                pattern_bindings(pattern, &mut ids);
+                for id in ids {
+                    self.state.remove(&id);
+                    self.declared.insert(id);
+                }
+            }
             TypedStmtHir::Error => {}
         }
     }

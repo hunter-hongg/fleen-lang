@@ -99,6 +99,15 @@ fn collect_block(alloc: &mut SlotAlloc, block: &TypedBlockHir) {
             // 0.0.9 T03 (D4): `break` / `continue` reference no bindings.
             TypedStmtHir::Break(_) => {}
             TypedStmtHir::Continue(_) => {}
+            // 0.1.0 board A (A-T08): a destructuring statement needs the
+            // value's temporary (for A-T12's lowering), plus one slot per
+            // fresh pattern binding. `Assign`-form targets already have
+            // slots from their earlier declaration; `slot_for` is
+            // idempotent, so the same call is safe on both forms.
+            TypedStmtHir::Destructure { pattern, value, .. } => {
+                collect_expr(alloc, value);
+                collect_pattern_slots(alloc, pattern);
+            }
             TypedStmtHir::Error => {}
         }
     }

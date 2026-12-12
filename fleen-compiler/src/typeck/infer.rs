@@ -275,12 +275,13 @@ fn collect_pattern_bindings_into(p: &TypedPatternHir, out: &mut Vec<(String, Typ
                 collect_pattern_bindings_into(alt, out);
             }
         }
-        // 0.1.0 board A (A-T05): a tuple pattern's bindings are the union of
-        // its elements' (each element typechecked against the tuple's element
-        // type in A-T08, with the binding/ownership rules there too); here
-        // the recursion collects them in source order, and the real per-
-        // element lowering is A-T12 (construction opcodes in A-T10).
         TypedPatternHir::Tuple(elems, _) => {
+            // A-T08: tuple patterns are expanded element-wise by the
+            // typeck-pattern / coverage paths before the scan runs, so a
+            // `TypedPatternHir::Tuple` reaching this arm unexpanded is a
+            // typeck bug — a hidden wildcard would silently mark the pattern
+            // total. (Recursion keeps the walk total in the meantime; the
+            // element pattern either already expanded or is a bare binding.)
             for e in elems {
                 collect_pattern_bindings_into(e, out);
             }
@@ -317,13 +318,9 @@ fn for_each_binding_mut(p: &mut TypedPatternHir, f: &mut impl FnMut(&str, &mut B
                 for_each_binding_mut(alt, f);
             }
         }
-        // 0.1.0 board A (A-T05): recurse into the tuple's elements so every
-        // binding (including one inside a tuple pattern) gets its slot id.
-        // (The walk is A-T05's; the real binding/ownership typing that would
-        // make a valid tuple-pattern source reach here is A-T08, with the
-        // per-element destructure lowering in A-T12 and the construction
-        // opcodes in A-T10.)
         TypedPatternHir::Tuple(elems, _) => {
+            // A-T08: tuple patterns are fully expanded by the time this walk
+            // runs; recursing keeps every element binding's slot id.
             for e in elems {
                 for_each_binding_mut(e, f);
             }
@@ -352,14 +349,28 @@ fn patterns_are_total(ps: &[&TypedPatternHir], ty: &Type) -> bool {
             }
             patterns_are_total(&ok_payloads, t) && patterns_are_total(&err_payloads, e)
         }
-        _ => ps.iter().any(|p| match p {
-            TypedPatternHir::Ident { .. } => true,
-            TypedPatternHir::Or(alts, _) => alts.iter().any(|a| patterns_are_total(&[a], ty)),
-            TypedPatternHir::TypeGuard { pattern, .. } => patterns_are_total(&[pattern], ty),
-            // A literal matches one value; a constructor pattern on a
-            // non-constructor type is rejected before lowering.
-            _ => false,
+        // 0.1.0 board A (A-T08): a tuple pattern is total over the tuple
+        // type iff every element pattern is total over the matching element
+        // type — the same structural rule as a payload product, applied to
+        // the tuple's own element types. `(a, b)` covers `(int, string)`,
+        // `(1, b)` does not (the literal covers one int, not every int);
+        // `(x: int, b)` counts only when the inner pattern is itself total
+        // (same posture as 0.0.7's guarded arms).
+        Type::Tuple(elem_tys) => ps.iter().any(|p| match p {
+            // A tuple pattern is total iff its element patterns are total,
+            // position by position.
+            TypedPatternHir::Tuple(elems, _) => {
+                if elems.len() != elem_tys.len() {
+                    return false;
+                }
+                elems
+                    .iter()
+                    .zip(elem_tys)
+                    .all(|(e, t)| patterns_are_total(&[e], t))
+            }
+            _ => non_tuple_pattern_is_total(p, ty),
         }),
+        _ => ps.iter().any(|p| non_tuple_pattern_is_total(p, ty)),
     }
 }
 
@@ -773,6 +784,64 @@ pub struct TypeChecker {
     /// error next to a flag-on file's partial application. An empty table
     /// (the default) means every file is flag-off.
     features: crate::FeatureTable,
+}
+
+/// 0.1.0 board A (A-T08, D11): whether a destructuring pattern can fail at
+/// runtime. Destructuring accepts only irrefutable patterns — a pattern that
+/// always matches its scrutinee. A literal (`(1, a)`), an or-pattern without
+/// an irrefutable alternative, an enum pattern with payloads (`(Some(a), b)`,
+/// `(Circle(r), x)`), or a type guard (`(x: int, y)`) can all fail, so each is
+/// refutable. A bare binding (`(a, b)`), a wildcard (`(_, b)`), a nested tuple
+/// of irrefutable patterns, and a zero-payload enum variant (`(None, b)`, the
+/// 0.0.9 D1 variant-reference posture) always match, so each is irrefutable.
+///
+/// Lives on `PatternHir` (pre-typeck), because the refutability decision is
+/// purely syntactic — it must gate the destructuring statement *before* any
+/// element unification runs, so a refutable pattern is one diagnostic, not a
+/// cascade. A parse-recovered error pattern is treated as refutable: it is
+/// one whose shape is unknown, so it must not be accepted into the statement.
+fn pattern_is_refutable(pat: &PatternHir) -> bool {
+    match pat {
+        PatternHir::Ident { .. } => false,
+        PatternHir::Tuple(elems, _) => elems.iter().any(pattern_is_refutable),
+        PatternHir::Or(alts, _) => alts.iter().all(pattern_is_refutable),
+        PatternHir::ResultCtor { payload, .. } => pattern_is_refutable(payload),
+        PatternHir::Enum { payloads, .. } => !payloads.is_empty(),
+        PatternHir::Literal(_) | PatternHir::TypeGuard { .. } => true,
+        // An error pattern is one whose shape parse-recovery could not
+        // establish — accept nothing through it (SPEC §4: user errors stay
+        // total, but they are not a green light for the statement).
+        PatternHir::Error => true,
+    }
+}
+
+/// Whether a single non-tuple pattern is total over a non-tuple scrutinee
+/// type — the shared fallthrough of `patterns_are_total` (one pattern covers
+/// the type when it binds the whole value: a bare binding, or an or-pattern
+/// / type-guard whose alternatives do; a literal or a constructor pattern on
+/// a non-constructor type covers nothing). 0.1.0 board A (A-T08) factored
+/// this out so the `Type::Tuple` arm of `patterns_are_total` can reuse it
+/// instead of duplicating the fallthrough.
+fn non_tuple_pattern_is_total(p: &TypedPatternHir, ty: &Type) -> bool {
+    match p {
+        TypedPatternHir::Ident { .. } => true,
+        TypedPatternHir::Or(alts, _) => alts.iter().any(|a| patterns_are_total(&[a], ty)),
+        TypedPatternHir::TypeGuard { pattern, .. } => patterns_are_total(&[pattern], ty),
+        _ => false,
+    }
+}
+
+/// 0.1.0 board A (A-T08, D11): the arity of a destructuring pattern — a
+/// syntactic fact (how many positions the pattern spells out), needed to
+/// diagnose a `(a, b, c) = (1, 2);` arity mismatch before the element walk.
+fn pattern_arity(pat: &PatternHir) -> usize {
+    match pat {
+        PatternHir::Tuple(elems, _) => elems.len(),
+        // A non-tuple pattern is arity 1 by definition; unreachable in the
+        // arity check because the refutability gate runs first (any pattern
+        // that would produce a misleading arity here is refutable).
+        _ => 1,
+    }
 }
 
 impl TypeChecker {
@@ -2296,29 +2365,77 @@ impl TypeChecker {
             // loop body of the lexically enclosing function.
             StmtHir::Break(span) => self.typeck_break(*span),
             StmtHir::Continue(span) => self.typeck_continue(*span),
-            // 0.1.0 board A (A-T05): the parser and resolver thread the
-            // destructuring shape through; its typing (element type
-            // unification, the refutable-pattern `NonExhaustiveDestructure`
-            // check, ownership of the value) is A-T08 (binding/assignment
-            // disambiguation is A-T07). A-T05 is resolver + a total typeck
-            // shape only — the resolver produces these nodes for valid
-            // source, so this arm IS reachable. Report a dedicated
-            // `Unsupported` placeholder (the codebase's error-recovery
-            // posture, SPEC §4) and keep the compile total; A-T08 replaces
-            // this with real typing (element unification, refutability,
-            // ownership).
-            StmtHir::Destructure { value, span, .. } => {
-                // Still check the value expression so its own errors surface
-                // before the placeholder reports; the compile stays a normal
-                // total failure either way.
-                self.typeck_expr((**value).clone(), None)?;
-                self.add_error(
-                    TypeckErrorKind::UnsupportedFeature {
-                        feature: "destructuring bindings (land in A-T08)".to_string(),
-                    },
-                    *span,
-                );
-                Err(())
+            // 0.1.0 board A (A-T08, D11/D33): the destructuring statement's
+            // typing. The value is typecked first (its own errors surface
+            // before any pattern diagnostic; the compile stays a normal total
+            // failure), then each pattern position is unified against the
+            // matching tuple element's type. `mode` rides through from the
+            // resolver's whole-pattern classification (D11 `Bind` / D33
+            // `Assign`) so lower (A-T12) picks fresh slots vs. writes into
+            // pre-bound targets without re-deriving it.
+            StmtHir::Destructure {
+                pattern,
+                value,
+                mode,
+                span,
+            } => {
+                let typed_value = self.typeck_expr((**value).clone(), None)?;
+                // The value's type fixes every element type; on a failed
+                // value typeck `typeck_expr` returned `Err` above, so the
+                // type here is either a real `Tuple` or a non-tuple the
+                // pattern must be diagnosed against.
+                let value_ty = typed_value.ty();
+
+                // D11 (the check A-T06's record attributes here):
+                // destructuring accepts only irrefutable patterns. A
+                // refutable pattern at the statement position is one
+                // diagnostic, reported before any element unification so a
+                // bad `(Some(a), b) = t;` does not cascade. The decision is
+                // purely syntactic, so it runs on the resolver's
+                // `PatternHir`.
+                if pattern_is_refutable(pattern) {
+                    self.add_error(
+                        TypeckErrorKind::NonExhaustiveDestructure {
+                            ty: value_ty.clone(),
+                        },
+                        *span,
+                    );
+                    return Err(());
+                }
+
+                // Element unification. A non-tuple value is diagnosed with
+                // the shared `PatternTypeMismatch` (the 0.0.6 T05 posture:
+                // the pattern name names the shape, the value's type names
+                // the mismatch).
+                let typed_pattern = if let Type::Tuple(elem_tys) = value_ty.clone() {
+                    if elem_tys.len() != pattern_arity(pattern) {
+                        self.add_error(
+                            TypeckErrorKind::ArityMismatch {
+                                expected: elem_tys.len(),
+                                found: pattern_arity(pattern),
+                            },
+                            pattern.span(),
+                        );
+                        return Err(());
+                    }
+                    self.typeck_pattern_inner(pattern, &value_ty)?
+                } else {
+                    self.add_error(
+                        TypeckErrorKind::PatternTypeMismatch {
+                            pattern: "tuple",
+                            found: value_ty.clone(),
+                        },
+                        pattern.span(),
+                    );
+                    return Err(());
+                };
+
+                Ok(TypedStmtHir::Destructure {
+                    pattern: Box::new(typed_pattern),
+                    value: Box::new(typed_value),
+                    mode: *mode,
+                    span: *span,
+                })
             }
             StmtHir::Error => Ok(TypedStmtHir::Error),
         }
@@ -3234,22 +3351,39 @@ impl TypeChecker {
                 })
             }
             PatternHir::Tuple(elems, span) => {
-                // 0.1.0 board A (A-T05): the tuple pattern's element patterns
-                // typecheck against the tuple's element types in A-T08
-                // (element unification, the binding/arity rules, ownership).
-                // Until then a tuple pattern reaching typeck is reported as
-                // unsupported — the resolver already threads the shape, so
-                // this arm IS reachable for source like `choose (1, 2) { when
-                // (a, b) {...} }`. The compile stays a normal total failure
-                // (construction lowering A-T10, destructure lowering A-T12).
-                let _ = elems;
-                self.add_error(
-                    TypeckErrorKind::UnsupportedFeature {
-                        feature: "tuple patterns (land in A-T08)".to_string(),
-                    },
-                    *span,
-                );
-                Err(())
+                // 0.1.0 board A (A-T08): the tuple pattern's element patterns
+                // typecheck against the tuple's element types. Tuple
+                // arity is part of the type, so an arity mismatch is the
+                // `ArityMismatch` diagnostic (D11 — the tuple pattern spells
+                // out one position per element). A non-tuple scrutinee is
+                // diagnosed with the shared `PatternTypeMismatch` (the
+                // 0.0.6 T05 posture). The construction opcodes are A-T10,
+                // per-position lowering A-T12.
+                let Type::Tuple(elem_tys) = scrutinee_type else {
+                    self.add_error(
+                        TypeckErrorKind::PatternTypeMismatch {
+                            pattern: "tuple",
+                            found: scrutinee_type.clone(),
+                        },
+                        *span,
+                    );
+                    return Err(());
+                };
+                if elems.len() != elem_tys.len() {
+                    self.add_error(
+                        TypeckErrorKind::ArityMismatch {
+                            expected: elem_tys.len(),
+                            found: elems.len(),
+                        },
+                        *span,
+                    );
+                    return Err(());
+                }
+                let mut typed_elems = Vec::with_capacity(elems.len());
+                for (i, e) in elems.iter().enumerate() {
+                    typed_elems.push(self.typeck_pattern_inner(e, &elem_tys[i])?);
+                }
+                Ok(TypedPatternHir::Tuple(typed_elems, *span))
             }
             PatternHir::Error => Ok(TypedPatternHir::Error),
         }
@@ -3398,6 +3532,23 @@ impl TypeChecker {
                 );
                 return Err(());
             }
+            return Ok(());
+        }
+
+        // 0.1.0 board A (A-T08): a tuple scrutinee is enumerable
+        // structurally — one guard-free arm whose tuple pattern has a total
+        // element pattern at every position covers the whole type, exactly
+        // the result of running `patterns_are_total` on the tuple type.
+        if matches!(scrutinee_type, Type::Tuple(_))
+            && patterns_are_total(
+                &arms
+                    .iter()
+                    .filter(|a| a.guard.is_none())
+                    .map(|a| &a.pattern)
+                    .collect::<Vec<_>>(),
+                scrutinee_type,
+            )
+        {
             return Ok(());
         }
 
