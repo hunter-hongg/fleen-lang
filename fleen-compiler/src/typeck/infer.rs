@@ -1246,9 +1246,31 @@ impl TypeChecker {
     /// pointer value would hand out aliasing access in safe code.
     ///
     /// 0.1.0 board A (A-T09/D9): a tuple in the `V` slot is accepted iff
-    /// every element is Copy (the D5 conjunction). A non-Copy element makes
-    /// the deep-copy-on-read unsound, reported as `MapValueNotOwned`.
+    /// every element is Copy (the D5 conjunction), reported as
+    /// `MapValueNotOwned` otherwise. The rule is **deliberately
+    /// conservative**, not an unsoundness proof: a bare `string` / `[T]` /
+    /// `box<T>` value is legal in `V` today and deep-copies fine on a read,
+    /// yet a tuple wrapping one is rejected. The card's rule is the Copy
+    /// conjunction and the map follows it, so the diagnostic states the rule
+    /// rather than a (false) copy-safety causation.
     fn check_map_value_storable(&mut self, ty: &Type, span: Span) -> Result<(), ()> {
+        // D9 (0.1.0 board A) is judged **before** the D6 `contains_*` seal,
+        // so a tuple `V` reports `MapValueNotOwned` in every case — a
+        // `Future` / `channel` / `ptr` element included, never
+        // `FutureNotStorable` / `ChannelNotStorable` / `PtrNotStorable`. The
+        // ordering is what makes the D9 diagnostic independent of which
+        // containers `contains_in_value_position` descends into (an
+        // all-Copy tuple can hold no handle anyway, so the seal below cannot
+        // be skipped for a tuple that would need it).
+        if let Type::Tuple(elems) = ty
+            && !elems.iter().all(Type::is_copy)
+        {
+            self.add_error(
+                TypeckErrorKind::MapValueNotOwned { found: ty.clone() },
+                span,
+            );
+            return Err(());
+        }
         // A map value is a full value position: the same contains_* seal a
         // struct field / array element / box cell applies (D6). The
         // diagnostics are the existing storable set (`ChannelNotStorable` /
@@ -1264,21 +1286,6 @@ impl TypeChecker {
         }
         if ty.contains_ptr() {
             self.add_error(TypeckErrorKind::PtrNotStorable, span);
-            return Err(());
-        }
-        // D9 (0.1.0 board A): a tuple in the V slot is accepted iff every
-        // element is Copy (the D5 conjunction, `Type::is_copy`). The
-        // `contains_*` walk above does NOT descend into `Type::Tuple`, so
-        // a tuple wrapping a non-Copy element (e.g. `string`, `[int]`,
-        // `box<int>`, `Future<int>`, `channel<int>`, `ptr<int>`) would
-        // slip through the three checks — this arm closes that gap.
-        if let Type::Tuple(elems) = ty
-            && !elems.iter().all(Type::is_copy)
-        {
-            self.add_error(
-                TypeckErrorKind::MapValueNotOwned { found: ty.clone() },
-                span,
-            );
             return Err(());
         }
         Ok(())

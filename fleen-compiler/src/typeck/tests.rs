@@ -4384,97 +4384,113 @@ fn map_type_annotation_rejects_a_foreign_value_type() {
 
 // ========== 0.1.0 board A (A-T09/D9): tuple in map K/V slots ==========
 
+/// Declarations the tuple-element cases share: `S` / `E` are owned (a
+/// `string` field / payload), `S2` / `E2` are Copy.
+const TUPLE_MAP_DECLS: &str = "struct S { s: string }\n\
+                               struct S2 { x: int }\n\
+                               enum E { A(string), B }\n\
+                               enum E2 { A(int), B }\n";
+
 #[test]
-fn map_value_rejects_owned_tuple_elements() {
-    // D9: a tuple in the V slot is accepted iff every element is Copy.
-    // `string` is not Copy, so `(int, string)` is rejected.
+fn map_value_rejects_tuple_with_a_non_copy_element() {
+    // D9: a tuple in the `V` slot is accepted iff every element is Copy (the
+    // D5 conjunction) — one non-Copy element is enough. The cases cover the
+    // scalar-owned types (`string`, `[int]`, `box<int>`, a map), a nested
+    // tuple, and an owned user struct / enum (its field / payload is
+    // `string`), which exercises `is_copy`'s struct and enum arms through the
+    // conjunction. Each case is a parameter annotation, so `convert_type`'s
+    // seal is what fires — no literal involved.
+    let cases = [
+        "(int, string)",
+        "(int, [int])",
+        "(int, box<int>)",
+        "(int, map[int, int])",
+        "(int, (int, string))",
+        "(int, S)",
+        "(int, E)",
+    ];
+    for case in cases {
+        let src = format!("{TUPLE_MAP_DECLS}func f(m: map[int, {case}]): int {{ 0 }}");
+        let errs = compile_err(&src);
+        assert!(
+            err_kinds(&errs)
+                .iter()
+                .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
+            "expected MapValueNotOwned for `{case}` value, got {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn map_value_accepts_tuple_of_copy_elements() {
+    // D9: an all-Copy tuple passes — the Copy scalars, a Copy struct / enum,
+    // a `Result` of Copy payloads, and a nested tuple of Copy elements all
+    // satisfy the conjunction. (`Range` is not a usable type spelling here —
+    // it arrives through `std.collection.range` — so it is not a case.)
+    let cases = [
+        "(int, float, bool)",
+        "(int, Result[int, float])",
+        "(int, unit)",
+        "(int, (int, bool))",
+        "(int, S2)",
+        "(int, E2)",
+    ];
+    for case in cases {
+        let src = format!("{TUPLE_MAP_DECLS}func f(m: map[int, {case}]): int {{ 0 }}");
+        compile_ok(&src);
+    }
+}
+
+#[test]
+fn map_value_rejects_tuple_with_a_storable_handle() {
+    // D9's tuple rule is judged *before* the D6 `contains_*` seal, so a tuple
+    // in `V` reports `MapValueNotOwned` in every case — a `Future` /
+    // `channel` / `ptr` element included, never `FutureNotStorable` /
+    // `ChannelNotStorable` / `PtrNotStorable`. The ordering is what makes the
+    // diagnostic independent of which containers `contains_in_value_position`
+    // descends into.
+    let cases = [
+        "(int, Future<int>)",
+        "(int, channel<int>)",
+        "(int, ptr<int>)",
+    ];
+    for case in cases {
+        let src = format!("func f(m: map[int, {case}]): int {{ 0 }}");
+        let errs = compile_err(&src);
+        assert!(
+            err_kinds(&errs)
+                .iter()
+                .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
+            "expected MapValueNotOwned for `{case}` value, got {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn map_value_not_owned_message_names_the_offending_element() {
+    // SPEC §4: the message is actionable — it names the value type and the
+    // one element that is not Copy, and renders on a single line. An early
+    // draft leaked its source's `\"` line ends and indentation into the
+    // user-visible text, so the rendering is asserted here.
     let errs = compile_err("func f(m: map[int, (int, string)]): int { 0 }");
+    let msg = errs[0].to_string();
     assert!(
-        err_kinds(&errs)
-            .iter()
-            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
-        "expected MapValueNotOwned for `(int, string)` value, got {errs:?}"
+        msg.contains("(int, string)")
+            && msg.contains("`string`")
+            && msg.contains("Copy")
+            && !msg.contains('"')
+            && !msg.contains('\n'),
+        "expected a single-line message naming `(int, string)` and its non-Copy \
+         element, got: {msg}"
     );
 }
 
 #[test]
-fn map_value_rejects_array_in_tuple() {
-    // D9: `[T]` is always owned (0.0.3 D3), so `(int, [int])` is rejected.
-    let errs = compile_err("func f(m: map[int, (int, [int])]): int { 0 }");
-    assert!(
-        err_kinds(&errs)
-            .iter()
-            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
-        "expected MapValueNotOwned for `(int, [int])` value, got {errs:?}"
-    );
-}
-
-#[test]
-fn map_value_rejects_box_in_tuple() {
-    // D9: `box<T>` is not Copy, so `(int, box<int>)` is rejected.
-    let errs = compile_err("func f(m: map[int, (int, box<int>)]): int { 0 }");
-    assert!(
-        err_kinds(&errs)
-            .iter()
-            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
-        "expected MapValueNotOwned for `(int, box<int>)` value, got {errs:?}"
-    );
-}
-
-#[test]
-fn map_value_rejects_future_in_tuple() {
-    // D9: `Future<T>` is not Copy, so `(int, Future<int>)` is rejected.
-    let errs = compile_err("func f(m: map[int, (int, Future<int>)]): int { 0 }");
-    assert!(
-        err_kinds(&errs)
-            .iter()
-            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
-        "expected MapValueNotOwned for `(int, Future<int>)` value, got {errs:?}"
-    );
-}
-
-#[test]
-fn map_value_rejects_channel_in_tuple() {
-    // D9: `channel<T>` is not Copy, so `(int, channel<int>)` is rejected.
-    let errs = compile_err("func f(m: map[int, (int, channel<int>)]): int { 0 }");
-    assert!(
-        err_kinds(&errs)
-            .iter()
-            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
-        "expected MapValueNotOwned for `(int, channel<int>)` value, got {errs:?}"
-    );
-}
-
-#[test]
-fn map_value_rejects_ptr_in_tuple() {
-    // D9: `ptr<T>` is not Copy, so `(int, ptr<int>)` is rejected.
-    let errs = compile_err("func f(m: map[int, (int, ptr<int>)]): int { 0 }");
-    assert!(
-        err_kinds(&errs)
-            .iter()
-            .any(|k| matches!(k, TypeckErrorKind::MapValueNotOwned { .. })),
-        "expected MapValueNotOwned for `(int, ptr<int>)` value, got {errs:?}"
-    );
-}
-
-#[test]
-fn map_value_accepts_all_copy_tuple() {
-    // D9: a tuple of all-Copy elements (`int`, `float`, `bool`) is accepted
-    // in the V slot.
-    compile_ok("func f(m: map[int, (int, float, bool)]): int { 0 }");
-}
-
-#[test]
-fn map_value_accepts_copy_result_in_tuple() {
-    // D9: `Result[int, float]` is Copy (both elements Copy), so
-    // `(int, Result[int, float])` is accepted.
-    compile_ok("func f(m: map[int, (int, Result[int, float])]): int { 0 }");
-}
-
-#[test]
-fn map_literal_value_rejects_owned_tuple() {
-    // D9 at the literal site: a map literal with a non-Copy tuple value
-    // reports `MapValueNotOwned`.
+fn map_literal_rejects_a_non_copy_tuple_value() {
+    // D9 at the literal site: the first value fixes `V`, so a non-Copy tuple
+    // is rejected there rather than at a later pair (the same first-value
+    // seal `map_literal_bad_first_value_yields_one_error` covers for the D6
+    // kinds).
     let errs = compile_err("func f(): int { m = map { 1 -> (1, \"a\") }; 0 }");
     assert!(
         err_kinds(&errs)
@@ -4485,12 +4501,32 @@ fn map_literal_value_rejects_owned_tuple() {
 }
 
 #[test]
-fn map_literal_value_accepts_copy_tuple() {
-    // D9 at the literal site: a map literal with an all-Copy tuple value
-    // typechecks cleanly.
-    let hir = compile_ok("func f(): int { m = map { 1 -> (1, 2) }; 0 }");
-    // The local `m` should be `map[int, (int, int)]`.
-    let _ = hir;
+fn map_literal_infers_a_copy_tuple_value() {
+    // D9 at the literal site: an all-Copy tuple value fixes the literal's
+    // type to `map[int, (int, int)]`.
+    let hir = compile_ok("map { 1 -> (1, 2) };");
+    assert_eq!(
+        only_expr_ty(&hir),
+        map_ty(Type::Int, Type::Tuple(vec![Type::Int, Type::Int]))
+    );
+}
+
+#[test]
+fn map_index_read_of_a_copy_tuple_value_passes_the_seal() {
+    // The read route (`typeck_index`'s map branch) re-runs the `V` slot seal:
+    // an all-Copy tuple value passes, so the read types as
+    // `Result[(int, int), string]` and its payload is usable — `t.0` folds
+    // into the `int` return. A tuple `V` that needed rejecting cannot reach
+    // this route (the annotation already failed), so this is an acceptance
+    // check rather than a rejection one.
+    compile_ok(
+        "func f(m: map[int, (int, int)]): int {\n\
+             choose m[0] {\n\
+                 when Ok(t) { t.0 }\n\
+                 when Err(e) { 0 - 1 }\n\
+             }\n\
+         }",
+    );
 }
 
 #[test]
@@ -4503,6 +4539,41 @@ fn map_key_rejects_tuple() {
             .iter()
             .any(|k| matches!(k, TypeckErrorKind::MapKeyNotComparable { .. })),
         "expected MapKeyNotComparable for tuple key, got {errs:?}"
+    );
+}
+
+#[test]
+fn tuple_contains_walks_its_elements() {
+    // 0.1.0 board A (A-T07/A-T09): a tuple carries its elements by value, so
+    // the storable walk descends into them — a tuple is exactly as
+    // handle-prone as its worst element. Closing this gap is what lets the
+    // tuple-`V` arm above rely on an accurate walk instead of compensating
+    // for one that stopped at `Type::Tuple`.
+    assert!(Type::Tuple(vec![Type::Int, Type::Ptr(Box::new(Type::Int))]).contains_ptr());
+    assert!(Type::Tuple(vec![Type::Future(Box::new(Type::Int)), Type::Int]).contains_future());
+    assert!(Type::Tuple(vec![Type::Int, Type::Channel(Box::new(Type::Int))]).contains_channel());
+    assert!(!Type::Tuple(vec![Type::Int, Type::String]).contains_ptr());
+    assert!(!Type::Tuple(vec![Type::Int, Type::String]).contains_future());
+}
+
+#[test]
+fn tuple_element_future_read_is_rejected() {
+    // The walk's `Tuple` arm reaches the array element-read route: reading an
+    // element of `[(int, Future<int>)]` would deep-copy a suspended frame, so
+    // it is `FutureIndexRead` (the empty array literal itself is legal — an
+    // array has no wholesale consumer, the future ban lands at the read).
+    let errs = compile_err(
+        "func f(): int {\n\
+             x: [(int, Future<int>)] = [];\n\
+             y = x[0];\n\
+             0\n\
+         }",
+    );
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::FutureIndexRead)),
+        "expected FutureIndexRead for a tuple element read, got {errs:?}"
     );
 }
 

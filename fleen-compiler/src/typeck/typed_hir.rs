@@ -450,10 +450,11 @@ enum ContainsKind {
 
 /// The one traversal behind [`Type::contains_future`] /
 /// [`Type::contains_channel`] / [`Type::contains_ptr`]. The three rules
-/// agree on the whole walk — the matching leaf, the `Array` / `Result`
-/// descent, the `App` use-site-argument descent (0.0.7 T04), and stopping
-/// at opaque handles — and differ only in which variant counts as a hit,
-/// so the shape lives here once and each public predicate is one line.
+/// agree on the whole walk — the matching leaf, the `Array` / `Map` /
+/// `Tuple` / `Result` descent, the `App` use-site-argument descent (0.0.7
+/// T04), and stopping at opaque handles — and differ only in which variant
+/// counts as a hit, so the shape lives here once and each public predicate
+/// is one line.
 fn contains_in_value_position(ty: &Type, kind: &ContainsKind) -> bool {
     match ty {
         Type::Future(_) => *kind == ContainsKind::Future,
@@ -467,6 +468,14 @@ fn contains_in_value_position(ty: &Type, kind: &ContainsKind) -> bool {
         Type::Map(k, v) => {
             contains_in_value_position(k, kind) || contains_in_value_position(v, kind)
         }
+        // 0.1.0 board A (A-T07/A-T09): a tuple carries its elements by value
+        // — an element read is a deep copy — so the walk descends into them.
+        // A `(int, ptr<int>)` is exactly as pointer-carrying as the bare
+        // pointer at every copy route (array element, struct field, global,
+        // clone, box cell, generic payload). Stopping at the tuple let such
+        // a type hide a handle from the seal, which the A-T09 tuple-`V` arm
+        // then had to compensate for by hand.
+        Type::Tuple(elems) => elems.iter().any(|e| contains_in_value_position(e, kind)),
         Type::Result(t, e) => {
             contains_in_value_position(t, kind) || contains_in_value_position(e, kind)
         }

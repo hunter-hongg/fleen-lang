@@ -353,10 +353,12 @@ pub enum TypeckErrorKind {
     /// by the first value (or by the annotation) — 0.0.11 T03.
     MapValueTypeMismatch { expected: Type, found: Type },
     /// A map value slot contains a tuple with a non-Copy element
-    /// (0.1.0 board A, A-T09/D9): a map read (`m[k]`) deep-copies the
-    /// value, so a non-Copy element (e.g. `string`, `[T]`, `box<T>`,
-    /// `Future<T>`, `channel<T>`, `ptr<T>`) would be unsound. The fix is
-    /// to make every element Copy (the D5 conjunction rule).
+    /// (0.1.0 board A, A-T09/D9): a tuple in the `V` slot must have every
+    /// element Copy (the D5 conjunction rule), so `(int, string)`,
+    /// `(int, [int])`, `(int, box<int>)`, and the like are rejected. The
+    /// requirement is deliberately conservative — it is the card's rule, not
+    /// a copy-safety causation (a bare `string` value is legal in `V` and
+    /// deep-copies fine on a read). The fix is to make every element Copy.
     MapValueNotOwned { found: Type },
 }
 
@@ -931,14 +933,36 @@ impl TypeckErrorKind {
                 )
             }
             TypeckErrorKind::MapValueNotOwned { found } => {
-                write!(
-                    f,
-                    "map value type `{}` is not owned — a tuple value in the `V` slot \"
-                     must have every element Copy (the D5 conjunction rule); \"
-                     non-Copy elements (`string`, `[T]`, `box<T>`, `Future<T>`, \"
-                     `channel<T>`, `ptr<T>`) would make a map read unsound",
-                    found.name_with(curry)
-                )
+                // D9 (0.1.0 board A): the message names the element that
+                // breaks the rule, so the fix is readable from it (SPEC §4)
+                // instead of requiring the reader to work out which element
+                // is not Copy. The rule is the D5 conjunction applied to a
+                // tuple in the `V` slot — a deliberately conservative Copy
+                // requirement, not a copy-safety causation (a bare `string`
+                // / `[T]` value is legal in `V` and deep-copies fine on a
+                // read). The second arm is the repo's defensive total match:
+                // the kind's one emission site is the tuple-`V` check today.
+                let offender = match found {
+                    Type::Tuple(elems) => elems.iter().find(|e| !e.is_copy()),
+                    _ => None,
+                };
+                match offender {
+                    Some(offender) => write!(
+                        f,
+                        "map value type `{}` is not owned — a tuple in the `V` slot \
+                         must have every element Copy (the D5 conjunction rule), but \
+                         `{}` is not Copy; use a tuple of Copy elements",
+                        found.name_with(curry),
+                        offender.name_with(curry)
+                    ),
+                    None => write!(
+                        f,
+                        "map value type `{}` is not owned — a tuple in the `V` slot \
+                         must have every element Copy (the D5 conjunction rule); use a \
+                         tuple of Copy elements",
+                        found.name_with(curry)
+                    ),
+                }
             }
             TypeckErrorKind::ArrayTypeMismatch { expected, found } => {
                 write!(

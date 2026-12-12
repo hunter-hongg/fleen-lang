@@ -368,20 +368,53 @@
       runs at type annotation, literal inference, and `m[k]` read routes),
       so all four call sites are covered.
 
-  **As-built (this commit)**: `MapValueNotOwned { found: Type }` added to
-  `TypeckErrorKind` (the D9 diagnostic, named after the value slot's
-  requirement — a map read deep-copies, so the value must be Copy-safe).
-  The tuple arm in `check_map_value_storable` uses `Type::is_copy` on the
-  element list (the D5 conjunction, already implemented by A-T07).
-  The `contains_*` walk does NOT descend into `Type::Tuple`, so a tuple
-  wrapping a `Future`/`channel`/`ptr` element is caught here (not by the
-  three existing storable checks) — the diagnostic is `MapValueNotOwned`
-  in every case, not `FutureNotStorable` etc.
-  12 new unit tests in `typeck/tests.rs` (annotation + literal + read
-  routes, all-Copy accepted, each non-Copy element type rejected);
-  1 new fixture `tests/typeck/invalid/tuple_owned_in_map.fln`.
-  `cargo clippy -p fleen-compiler -- -D warnings` and `cargo fmt --check`
-  clean; full test suite green.
+  **As-built (A-T09's commit + the review-fix commit)**: `MapValueNotOwned
+  { found: Type }` added to `TypeckErrorKind` (the D9 diagnostic, named after
+  the value slot's requirement). The tuple arm in
+  `check_map_value_storable` uses `Type::is_copy` on the element list (the D5
+  conjunction, already implemented by A-T07) and is judged **before** the D6
+  `contains_*` seal, so a tuple wrapping a `Future` / `channel` / `ptr`
+  element reports `MapValueNotOwned` in every case rather than one of the
+  three storable kinds — the ordering is what keeps the D9 diagnostic
+  independent of how far the shared walk descends.
+  10 new unit tests in `typeck/tests.rs` (the annotation route table-driven:
+  `string`, `[int]`, `box`, `map`, an owned struct / enum, and a nested tuple
+  rejected; all-Copy accepted, including a Copy struct / enum / `Result`;
+  a message-content assertion; the literal route both ways; the `m[k]` read
+  route as an acceptance check; the tuple key); 1 new fixture
+  `tests/typeck/invalid/tuple_owned_in_map.fln`. `cargo fmt --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`, and
+  `cargo test --workspace` are clean / green.
+
+  **Review fixes applied on top of the card**:
+  - Error text: the first draft ended its `write!` lines with `\"` instead of
+    the `\` continuation, so the rendered message leaked quotes and source
+    indentation (`map value type … `V` slot "` + newline …). It is now
+    single-line and names the element that breaks the rule (`… but
+    `map[int, int]` is not Copy …`), guarded by
+    `map_value_not_owned_message_names_the_offending_element`.
+  - Rationale: D9's Copy requirement is deliberately conservative, **not** a
+    copy-safety causation — a bare `string` / `[T]` value is legal in `V`
+    today and deep-copies fine on a read. The variant doc, the code comment,
+    and the message now state the rule instead of the false cause. D9's text
+    itself is unchanged.
+  - `contains_in_value_position` now descends into `Type::Tuple` — the gap
+    A-T07 left and this card's tuple arm had been compensating for. A
+    `(int, Future<int>)` can no longer hide a handle behind a tuple at an
+    array-element / struct-field / box-cell / payload type position, and the
+    array element-read route reports `FutureIndexRead` for such a tuple
+    (`tuple_element_future_read_is_rejected`, `tuple_contains_walks_its_elements`).
+  - The read-route claim is narrower than first written: a *rejected* tuple
+    `V` cannot reach `m[k]` (its annotation fails first), so the read-route
+    test is an acceptance check, not a rejection one.
+  - The first draft's "12 new unit tests" was wrong (11 were added, and six
+    of them were near-identical reject tests the follow-up folded into the
+    table) — corrected here.
+  - Cross-card note for **B-T04**: D16 says a bare `Future` / `channel` /
+    `ptr` value in the write is `MapValueNotOwned`, but the D6 kinds
+    (`FutureNotStorable` / `ChannelNotStorable` / `PtrNotStorable`) are what a
+    non-tuple `V` reports today, and this card keeps that split. B-T04 must
+    reconcile its card wording with the split before it lands.
 
 ### A-T10 — Lower: `TupleNew` / `TupleGet`; tuple pattern attempt chain
 
@@ -442,6 +475,11 @@
 - [x] `tests/typeck/invalid/destructure_refutable.fln`
       (`NonExhaustiveDestructure` — a refutable enum pattern in a
       destructuring binding).
+
+> **Bookkeeping note**: the seven tuple fixtures above landed with A-T07 /
+> A-T08's pull-forward commits; A-T09's commit performed the sweep that
+> checked them off. This card's own remaining item is `tuple_single.fln`
+> (parser-side, still open).
 
 ### A-T14 — Tuple valid e2e
 
