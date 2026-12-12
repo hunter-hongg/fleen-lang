@@ -1,0 +1,14 @@
+// 0.1.0 board A / A-T08 (D11), A-T10 review follow-up: a bare zero-payload
+// variant position (`None`) is a 0.0.9 D1 variant *reference* — the resolver
+// keeps it an identifier (the HIR shape is unchanged) and only typeck
+// reclassifies it against the scrutinee's type, so the reclassified position
+// is a variant test, not a binding that always matches. The statement form
+// cannot know the scrutinee is that variant, so it is
+// NonExhaustiveDestructure; use `choose` for the variant case.
+enum Maybe { None, Some(int), }
+
+func main(): int {
+    (None, b) = (Maybe.None, 1);
+    b
+}
+// expect-typeck: NonExhaustiveDestructure

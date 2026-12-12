@@ -336,6 +336,16 @@
       `NonExhaustiveDestructure` (D11), the check A-T06's record attributes
       here. `(1, a) = t;` and `(Some(a), b) = t;` are the two shapes; the
       fixture is `tests/typeck/invalid/destructure_refutable.fln` (A-T13).
+      *A-T10 review addition (2026-12-12)*: a bare zero-payload variant
+      position (`(None, b) = t;`) is refutable too — it reaches typeck as a
+      `PatternHir::Ident` (0.0.9 D1 keeps the HIR shape) and is reclassified
+      against the scrutinee, so the statement form rejects the reclassified
+      variant position (the second layer `typed_pattern_has_variant_position`,
+      after typing); fixture
+      `tests/typeck/invalid/destructure_zero_payload_variant.fln` (A-T13). The
+      original classification treated zero-payload variants as irrefutable —
+      wrong against the D11 wording (the scrutinee need not be that variant).
+      Shadowed bare names still bind.
 - [x] `==` on a tuple → `EqNotComparable` (D7); hint: "deep equality
       arrives with 0.1.1". Fixture: `tests/typeck/invalid/tuple_eq.fln`.
 - [x] `as string` on a tuple → `ToStrUnsupported` (D8); also rejected as

@@ -787,31 +787,70 @@ pub struct TypeChecker {
 }
 
 /// 0.1.0 board A (A-T08, D11): whether a destructuring pattern can fail at
-/// runtime. Destructuring accepts only irrefutable patterns — a pattern that
-/// always matches its scrutinee. A literal (`(1, a)`), an or-pattern without
-/// an irrefutable alternative, an enum pattern with payloads (`(Some(a), b)`,
-/// `(Circle(r), x)`), or a type guard (`(x: int, y)`) can all fail, so each is
-/// refutable. A bare binding (`(a, b)`), a wildcard (`(_, b)`), a nested tuple
-/// of irrefutable patterns, and a zero-payload enum variant (`(None, b)`, the
-/// 0.0.9 D1 variant-reference posture) always match, so each is irrefutable.
+/// runtime — the *syntactic* layer of the refutability check. Destructuring
+/// accepts only irrefutable patterns (a pattern that always matches its
+/// scrutinee); `NonExhaustiveDestructure` is reported before any element
+/// unification so a refutable shape is one diagnostic, not a cascade.
 ///
-/// Lives on `PatternHir` (pre-typeck), because the refutability decision is
-/// purely syntactic — it must gate the destructuring statement *before* any
-/// element unification runs, so a refutable pattern is one diagnostic, not a
-/// cascade. A parse-recovered error pattern is treated as refutable: it is
-/// one whose shape is unknown, so it must not be accepted into the statement.
+/// A literal (`(1, a)`), a payload-bearing constructor pattern
+/// (`(Some(a), b)`), an or-pattern without an irrefutable alternative, or a
+/// type guard (`(x: int, y)`) can all fail, so each is refutable here. A bare
+/// binding (`(a, b)`), a wildcard (`(_, b)`), and a nested tuple of
+/// irrefutable patterns always match, so each is irrefutable.
+///
+/// **Bare zero-payload variants are invisible to this layer.** The resolver
+/// keeps a bare `None` a `PatternHir::Ident` (0.0.9 D1: the HIR shape is
+/// unchanged; only typeck reclassifies it against the scrutinee's type), so
+/// no syntactic rule can tell it from a binding here — and this decision
+/// runs before the value's type is known. A position that reclassifies into
+/// a variant pattern (`TypedPatternHir::EnumVariant`) is rejected by the
+/// second layer after typing (`typed_pattern_has_variant_position`, wired
+/// into the `StmtHir::Destructure` arm): it is a variant test, not a
+/// binding, and the statement form cannot know the scrutinee is that
+/// variant. A *shadowed* bare name stays an `Ident` and still binds — the
+/// same precedence the value side applies. Review finding on A-T10
+/// (2026-12-12): the original form classified zero-payload variants as
+/// irrefutable — asserting "`(None, b)` always matches" — while lower
+/// stage-gated the very same statement for A-T12; both layers now reject it.
+///
+/// A parse-recovered error pattern is treated as refutable: it is one whose
+/// shape is unknown, so it must not be accepted into the statement.
 fn pattern_is_refutable(pat: &PatternHir) -> bool {
     match pat {
         PatternHir::Ident { .. } => false,
         PatternHir::Tuple(elems, _) => elems.iter().any(pattern_is_refutable),
         PatternHir::Or(alts, _) => alts.iter().all(pattern_is_refutable),
         PatternHir::ResultCtor { payload, .. } => pattern_is_refutable(payload),
-        PatternHir::Enum { payloads, .. } => !payloads.is_empty(),
+        // A constructor pattern with payloads (`Some(a)`, `Circle(r)`) — or
+        // the empty-payload `Name()` spelling, a resolve error anyway — can
+        // fail. A *bare* zero-payload variant never reaches this arm (see
+        // the bare-variant note above).
+        PatternHir::Enum { .. } => true,
         PatternHir::Literal(_) | PatternHir::TypeGuard { .. } => true,
         // An error pattern is one whose shape parse-recovery could not
         // establish — accept nothing through it (SPEC §4: user errors stay
         // total, but they are not a green light for the statement).
         PatternHir::Error => true,
+    }
+}
+
+/// The second refutability layer for destructuring (A-T10 review,
+/// 2026-12-12): whether any position of an already-typed pattern
+/// reclassified into a variant pattern. A bare zero-payload variant (`None`)
+/// reaches typeck as a `PatternHir::Ident` (0.0.9 D1) and becomes a
+/// `TypedPatternHir::EnumVariant` in the `Ident` arm of
+/// `typeck_pattern_inner` — a variant test, not a binding — so the statement
+/// form rejects it. A shadowed bare name stays an `Ident` and still binds
+/// (irrefutable), the same precedence the value side applies. Only the
+/// shapes the syntactic layer (`pattern_is_refutable`) lets through can
+/// appear here: bindings, wildcards, tuple nests, and all-irrefutable
+/// or-patterns — so the walk descends into `Tuple` and `Or` only.
+fn typed_pattern_has_variant_position(p: &TypedPatternHir) -> bool {
+    match p {
+        TypedPatternHir::EnumVariant { .. } => true,
+        TypedPatternHir::Tuple(elems, _) => elems.iter().any(typed_pattern_has_variant_position),
+        TypedPatternHir::Or(alts, _) => alts.iter().any(typed_pattern_has_variant_position),
+        _ => false,
     }
 }
 
@@ -1025,9 +1064,10 @@ impl TypeChecker {
             // 0.1.0 board A (A-T05): a tuple type converts element-wise. The
             // element storable checks (no `Future` / `channel` / `ptr` in any
             // slot) are A-T07 (the element-typing card), and the always-owned
-            // `is_copy` verdict (D12) is decided by the same card; here the
-            // shape is threaded through so a tuple annotation is not
-            // `Unsupported` yet.
+            // `is_copy` verdict: the D5-style per-element conjunction is
+            // implemented by `Type::is_copy` (A-T07); this declaration-level
+            // walk stays conservatively false — the known divergence recorded
+            // in the A-T07 handoff notes (aligned with A-T11).
             ast::Type::Tuple(elems) => {
                 Type::Tuple(elems.iter().map(|e| self.convert_type(e, span)).collect())
             }
@@ -1647,9 +1687,10 @@ impl TypeChecker {
             ast::Type::Ptr(_) => false,
             // 0.0.11 T02 (D1/D2): a map is always owned — never Copy.
             ast::Type::Map { .. } => false,
-            // 0.1.0 board A (D12): a tuple is always owned — never Copy.
-            // The constant verdict is A-T07's (element-typing) decision, not
-            // a per-element recursion.
+            // 0.1.0 board A (A-T07): the declaration-level tuple verdict is
+            // conservatively non-Copy — the known divergence from the D5
+            // conjunction in `Type::is_copy`, recorded in the A-T07 handoff
+            // notes (to align with A-T11).
             ast::Type::Tuple(_) => false,
         }
     }
@@ -1781,11 +1822,12 @@ impl TypeChecker {
             // cannot be a struct field in the async world; T03 enforces the
             // boundary).
             ast::Type::Map { .. } => false,
-            // 0.1.0 board A (D12): a tuple is always owned — never Copy. Whether
-            // a tuple may be a *struct field* (the tag table has no tuple tag yet)
-            // is settled with the element storable discipline in A-T11; the Copy
-            // verdict is independent and always false (A-T07's typeck card
-            // decides the constant, this comment's card just states it).
+            // 0.1.0 board A (A-T07): the declaration-level tuple verdict is
+            // conservatively non-Copy (the D5 conjunction lives in
+            // `Type::is_copy`; aligning this walk is an A-T11 handoff item).
+            // Whether a tuple may be a *struct field* (the tag table has no
+            // tuple tag yet) is settled with the element storable discipline
+            // in A-T11; the Copy verdict is independent of that.
             ast::Type::Tuple(_) => false,
         }
     }
@@ -2455,6 +2497,22 @@ impl TypeChecker {
                     );
                     return Err(());
                 };
+
+                // The second refutability layer (A-T10 review): a bare
+                // zero-payload variant position reclassified against the
+                // scrutinee (`None` on a `Maybe` value) is a variant test,
+                // not a binding — see `pattern_is_refutable`'s bare-variant
+                // note. One diagnostic, the same kind as the syntactic
+                // layer.
+                if typed_pattern_has_variant_position(&typed_pattern) {
+                    self.add_error(
+                        TypeckErrorKind::NonExhaustiveDestructure {
+                            ty: value_ty.clone(),
+                        },
+                        *span,
+                    );
+                    return Err(());
+                }
 
                 Ok(TypedStmtHir::Destructure {
                     pattern: Box::new(typed_pattern),

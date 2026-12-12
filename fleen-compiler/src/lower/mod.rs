@@ -616,7 +616,7 @@ fn lower_global_init(
         // source order), so it lowers on the global-init path exactly as it
         // does in a function body.
         TypedExprHir::TupleLit { elems, span, .. } => {
-            let n = arr_len_u16(elems.len(), *span)?;
+            let n = tuple_len_u16(elems.len(), *span)?;
             for e in elems {
                 lower_global_init(lcx, e, out)?;
             }
@@ -648,6 +648,20 @@ fn arr_len_u16(n: usize, span: Span) -> Result<u16, LowerError> {
         LowerError::new(
             LowerErrorKind::UnsupportedFeature {
                 feature: "array literal with more than 65535 elements",
+            },
+            span,
+        )
+    })
+}
+
+/// Fit a tuple literal's element count into the `TupleNew` u16 operand. Kept
+/// separate from `arr_len_u16` so the overflow message names the construct it
+/// rejected — the same wording `tuple_index_u16` below uses.
+fn tuple_len_u16(n: usize, span: Span) -> Result<u16, LowerError> {
+    u16::try_from(n).map_err(|_| {
+        LowerError::new(
+            LowerErrorKind::UnsupportedFeature {
+                feature: "tuple literal with more than 65535 elements",
             },
             span,
         )
@@ -1126,6 +1140,12 @@ impl<'a> FnBodyCx<'a> {
                 // at runtime) and stores it into that position's binding
                 // slot. The statement produces no value, so the temp store
                 // leaves the stack exactly as it found it.
+                //
+                // The generic-`choose` tuple arm takes a different shape
+                // (stack-resident `Dup` per position, no temp slot); the two
+                // mechanisms do the same D6 per-position copy work and are
+                // due to converge when A-T12's per-element recursion re-shapes
+                // both — noted there, not re-litigated here.
                 //
                 // The `Assign` form (D33) and nested element patterns stay
                 // the A-T12 placeholder: the flat binding form is this
@@ -1940,8 +1960,8 @@ impl<'a> FnBodyCx<'a> {
                 // 0.1.0 board A (A-T10): elements evaluate in source order
                 // (element 0 deepest), then `TupleNew(n)` pops them and
                 // builds a fresh tuple. The parser enforces `n ≥ 2` (D1);
-                // `arr_len_u16` only guards the u16 operand width.
-                let n = arr_len_u16(elems.len(), *span)?;
+                // `tuple_len_u16` only guards the u16 operand width.
+                let n = tuple_len_u16(elems.len(), *span)?;
                 for e in elems {
                     self.lower_expr_into(fb, e)?;
                 }

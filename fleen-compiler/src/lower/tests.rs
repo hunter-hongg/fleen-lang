@@ -4069,17 +4069,23 @@ func f(r: Result<(int, int), string>): int {
     );
 }
 
+// A-T10 review (2026-12-12): the original shape of this test — a bare
+// zero-payload variant position, `(None, b) = t;` — is now a typeck-level
+// `NonExhaustiveDestructure` (the refutability check treats a bare variant
+// reference as refutable), so it can no longer reach lower. The destructure
+// statement's staging gate stays as the defense in depth for whatever A-T12
+// un-covers; the *reachable* shape below is the generic-`choose` tuple arm
+// with a nested element pattern, which lower must still stage today (a
+// `choose` accepts refutable patterns, so the statement-level check does
+// not fire there).
 #[test]
 fn lower_nested_destructure_is_staged_for_a_t12() {
     let src = r#"
-enum Maybe {
-    None,
-    Some(int),
-}
-
-func f(t: (Maybe, int)): int {
-    (None, b) = t;
-    b
+func f(t: (int, int)): int {
+    choose t {
+        when (1, b) { b }
+        otherwise { 0 }
+    }
 }
 "#;
     let err = lower_err(src);
