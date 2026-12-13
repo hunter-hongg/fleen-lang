@@ -2,18 +2,20 @@
 
 > Companion to `docs/0.1.0/PLAN.md`. One card = one unit of work, closed with
 > tests. Decisions referenced here (D1–D12, D13–D17, D18–D25,
-> D26–D32, and the post-plan D33) are **settled at planning level** (PLAN §1);
+> D26–D32, and the post-plan D33/D34) are **settled at planning level** (PLAN §1);
 > a card may reopen one only by adding a new decision entry, not by editing it
-> silently. D33 (board A post-plan revision) is the one such entry so far.
+> silently. D33 and D34 (board A post-plan revisions) are the two such entries
+> so far.
 >
-> **Status**: planning complete; A-T01–A-T12 done (AST, parser, resolver,
+> **Status**: planning complete; A-T01–A-T13 done (AST, parser, resolver,
 > typeck — tuple type, positional field index, `is_copy`, destructuring
 > statements, refutable-pattern rejection, `==` / `as string` rejections,
 > tuple-in-map K/V slot checks; lower — `TupleNew` / `TupleGet`, tuple
 > patterns in `choose`, destructuring binding in both forms (`Bind` and D33
 > `Assign`) through the shared sub-pattern recursion; bytecode — v10, the four
-> tuple opcodes, `FieldTypeTag::Tuple`, verify + VM); **A-T13's remaining
-> fixture is the next card** (parser: `tuple_single.fln`).
+> tuple opcodes, `FieldTypeTag::Tuple`, verify + VM; fixtures — the invalid
+> typeck/resolver set plus the parser grouping pin). **A-T14 (tuple valid
+> e2e) is the next card**.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -673,8 +675,13 @@
       diagnostic is the field-not-found form, not `TupleIndexOutOfRange`).
 - [x] `tests/typeck/invalid/tuple_owned_in_map.fln`
       (`MapValueNotOwned`).
-- [ ] `tests/parser/invalid/tuple_single.fln` (`(1)` is grouping, not a
-      one-tuple — the fixture asserts `(1)` still means "the expression `1`").
+- [x] `tests/parser/valid/tuple_single.fln` (`(1)` is grouping, not a
+      one-tuple — the fixture asserts `(1)` still means "the expression
+      `1`"). **As built the file sits in `valid/`, not `invalid/`**: the
+      assertion is that `(1)` *parses* (as `1`), and the invalid harness can
+      only assert a parse *error*. The AST-shape pin — no one-element
+      `TupleLit` — is the parser unit test
+      `parse_paren_single_expr_is_grouping_not_one_tuple`.
 - [x] `tests/resolver/invalid/destructure_dup.fln` (`DuplicateBinding`).
 - [x] `tests/resolver/invalid/destructure_mixed.fln`
       (`DestructureMixedNewExisting`).
@@ -682,18 +689,33 @@
       (`NonExhaustiveDestructure` — a refutable enum pattern in a
       destructuring binding).
 
-> **Bookkeeping note**: the seven tuple fixtures above landed with A-T07 /
-> A-T08's pull-forward commits; A-T09's commit performed the sweep that
-> checked them off. This card's own remaining item is `tuple_single.fln`
-> (parser-side, still open).
+> **Bookkeeping note**: the six typeck tuple fixtures and the destructuring
+> fixtures landed with A-T07 / A-T08's pull-forward commits; A-T09's commit
+> performed the sweep that checked them off. This card's own item,
+> `tuple_single.fln`, is closed above — with the `valid/` path correction.
 >
-> **Related finding from A-T12** (same parser slot, recorded not fixed): in
-> *pattern* position `(p)` is a one-element tuple pattern, never grouping —
-> so an or-pattern cannot be parenthesized inside a tuple element
-> (`when ((1 | 2), b)` types the inner `(1 | 2)` as a 1-tuple against the
-> element type). `when (1 | 2, b)` works. Whether pattern grouping should
-> exist at all is the `tuple_single.fln` question; the A-T14 fixture must use
-> the unparenthesized spelling.
+> **Related finding from A-T12 — resolved here** (this is the
+> `tuple_single.fln` question, settled as **PLAN D34**). Pattern position
+> groups exactly like value position: the parser collapses a one-element
+> `(p)` to `p` (`parser/expr.rs`, `parse_constructor_pattern`'s `LParen`
+> arm), so there is no one-element tuple pattern and no grouping node — the
+> parentheses simply disappear. The A-T12 record's claim that
+> `when ((1 | 2), b)` types the inner `(1 | 2)` as a 1-tuple against the
+> element type is **not what the code does**: the inner parentheses collapse
+> to the `Or` pattern, which the tuple element position accepts like any
+> other recursive pattern. Pinned two ways — the parser unit tests
+> `parse_paren_single_pattern_is_grouping`,
+> `parse_or_pattern_inside_a_tuple_element` and
+> `parse_one_element_tuple_pattern_is_error`, and a full-pipeline check: with
+> an `(E, int)` scrutinee (`enum E { A, B, C }`), `when ((A | B), n)`
+> matches `E.B` and binds `n`. A-T14 may therefore parenthesize or-patterns
+> inside tuple elements freely; the earlier "must use the unparenthesized
+> spelling" constraint was based on the superseded finding.
+>
+> **Card status: done.** The file-level pin is
+> `tests/parser/valid/tuple_single.fln`; the shape pins are the four parser
+> unit tests named in the finding note above. Every other A-T13-listed
+> fixture was already in place and is unchanged.
 
 ### A-T14 — Tuple valid e2e
 
@@ -1056,6 +1078,8 @@
 
 - [ ] Tuple literal / tuple type / tuple pattern / destructuring binding
       (A-T02 dependency).
+- [ ] Pattern grouping — `grouped_pattern` / `(p)` is the pattern `p`
+      (A-T13 settled it as D34).
 - [ ] `select` expression (D-T04 dependency).
 - [ ] The four escapes in the string-literal production (C-T02 dependency).
 - [ ] The `for` loop-variable irrefutable-pattern slot (D17).

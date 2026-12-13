@@ -892,7 +892,7 @@ pub enum Pattern {
     /// `(p₁, …, pₙ)` — a tuple pattern (0.1.0 board A, A-T05, D10). At
     /// least two elements, each a full recursive pattern (D10 extends the
     /// 0.0.7 recursive-pattern grammar to tuples). A one-element `(p)` is
-    /// never a tuple pattern (it is grouping).
+    /// never a tuple pattern (it is grouping, D34).
     Tuple(Vec<Pattern>, Span),
 }
 

@@ -1,0 +1,19 @@
+// 0.1.0 board A (A-T13, D1): `(e)` is grouping, never a one-tuple — a
+// parenthesized single expression means the expression itself, in value
+// position (`a = (1);`) and in pattern position (`when (1)`) alike. A tuple
+// needs at least two elements; the one-element `(1,)` spelling is a parse
+// error (`tests/parser/invalid/tuple_one_element.fln`).
+//
+// This fixture lives in `valid/` deliberately: the assertion is that `(1)`
+// still parses (as `1`), and the invalid harness can only assert a parse
+// *error*. The AST-shape pin — no one-element `TupleLit` — is the parser
+// unit test `parse_paren_single_expr_is_grouping_not_one_tuple`.
+func main(): int {
+    a = (1);
+    pair = (1, 2);
+    total = (a) + pair.0;
+    choose total {
+        when (1) { 0 }
+        otherwise { total }
+    }
+}

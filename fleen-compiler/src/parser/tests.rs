@@ -4001,4 +4001,79 @@ func main() {
             "expected a Tuple arm pattern"
         );
     }
+
+    // ========== A-T13: `(e)` is grouping, never a one-tuple (D1/D34) ==========
+
+    #[test]
+    fn parse_paren_single_expr_is_grouping_not_one_tuple() {
+        // D1: there is no one-tuple. A parenthesized single expression is
+        // grouping — the AST holds the inner expression itself, never a
+        // one-element `TupleLit` (the fixture-level pin is
+        // `tests/parser/valid/tuple_single.fln`; a valid fixture can only
+        // assert that the file parses, so the shape is pinned here).
+        let ast = parse_str("t = (1);");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!("expected Var decl");
+        };
+        assert!(
+            matches!(v.init.as_ref(), Expr::Int(1, _)),
+            "`(1)` should be grouping (the expression `1`), got {:?}",
+            v.init
+        );
+    }
+
+    #[test]
+    fn parse_paren_single_pattern_is_grouping() {
+        // The A-T12 related finding asked whether pattern grouping exists.
+        // It does: the same `n >= 2` rule applies in pattern position, so
+        // `(1)` is the literal pattern `1`, not a one-element tuple pattern.
+        let ast = parse_str("choose t { when (1) { 1 } };");
+        let Item::Expr(Expr::Choose(choose)) = &ast.items[0] else {
+            panic!("expected a choose statement");
+        };
+        assert!(
+            matches!(choose.arms[0].pattern, Pattern::Literal(Expr::Int(1, _))),
+            "`when (1)` should be the literal pattern `1`, got {:?}",
+            choose.arms[0].pattern
+        );
+    }
+
+    #[test]
+    fn parse_or_pattern_inside_a_tuple_element() {
+        // A-T12's related finding claimed a parenthesized or-pattern inside a
+        // tuple element was typed as a one-element tuple against the element
+        // type. Pattern grouping makes it an `Or` pattern instead, so
+        // `when ((1 | 2), b)` is `Tuple([Or([1, 2]), Ident(b)])`.
+        let ast = parse_str("choose t { when ((1 | 2), b) { b } };");
+        let Item::Expr(Expr::Choose(choose)) = &ast.items[0] else {
+            panic!("expected a choose statement");
+        };
+        let Pattern::Tuple(elems, _) = &choose.arms[0].pattern else {
+            panic!("expected a Tuple pattern, got {:?}", choose.arms[0].pattern);
+        };
+        assert_eq!(elems.len(), 2);
+        let Pattern::Or(alts, _) = &elems[0] else {
+            panic!(
+                "expected an Or pattern in the first position, got {:?}",
+                elems[0]
+            );
+        };
+        assert_eq!(alts.len(), 2);
+        assert!(
+            matches!(&elems[1], Pattern::Ident(name, _) if name == "b"),
+            "expected the identifier `b` in the second position, got {:?}",
+            elems[1]
+        );
+    }
+    #[test]
+    fn parse_one_element_tuple_pattern_is_error() {
+        // D34: a one-element tuple pattern is not a spelling — `(1,)` reads
+        // the `,` as the tuple separator and then demands a second pattern.
+        let err = parse_err("choose t { when (1,) { 1 } };");
+        assert!(
+            matches!(err.kind, ParseErrorKind::Expected { .. }),
+            "expected a pattern after the comma, got {:?}",
+            err.kind
+        );
+    }
 } // end tests module (A-T04 tuples)

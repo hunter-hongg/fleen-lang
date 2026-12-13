@@ -875,8 +875,9 @@ impl Parser {
                 // least two element patterns (each is a full recursive
                 // `parse_pattern`), comma-separated, no trailing comma
                 // required. One-element `(p)` is grouping and collapses to
-                // `p`. Empty `()` is a tuple pattern with zero elements —
-                // the resolver/typeck reject it (no payload) but it parses.
+                // `p` (D34, settled by A-T13). Empty `()` is a tuple
+                // pattern with zero elements — the resolver/typeck reject it
+                // (no payload) but it parses.
                 // The `->`-disambiguation does not apply: a pattern is never
                 // followed by `->` (the D2 function/tuple key is a type
                 // position concern, not a pattern-position one).

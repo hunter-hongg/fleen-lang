@@ -387,7 +387,7 @@ assign_expr     = assign_target , [ "=" , assign_expr ] ;
 destructure_stmt = destructure_lhs , "=" , expr , [ ";" ] ;
 
 destructure_lhs = tuple_pattern
-                | "(" , pattern , ")" ;
+                | grouped_pattern ;
 
 assign_target   = logic_or ;
 (* 0.0.2: the assignment target is extended to deref b (writes the value inside
@@ -464,7 +464,19 @@ constructor_pattern
                 | ident
                 | result_pattern
                 | enum_pattern
+                | grouped_pattern
                 | tuple_pattern ;
+
+(* 0.1.0 board A (D1, D34): grouping in PATTERN position — `(p)` is the
+   pattern `p` itself. Parentheses only group; they never introduce a shape,
+   and there is no one-element tuple pattern (`(p,)` is not a spelling to
+   define). The comma after the first sub-pattern is the sole
+   tuple-pattern disambiguator, exactly as in value position, so
+   `when (1)` is the literal pattern `1` and
+   `when ((1 | 2), b)` is a two-element tuple pattern whose first element is
+   the parenthesized or-pattern. Recorded by A-T13 as PLAN D34 after A-T12's
+   related finding read `(p)` as a one-element tuple pattern. *)
+grouped_pattern = "(" , pattern , ")" ;
 
 (* 0.1.0 board A (D10): a tuple pattern `(p₁, …, pₙ)`, `n ≥ 2`, joins the
    recursive pattern grammar. A tuple pattern is always exhaustive for its own

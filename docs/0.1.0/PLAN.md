@@ -454,6 +454,33 @@ Pattern bindings are **mutable** — the `x = expr;` declaration-site
 mutability, which is the reading D11's own parenthetical gives
 (`declare_pattern_binding` keeps `new_mutable = true`).
 
+### D34 — Pattern grouping: `(p)` is the pattern `p` (extends D1/D10)
+
+> **Recorded after A-T13 landed** (2026-12-13). D10 specified the tuple
+> pattern `(p₁, …, pₙ)`, `n ≥ 2`, and said nothing about a parenthesized
+> single pattern; A-T12's related finding read `(p)` as a *one-element tuple
+> pattern*. The parser has collapsed it since A-T04
+> (`parse_constructor_pattern`'s `LParen` arm: a one-element element list
+> returns the sub-pattern), so the finding was a misreading. This entry settles the
+> question A-T13 owned: grouping exists in pattern position too.
+
+D1's "no one-tuple" rule applies in **pattern** position exactly as in value
+position. Parentheses only group; they never introduce a shape, and there is
+no `Pattern::Group` node:
+
+- `when (1) { … }` is the literal pattern `1`;
+- `when ((1 | 2), b) { … }` is `Tuple([Or([1, 2]), Ident(b)])` — an
+  or-pattern may be parenthesized inside a tuple element;
+- a one-element *tuple pattern* does not exist (there is no one-element
+  tuple), so `(p,)` is not a spelling to define.
+
+The comma after the first sub-pattern remains the sole tuple-pattern
+disambiguator, mirroring value position. Pinned by the parser unit tests
+`parse_paren_single_pattern_is_grouping`,
+`parse_or_pattern_inside_a_tuple_element` and
+`parse_one_element_tuple_pattern_is_error`, and by
+`tests/parser/valid/tuple_single.fln`.
+
 ---
 
 ## 2. Bytecode v10
@@ -554,7 +581,10 @@ tests/
 ├── parser/
 │   ├── valid/     tuple_literal.fln   tuple_type.fln   tuple_pattern.fln
 │   │              destructure_let.fln select_basic.fln select_otherwise.fln
-│   └── invalid/   tuple_single.fln    ((1) is grouping)   select_no_arm.fln
+│   │              tuple_single.fln    ((1) is grouping — A-T13 as built:
+│   │                                   the file must *parse*, so it lives
+│   │                                   here and not under `invalid/`)
+│   └── invalid/   select_no_arm.fln
 │                  select_refutable.fln (refutable pattern in destructure-let)
 ├── resolver/
 │   ├── valid/     tuple_names.fln     destructure_distinct.fln
