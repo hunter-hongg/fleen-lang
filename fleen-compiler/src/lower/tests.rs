@@ -39,6 +39,49 @@ fn flat(func: &MirFunc) -> Vec<&MirInstr> {
     func.blocks.iter().flat_map(|b| b.instrs.iter()).collect()
 }
 
+/// Slot operands of every `StoreLocal` in block order (A-T12: a
+/// destructuring statement must write the slots its pattern names, never a
+/// fresh one for an already-bound target).
+fn store_slots(func: &MirFunc) -> Vec<u16> {
+    flat(func)
+        .iter()
+        .filter_map(|i| match i.kind {
+            MirInstrKind::StoreLocal(slot) => Some(slot),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Indices of every `TupleGet` in block order (each is a destructuring
+/// field read).
+fn tuple_get_indices(func: &MirFunc) -> Vec<usize> {
+    flat(func)
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| matches!(i.kind, MirInstrKind::TupleGet))
+        .map(|(n, _)| n)
+        .collect()
+}
+
+/// Every block id any block refers to: a jump target, plus the implicit
+/// fallthrough of a conditional (the physically next block). MIR blocks have
+/// no other in-edges, so a block missing here is unreachable — the check the
+/// dead-block assertions below use.
+fn referred_blocks(func: &MirFunc) -> Vec<BlockId> {
+    let mut out = Vec::new();
+    for b in &func.blocks {
+        match b.terminator {
+            Terminator::Jump(t) => out.push(t),
+            Terminator::JumpIfFalse(t) | Terminator::JumpIfTrue(t) => {
+                out.push(t);
+                out.push(BlockId(b.id.0 + 1));
+            }
+            Terminator::Return => {}
+        }
+    }
+    out
+}
+
 /// Assert the shared-fallback shape of a Result `choose` with `otherwise`
 /// (0.0.9 T02/D2): exactly the fallback block carries `marker`, both chain
 /// tails jump to it, and each tail ends in `Pop` — the parked payload is
@@ -4008,6 +4051,120 @@ func f(t: (int, string)): int {
     assert!(!ins.iter().any(|i| matches!(i.kind, MirInstrKind::Unit)));
 }
 
+// ---------------------------------------------------------------------------
+// 0.1.0 board A (A-T12): nested element patterns and the assignment form of
+// the destructuring statement.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn lower_destructure_binding_nested_tuple_reads_each_leaf() {
+    // Position 0 is a nested tuple: the outer read is still a `TupleGet`,
+    // then the recursive sub-pattern machinery projects each element with
+    // the `TuplePayload` attempt discipline. Position 1 is a plain leaf.
+    let src = r#"
+func f(t: ((int, int), int)): int {
+    ((a, b), c) = t;
+    a + b + c
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    let ins = flat(f);
+    let gets = tuple_get_indices(f);
+    assert_eq!(gets.len(), 2, "one field read per top-level position");
+    assert!(
+        matches!(ins[gets[0] + 1].kind, MirInstrKind::TupleIs),
+        "the nested tuple position reuses the 0.0.7 attempt chain"
+    );
+    assert!(
+        ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::TuplePayload(0)))
+    );
+    assert!(
+        ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::TuplePayload(1)))
+    );
+    assert!(
+        matches!(ins[gets[1] + 1].kind, MirInstrKind::StoreLocal(_)),
+        "the leaf position is read then stored"
+    );
+    // Three leaves bind; no placeholder `Unit` survives.
+    assert_eq!(store_slots(f).len(), 4, "temp plus three leaf stores");
+    assert!(!ins.iter().any(|i| matches!(i.kind, MirInstrKind::Unit)));
+    // The statement's failure edge is irrefutable by typeck, so it no longer
+    // needs a dead block (A-T12 review, S3): every block is an in-edge of
+    // some terminator.
+    let referred = referred_blocks(f);
+    let unreachable: Vec<u32> = f
+        .blocks
+        .iter()
+        .map(|b| b.id.0)
+        .filter(|id| *id != 0 && !referred.iter().any(|t| t.0 == *id))
+        .collect();
+    assert!(
+        unreachable.is_empty(),
+        "no dead blocks after a destructuring statement, got {unreachable:?}"
+    );
+}
+
+#[test]
+fn lower_destructure_assignment_writes_the_pre_bound_slots() {
+    // D33: `(a, b) = t;` with `a` / `b` already declared is an assignment —
+    // the writes must land in the slots those declarations used, never in
+    // fresh ones.
+    let src = r#"
+func f(t: (int, int)): int {
+    a = 0;
+    b = 0;
+    (a, b) = t;
+    a * 10 + b
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    let stores = store_slots(f);
+    assert_eq!(stores.len(), 5, "two declarations, the temp, two writes");
+    let (slot_a, slot_b, tmp) = (stores[0], stores[1], stores[2]);
+    assert_ne!(tmp, slot_a);
+    assert_ne!(tmp, slot_b);
+    assert_eq!(
+        &stores[3..],
+        &[slot_a, slot_b],
+        "writes hit the bound slots"
+    );
+    let gets = tuple_get_indices(f);
+    assert_eq!(gets.len(), 2);
+    assert!(matches!(flat(f)[gets[0] + 1].kind, MirInstrKind::StoreLocal(s) if s == slot_a));
+    assert!(matches!(flat(f)[gets[1] + 1].kind, MirInstrKind::StoreLocal(s) if s == slot_b));
+}
+
+#[test]
+fn lower_destructure_assignment_nested_writes_the_pre_bound_slots() {
+    let src = r#"
+func f(t: ((int, int), int)): int {
+    a = 0;
+    b = 0;
+    c = 0;
+    ((a, b), c) = t;
+    a + b + c
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    let stores = store_slots(f);
+    assert_eq!(
+        stores.len(),
+        7,
+        "three declarations, the temp, three writes"
+    );
+    let (slot_a, slot_b, slot_c) = (stores[0], stores[1], stores[2]);
+    assert_eq!(
+        &stores[4..],
+        &[slot_a, slot_b, slot_c],
+        "the nested leaves write the pre-bound slots in source order"
+    );
+}
+
 #[test]
 fn lower_choose_tuple_pattern_binds_each_position() {
     let src = r#"
@@ -4037,9 +4194,23 @@ func f(t: (int, int)): int {
             .any(|i| matches!(i.kind, MirInstrKind::GetField(_))),
         "a tuple pattern must not lower to struct field reads"
     );
-    // The irrefutable tuple arm ends the chain: no all-alternatives-failed
-    // `Unit` fallback is emitted.
-    assert!(!ins.iter().any(|i| matches!(i.kind, MirInstrKind::Unit)));
+    // The irrefutable tuple arm ends the chain: the all-alternatives-failed
+    // tail still exists (a pre-created retry block must stay total) but is
+    // unreachable — nothing jumps to it.
+    let referred = referred_blocks(f);
+    let tail = f
+        .blocks
+        .iter()
+        .find(|b| {
+            b.instrs
+                .iter()
+                .any(|i| matches!(i.kind, MirInstrKind::Unit))
+        })
+        .expect("the tail block is emitted");
+    assert!(
+        !referred.contains(&tail.id),
+        "the irrefutable tuple arm ends the chain: its retry tail is dead"
+    );
 }
 
 #[test]
@@ -4075,11 +4246,10 @@ func f(r: Result<(int, int), string>): int {
 // reference as refutable), so it can no longer reach lower. The destructure
 // statement's staging gate stays as the defense in depth for whatever A-T12
 // un-covers; the *reachable* shape below is the generic-`choose` tuple arm
-// with a nested element pattern, which lower must still stage today (a
-// `choose` accepts refutable patterns, so the statement-level check does
-// not fire there).
+// with a nested element pattern, which — as of A-T12's convergence fix —
+// lowers through the same sub-pattern recursion rather than being staged.
 #[test]
-fn lower_nested_destructure_is_staged_for_a_t12() {
+fn lower_choose_tuple_with_a_literal_position_retries_at_the_next_arm() {
     let src = r#"
 func f(t: (int, int)): int {
     choose t {
@@ -4088,15 +4258,27 @@ func f(t: (int, int)): int {
     }
 }
 "#;
-    let err = lower_err(src);
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    let ins = flat(f);
     assert!(
-        matches!(
-            err.kind,
-            super::LowerErrorKind::UnsupportedFeature { feature }
-                if feature.contains("A-T12")
-        ),
-        "expected the A-T12 staging gate, got {:?}",
-        err.kind
+        ins.iter().any(|i| matches!(i.kind, MirInstrKind::TupleIs)),
+        "the tuple attempt goes through the shared recursion"
+    );
+    assert!(
+        ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::TuplePayload(0)))
+            && ins
+                .iter()
+                .any(|i| matches!(i.kind, MirInstrKind::TuplePayload(1))),
+        "both positions are projected with TuplePayload"
+    );
+    // The literal position is refutable, so it becomes a runtime equality
+    // test (`Eq`) and the arm does not end the chain — the `otherwise` arm
+    // takes over when it fails.
+    assert!(
+        ins.iter().any(|i| matches!(i.kind, MirInstrKind::Eq)),
+        "the literal position is matched at runtime, not bound"
     );
 }
 

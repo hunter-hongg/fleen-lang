@@ -775,6 +775,53 @@ fn strip_type_guard(pat: &TypedPatternHir) -> &TypedPatternHir {
     cur
 }
 
+/// Validate that every name of a destructuring *assignment* pattern (D33)
+/// already owns a local slot (0.1.0 board A, A-T12).
+///
+/// The resolver classified the whole pattern with `find_assign_target`, so
+/// each `BindingId` here is an existing local (variable or parameter) that a
+/// plain `x = e` first declared — never a global and never a function. The
+/// check exists because the shared store path
+/// (`lower_subpattern_match`'s `Ident` arm) calls the idempotent
+/// `SlotAlloc::slot_for`: a violated invariant would allocate a fresh slot
+/// and silently swallow the write instead of failing.
+fn check_destructure_targets(slots: &SlotAlloc, pat: &TypedPatternHir) -> Result<(), LowerError> {
+    match strip_type_guard(pat) {
+        TypedPatternHir::Ident {
+            name,
+            binding_id,
+            span,
+            ..
+        } => {
+            if slots.get(*binding_id).is_some() {
+                Ok(())
+            } else {
+                Err(LowerError::new(
+                    LowerErrorKind::UndeclaredBinding { name: name.clone() },
+                    *span,
+                ))
+            }
+        }
+        // The only shapes an assignment pattern can nest through (typeck's
+        // refutability gate admits ident / tuple / or-pattern leaves).
+        TypedPatternHir::Tuple(elems, _) => {
+            for e in elems {
+                check_destructure_targets(slots, e)?;
+            }
+            Ok(())
+        }
+        TypedPatternHir::Or(alts, _) => {
+            for alt in alts {
+                check_destructure_targets(slots, alt)?;
+            }
+            Ok(())
+        }
+        // Refutable shapes never reach a destructuring statement
+        // (`NonExhaustiveDestructure`), so there is no target to check.
+        _ => Ok(()),
+    }
+}
+
 /// A flattened choose alternative (0.0.7 T06): one match path, possibly
 /// expanded from an or-pattern arm. `arm_index` is the alternative's owning
 /// arm's position in `arms` (body blocks are shared per arm).
@@ -1133,71 +1180,36 @@ impl<'a> FnBodyCx<'a> {
                 // block (see `lower_loop_jump`).
                 TypedStmtHir::Break(_) => self.lower_loop_jump(fb, false),
                 TypedStmtHir::Continue(_) => self.lower_loop_jump(fb, true),
-                // 0.1.0 board A (A-T10, D11): the *binding* form of a flat
-                // tuple pattern evaluates the value once into a temp slot,
-                // then reads each position with `Const i; TupleGet` (D6:
-                // Copy → copy, owned → deep copy, both done by `TupleGet`
-                // at runtime) and stores it into that position's binding
-                // slot. The statement produces no value, so the temp store
-                // leaves the stack exactly as it found it.
+                // 0.1.0 board A (A-T12, D6/D11/D33): a destructuring
+                // statement evaluates the value once into a temp slot (so
+                // `(a, b) = (b, a);` reads the outer names before anything is
+                // written), then reads one top-level position per `TupleGet`
+                // (`LoadLocal tmp; Const i; TupleGet`) and hands the element
+                // to the shared sub-pattern machinery
+                // (`lower_subpattern_match`): a nested tuple recurses through
+                // the same attempt discipline, a nested or-pattern tries its
+                // alternatives in order, and an identifier stores the element
+                // with one `StoreLocal`. D6's Copy-vs-owned split is
+                // `TupleGet`'s runtime copy-out, per position. (Typeck's
+                // `NonExhaustiveDestructure` gate admits only irrefutable
+                // positions — an identifier, a nested tuple of them, or an
+                // or-pattern of irrefutable alternatives — so the recursion's
+                // enum / `Result` / literal attempt arms are not reachable
+                // from a destructuring statement.)
                 //
-                // The generic-`choose` tuple arm takes a different shape
-                // (stack-resident `Dup` per position, no temp slot); the two
-                // mechanisms do the same D6 per-position copy work and are
-                // due to converge when A-T12's per-element recursion re-shapes
-                // both — noted there, not re-litigated here.
-                //
-                // The `Assign` form (D33) and nested element patterns stay
-                // the A-T12 placeholder: the flat binding form is this
-                // card's bullet, and A-T12 owns the per-element recursion
-                // plus the existing-slot writes.
+                // Both forms share that shape and differ only in *which slot*
+                // the store names: a `Bind`-form pattern carries fresh
+                // `BindingId`s, an `Assign`-form one (D33) the pre-bound
+                // targets, and `SlotAlloc::slot_for` is idempotent — so the
+                // two forms need no branch (the assign targets are checked up
+                // front instead: a fresh slot there would be a silently wrong
+                // write, not a runtime error).
                 TypedStmtHir::Destructure {
                     pattern,
                     value,
                     mode,
                     span,
-                } => {
-                    if matches!(mode, DestructureMode::Assign) {
-                        fb.emit(MirInstr::new(MirInstrKind::Unit, *span));
-                        fb.emit(MirInstr::new(MirInstrKind::Pop, *span));
-                        continue;
-                    }
-                    let TypedPatternHir::Tuple(elems, _) = &**pattern else {
-                        return Err(LowerError::new(
-                            LowerErrorKind::UnsupportedFeature {
-                                feature: "non-tuple destructuring pattern",
-                            },
-                            *span,
-                        ));
-                    };
-                    // Validate every position before emitting anything, so
-                    // a nested pattern rejects the whole statement instead
-                    // of half-lowering it.
-                    for elem in elems {
-                        if !matches!(strip_type_guard(elem), TypedPatternHir::Ident { .. }) {
-                            return Err(LowerError::new(
-                                LowerErrorKind::UnsupportedFeature {
-                                    feature: "nested destructuring patterns (per-element lowering lands in A-T12)",
-                                },
-                                elem.span(),
-                            ));
-                        }
-                    }
-                    self.lower_expr_into(fb, value)?;
-                    let tmp = self.fresh_temp();
-                    fb.emit(MirInstr::new(MirInstrKind::StoreLocal(tmp), *span));
-                    for (i, elem) in elems.iter().enumerate() {
-                        let TypedPatternHir::Ident { binding_id, .. } = strip_type_guard(elem)
-                        else {
-                            unreachable!("every element was validated as an Ident above")
-                        };
-                        let slot = self.slots.slot_for(*binding_id);
-                        fb.emit(MirInstr::new(MirInstrKind::LoadLocal(tmp), *span));
-                        fb.emit(MirInstr::new(MirInstrKind::ConstInt(i as i64), *span));
-                        fb.emit(MirInstr::new(MirInstrKind::TupleGet, *span));
-                        fb.emit(MirInstr::new(MirInstrKind::StoreLocal(slot), *span));
-                    }
-                }
+                } => self.lower_destructure_stmt(fb, pattern, value, *mode, *span)?,
                 TypedStmtHir::Error => {}
             }
         }
@@ -1205,6 +1217,71 @@ impl<'a> FnBodyCx<'a> {
             Some(tail) => self.lower_expr_into(fb, tail)?,
             None => fb.emit(MirInstr::new(MirInstrKind::Unit, block.span)),
         }
+        Ok(())
+    }
+
+    /// Lower a destructuring statement (0.1.0 board A, A-T12 — D6/D11/D33).
+    ///
+    /// The shape and the two-form story are documented at the call site
+    /// (`TypedStmtHir::Destructure` in [`Self::lower_block`]); this helper
+    /// owns the emission.
+    fn lower_destructure_stmt(
+        &mut self,
+        fb: &mut FnBuilder,
+        pattern: &TypedPatternHir,
+        value: &TypedExprHir,
+        mode: DestructureMode,
+        span: Span,
+    ) -> Result<(), LowerError> {
+        let TypedPatternHir::Tuple(elems, _) = strip_type_guard(pattern) else {
+            // Defensive total match, not a reachable user error: the
+            // statement's value must be a tuple (typeck's
+            // `PatternTypeMismatch` / arity gate), and a non-tuple pattern
+            // has arity 1, so no total tuple type has a matching non-tuple
+            // pattern.
+            return Err(LowerError::new(
+                LowerErrorKind::UnsupportedFeature {
+                    feature: "non-tuple destructuring pattern",
+                },
+                span,
+            ));
+        };
+        // D33: every `Assign`-form name is pre-bound by the resolver's
+        // whole-pattern classification, so its slot already exists — check
+        // that before emitting anything, because the shared store path below
+        // uses the idempotent `slot_for` and would otherwise allocate a fresh
+        // slot and silently discard the write.
+        if matches!(mode, DestructureMode::Assign) {
+            check_destructure_targets(&self.slots, pattern)?;
+        }
+        self.lower_expr_into(fb, value)?;
+        let tmp = self.fresh_temp();
+        fb.emit(MirInstr::new(MirInstrKind::StoreLocal(tmp), span));
+        // The value's type fixes every position's type (typeck bound the
+        // pattern against it), so the sub-pattern recursion gets the exact
+        // element type it needs for its `Dup` / `DupDeep` choice.
+        let value_ty = value.ty();
+        // The pattern is irrefutable by typeck (`NonExhaustiveDestructure`
+        // otherwise), so this failure edge is never taken: the attempt chain's
+        // cleanup pops the failed subject and the parked values, restoring the
+        // statement's entry depth — exactly the depth `cont` is emitted at — so
+        // the edge can name the continuation instead of a dedicated dead block
+        // (A-T12 review, S3).
+        let cont = fb.new_block();
+        let fail = FailEdge {
+            on_fail: cont,
+            extra_below: 0,
+        };
+        for (i, elem) in elems.iter().enumerate() {
+            let idx = tuple_index_u16(i, span)?;
+            let elem_ty = tuple_element_ty(&value_ty, i);
+            fb.emit(MirInstr::new(MirInstrKind::LoadLocal(tmp), span));
+            fb.emit(MirInstr::new(MirInstrKind::ConstInt(i64::from(idx)), span));
+            fb.emit(MirInstr::new(MirInstrKind::TupleGet, span));
+            self.lower_subpattern_match(fb, elem, &elem_ty, &fail, elem.span())?;
+        }
+        fb.jump(cont);
+        fb.start(cont);
         Ok(())
     }
 
@@ -2819,53 +2896,65 @@ impl<'a> FnBodyCx<'a> {
                             scr_span,
                         ));
                     }
-                    // 0.1.0 board A (A-T10, D10): a tuple pattern of
-                    // bindings is irrefutable, so it ends the chain exactly
-                    // like the `Ident` arm. `TupleIs` validates the parked
-                    // scrutinee (always true, no discriminant), then one
-                    // `TuplePayload(i)` per bound position extracts a copy
-                    // of that element into its slot. Nested element
-                    // patterns are A-T12/A-T15.
+                    // 0.1.0 board A (A-T10 D10, A-T12 convergence): the
+                    // whole tuple pattern goes through the shared sub-pattern
+                    // recursion — `TupleIs`, one `Dup; TuplePayload(i)` per
+                    // position, the subject consumed on success — so a nested
+                    // element pattern (`when (1, b)`, `when ((a, b), c)`)
+                    // lowers exactly as it does in a destructuring statement.
+                    // A tuple has no discriminant, so the element patterns
+                    // carry the only failure edge; the recursion matches a
+                    // *copy* so the parked scrutinee survives for the retry
+                    // point, which is also where a guard failure retries —
+                    // both drain into `next_test`.
                     TypedPatternHir::Tuple(elems, pspan) => {
-                        fb.emit(MirInstr::new(MirInstrKind::TupleIs, *pspan));
-                        for (i, elem) in elems.iter().enumerate() {
-                            let elem = strip_type_guard(elem);
-                            let TypedPatternHir::Ident { binding_id, .. } = elem else {
-                                return Err(LowerError::new(
-                                    LowerErrorKind::UnsupportedFeature {
-                                        feature: "nested tuple-pattern elements (per-element lowering lands in A-T12/A-T15)",
-                                    },
-                                    elem.span(),
-                                ));
-                            };
-                            let idx = tuple_index_u16(i, *pspan)?;
-                            let slot = self.slots.slot_for(*binding_id);
-                            fb.emit(MirInstr::new(dup_kind(&scr_ty), scr_span));
-                            fb.emit(MirInstr::new(MirInstrKind::TuplePayload(idx), *pspan));
-                            fb.emit(MirInstr::new(MirInstrKind::StoreLocal(slot), scr_span));
-                        }
+                        // An all-irrefutable guard-free tuple matches every
+                        // value, so it ends the chain exactly like the `Ident`
+                        // arm (`is_irrefutable` mirrors typeck's rule).
+                        let ends_chain = arm.guard.is_none()
+                            && elems.iter().all(TypedPatternHir::is_irrefutable);
+                        let next_test = fb.new_block();
+                        let fail = FailEdge {
+                            on_fail: next_test,
+                            extra_below: 0,
+                        };
+                        fb.emit(MirInstr::new(dup_kind(&scr_ty), scr_span));
+                        self.lower_subpattern_match(fb, alt_pat, &scr_ty, &fail, *pspan)?;
                         match &arm.guard {
                             None => {
                                 fb.emit(MirInstr::new(MirInstrKind::Pop, scr_span));
                                 self.lower_block(fb, &arm.body)?;
                                 body_jumps.push(fb.jump_later());
-                                chain_done = true;
                             }
                             Some(guard) => {
                                 self.lower_expr_into(fb, guard)?;
+                                // The guard's untaken (matching) edge has to
+                                // land on `ok`, so the condition block must be
+                                // physically last — `next_test` was created
+                                // ahead of the pattern's emission.
+                                fb.spill_for_fallthrough();
                                 pending.push(fb.jump_if_false_later());
                                 let ok = fb.new_block();
                                 fb.start(ok);
                                 fb.emit(MirInstr::new(MirInstrKind::Pop, scr_span));
                                 self.lower_block(fb, &arm.body)?;
                                 body_jumps.push(fb.jump_later());
-                                // The guard failure retries at the next
-                                // alternative's test point; the parked
-                                // scrutinee is still on the stack.
-                                start_pending_block(fb, &mut pending);
+                                // A guard failure retries at the next test
+                                // point with the parked scrutinee intact.
                             }
                         }
-                        if chain_done {
+                        fb.start(next_test);
+                        for j in pending.drain(..) {
+                            fb.resolve(j, next_test);
+                        }
+                        if ends_chain {
+                            // Nothing can jump to the retry point, so it
+                            // carries the chain's all-alternatives-failed
+                            // tail and the chain ends in this arm.
+                            fb.emit(MirInstr::new(MirInstrKind::Pop, scr_span));
+                            fb.emit(MirInstr::new(MirInstrKind::Unit, scr_span));
+                            body_jumps.push(fb.jump_later());
+                            chain_done = true;
                             break;
                         }
                     }

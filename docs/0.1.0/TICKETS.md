@@ -6,13 +6,14 @@
 > a card may reopen one only by adding a new decision entry, not by editing it
 > silently. D33 (board A post-plan revision) is the one such entry so far.
 >
-> **Status**: planning complete; A-T01–A-T11 done (AST, parser, resolver,
+> **Status**: planning complete; A-T01–A-T12 done (AST, parser, resolver,
 > typeck — tuple type, positional field index, `is_copy`, destructuring
 > statements, refutable-pattern rejection, `==` / `as string` rejections,
 > tuple-in-map K/V slot checks; lower — `TupleNew` / `TupleGet`, tuple
-> patterns in `choose`, flat destructuring binding; bytecode — v10, the four
-> tuple opcodes, `FieldTypeTag::Tuple`, verify + VM); **A-T12 is the next
-> card** (lower: destructuring binding).
+> patterns in `choose`, destructuring binding in both forms (`Bind` and D33
+> `Assign`) through the shared sub-pattern recursion; bytecode — v10, the four
+> tuple opcodes, `FieldTypeTag::Tuple`, verify + VM); **A-T13's remaining
+> fixture is the next card** (parser: `tuple_single.fln`).
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -481,7 +482,10 @@
 >   (`(None, b) = t;`) are a loud `UnsupportedFeature` naming **A-T12**,
 >   which owns the per-element recursion and the existing-slot writes.
 >   The top-level generic `choose` arm is likewise flat-binding-only;
->   nested element patterns there name **A-T12/A-T15**.
+>   nested element patterns there name **A-T12/A-T15** — *closed by A-T12*:
+>   both routes now go through `lower_subpattern_match`, the `Assign` form
+>   writes the pre-bound slots, and `choose` nested element patterns lower
+>   (see A-T12's as-built record).
 > - Codegen is a deliberate staging gate: `codegen/encoder.rs`
 >   `mir_opcode` rejects all four MIR tuple instructions with "tuple
 >   opcodes … land in A-T11". A valid tuple program therefore lowers to
@@ -595,14 +599,69 @@
 
 ### A-T12 — Lower: destructuring binding
 
-- [ ] `StmtDestructure` lowers to: evaluate `expr` into a temp slot; for
+- [x] `StmtDestructure` lowers to: evaluate `expr` into a temp slot; for
       each pattern position, emit the field read (a tuple position reads
       with `TupleGet`; a nested enum position reuses the 0.0.7 attempt
       chain); bind the result.
-- [ ] The assignment form (D33, all names pre-bound) lowers to field
+- [x] The assignment form (D33, all names pre-bound) lowers to field
       reads followed by ordinary assignments into the existing slots.
-- [ ] This card is one of B-T09's dependencies (`for (k, v)`; the other is
+- [x] This card is one of B-T09's dependencies (`for (k, v)`; the other is
       A-T16, the loop-variable pattern slot).
+
+> **As built**: `lower_destructure_stmt` evaluates the value once into a
+> temp slot (`(a, b) = (b, a);` reads the outer names before any write), then
+> reads one top-level position per `TupleGet` (`LoadLocal tmp; Const i;
+> TupleGet`) and hands the element to `lower_subpattern_match` — the 0.0.7
+> attempt discipline: a nested tuple recurses, an or-pattern tries its
+> alternatives in order, an identifier stores with one `StoreLocal`. Both
+> statement forms ride that one path (a `Bind` pattern carries fresh
+> `BindingId`s, an `Assign` one the pre-bound targets, and
+> `SlotAlloc::slot_for` is idempotent); the assign form's invariant — every
+> name already owns a local slot — is checked up front by
+> `check_destructure_targets`, because a violated invariant would silently
+> allocate a fresh slot and swallow the write instead of failing.
+>
+> **Review round (folded into this card)**:
+> - S1: a duplicated `#[test]` attribute on
+>   `lower_choose_tuple_pattern_binds_each_position` (an attribute cannot be
+>   duplicated, but only one took effect) removed.
+> - S2: the generic `choose` tuple arm was a *second*, hand-rolled
+>   projection (`TupleIs` + `TuplePayload` per position, binding-only
+>   elements) on top of the destructuring path — the exact drift D6 warned
+>   about. It now calls the same `lower_subpattern_match`, so the two routes
+>   cannot diverge: the tuple subject is copied, matched, and consumed on
+>   success; element patterns carry the only failure edge (a tuple has no
+>   discriminant) and both it and a guard failure retry at the next test
+>   point with the parked scrutinee intact. Consequence: nested element
+>   patterns in `choose` (`when (1, b)`, `when ((a, b), c)`,
+>   `when (Circle(r), n)`) lower instead of being staged — A-T10's
+>   `UnsupportedFeature` gate and its `lower_nested_destructure_is_staged_for_a_t12`
+>   test are gone, replaced by `lower_choose_tuple_with_a_literal_position_retries_at_the_next_arm`.
+> - S3: the statement's failure edge now names the continuation instead of a
+>   dedicated `Jump`-only dead block. The pattern is irrefutable by typeck
+>   (`NonExhaustiveDestructure`), and the attempt chain's cleanup already pops
+>   the failed subject back to the statement's entry depth, so the edge can
+>   never be taken; `lower_destructure_binding_nested_tuple_reads_each_leaf`
+>   pins it by asserting no block is unreferenced.
+> - S5: the stale "nested element patterns are A-T12/A-T15" comments
+>   (A-T10's record, `typed_hir`'s `Tuple` doc, the destructure call site) and
+>   the statement path's claim to reuse the "nested enum / `Result` attempt
+>   chain" were corrected.
+>
+> **Findings recorded, not fixed here**:
+> - Typeck's `NonExhaustiveDestructure` admits only irrefutable positions
+>   (an identifier, a nested tuple of them, an or-pattern of irrefutable
+>   alternatives), so the recursion's refutable arms (literal / enum /
+>   `Result`) are reachable only from a `choose` arm. The destructuring
+>   statement therefore never exercises them — deliberate, and the reason the
+>   `choose` path is the one that needed the retry point.
+> - Typeck's tuple exhaustiveness is all-or-nothing per position
+>   (`patterns_are_total`: every element pattern must be total), with no
+>   joint coverage across positions: `choose` on `(Shape, int)` with
+>   `when (Circle(r), n)` + `when (Point, n)` is *not* exhaustive and needs
+>   `otherwise`, even though the two arms cover `Shape` jointly. Lowering
+>   already retries correctly; widening the check is an A-T15/A-T08 question
+>   (the same joint-coverage disjunct 0.0.9 D7 recorded for enums).
 
 ### A-T13 — Tuple invalid fixtures
 
@@ -627,6 +686,14 @@
 > A-T08's pull-forward commits; A-T09's commit performed the sweep that
 > checked them off. This card's own remaining item is `tuple_single.fln`
 > (parser-side, still open).
+>
+> **Related finding from A-T12** (same parser slot, recorded not fixed): in
+> *pattern* position `(p)` is a one-element tuple pattern, never grouping —
+> so an or-pattern cannot be parenthesized inside a tuple element
+> (`when ((1 | 2), b)` types the inner `(1 | 2)` as a 1-tuple against the
+> element type). `when (1 | 2, b)` works. Whether pattern grouping should
+> exist at all is the `tuple_single.fln` question; the A-T14 fixture must use
+> the unparenthesized spelling.
 
 ### A-T14 — Tuple valid e2e
 

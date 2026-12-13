@@ -1264,9 +1264,10 @@ pub enum TypedPatternHir {
     Or(Vec<TypedPatternHir>, Span),
     /// `(p₁, …, pₙ)` — tuple pattern (0.1.0 board A, A-T05). Element
     /// patterns are typed against the tuple's element types in A-T08 (per-
-    /// element binding / refutability / ownership); here the shape is
-    /// threaded through, with the per-element destructure lowering in A-T12
-    /// (construction opcodes in A-T10).
+    /// element binding / refutability / ownership); construction opcodes are
+    /// A-T10's and the per-element destructuring lowering is A-T12's (both
+    /// routes — the statement and the generic `choose` arm — go through the
+    /// shared sub-pattern recursion).
     Tuple(Vec<TypedPatternHir>, Span),
     /// 0.0.7 D7. `ty` refers to the shared `typed_hir::Type` enum.
     TypeGuard {
@@ -1302,5 +1303,29 @@ impl TypedPatternHir {
             self,
             TypedPatternHir::Ident { name, .. } if name == "_" || name == "otherwise"
         )
+    }
+
+    /// Whether this pattern matches every value of its type (0.1.0 board A).
+    ///
+    /// The typed-side twin of `typeck::infer::pattern_is_refutable`: the two
+    /// cannot share a function (one runs on `PatternHir` before typing, this
+    /// one on the typed tree after reclassification), so the rule is stated
+    /// here once for the typed side — lower's generic `choose` chain asks it
+    /// to decide whether a tuple arm ends the chain (D10: a tuple is
+    /// exhaustive iff every position is). A type guard counts as refutable,
+    /// matching typeck's rule.
+    pub fn is_irrefutable(&self) -> bool {
+        match self {
+            TypedPatternHir::Ident { .. } => true,
+            TypedPatternHir::Tuple(elems, _) => elems.iter().all(Self::is_irrefutable),
+            // One always-matching alternative is enough (typeck's rule is the
+            // dual: an or-pattern is refutable when *all* alternatives are).
+            TypedPatternHir::Or(alts, _) => alts.iter().any(Self::is_irrefutable),
+            TypedPatternHir::ResultCtor { payload, .. } => payload.is_irrefutable(),
+            // Literals, enum variants / ctor patterns, type guards (compile-
+            // time ascriptions typeck treats as refutable) and error patterns
+            // all need a runtime test.
+            _ => false,
+        }
     }
 }
