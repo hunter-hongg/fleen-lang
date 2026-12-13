@@ -7,16 +7,17 @@
 > silently. D33 and D34 (board A post-plan revisions) are the two such entries
 > so far.
 >
-> **Status**: planning complete; A-T01–A-T13 done (AST, parser, resolver,
+> **Status**: planning complete; A-T01–A-T14 done (AST, parser, resolver,
 > typeck — tuple type, positional field index, `is_copy`, destructuring
 > statements, refutable-pattern rejection, `==` / `as string` rejections,
 > tuple-in-map K/V slot checks; lower — `TupleNew` / `TupleGet`, tuple
 > patterns in `choose`, destructuring binding in both forms (`Bind` and D33
 > `Assign`) through the shared sub-pattern recursion; bytecode — v10, the four
 > tuple opcodes, `FieldTypeTag::Tuple`, verify + VM; fixtures — the invalid
-> typeck/resolver set plus the parser grouping pin; docs — E-T11 landed the
-> `DESIGN.md` board-A sections §3.10 / §7 / §9.11, which had no owner before
-> it). **A-T14 (tuple valid e2e) is the next card**.
+> typeck/resolver set, the parser grouping pin, and the four tuple valid e2e
+> programs; docs — E-T11 landed the `DESIGN.md` board-A sections §3.10 / §7 /
+> §9.11, which had no owner before it). **A-T15 (0.0.7 pattern regression) is
+> the next card**.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -758,15 +759,56 @@
 
 ### A-T14 — Tuple valid e2e
 
-- [ ] `tests/e2e/valid/tuple_demo.fln` + `.expected`: construct, index,
+- [x] `tests/e2e/valid/tuple_demo.fln` + `.expected`: construct, index,
       pass to a function, return from a function.
-- [ ] `tests/e2e/valid/tuple_pattern.fln` + `.expected`: `choose` over a
+- [x] `tests/e2e/valid/tuple_pattern.fln` + `.expected`: `choose` over a
       tuple scrutinee with a nested enum pattern inside.
-- [ ] `tests/e2e/valid/tuple_destructure.fln` + `.expected`: the
+- [x] `tests/e2e/valid/tuple_destructure.fln` + `.expected`: the
       destructuring binding, both the Copy-tuple and owned-tuple paths.
-- [ ] `tests/e2e/valid/tuple_copy_vs_owned.fln` + `.expected`: `is_copy`
+- [x] `tests/e2e/valid/tuple_copy_vs_owned.fln` + `.expected`: `is_copy`
       behavior difference observable through a function that takes the tuple
       by value.
+
+> **As built (2026-12-13)**: four fixture pairs under `tests/e2e/valid/`,
+> picked up automatically by
+> `fleen-vm/tests/e2e.rs::valid_programs_print_expected_output` (no harness
+> change). Each program was also run through the real `fleen-vm` binary;
+> `cargo test -p fleen-vm --test e2e` is green (74 valid fixtures now).
+>
+> - **`tuple_demo`** — literal construction with and without the `(int, int)`
+>   annotation, `t.0` / `t.1` positional reads, a Copy tuple passed by value
+>   to `sum`, and tuples returned from `make` / `swap` then indexed. It also
+>   carries the `[(int, int)]` walk A-T16's card cross-references: a
+>   `for p in pairs` loop reads `p.0` / `p.1` (the bare loop variable is the
+>   A-T16 card's job; the array itself is owned and moves into the callee).
+> - **`tuple_pattern`** — `choose` over a `(Shape, int)` scrutinee with
+>   nested enum patterns (`Circle(r)` / `Square(s)`) and an `otherwise`
+>   fallback. It also pins the runtime half of A-T13's S2 item: the single
+>   total arm `when ((A | B | C), n)` covers every `E` variant and needs no
+>   `otherwise`. The fixture's comments record why the split-across-arms
+>   version still needs `otherwise` (D10 + A-T10: per-position totality is
+>   all-or-nothing, with no cross-arm composition).
+> - **`tuple_destructure`** — `(a, b) = copy` on a Copy tuple and
+>   `(n, s) = owned` on `(int, string)`; both sources are printed afterwards,
+>   pinning D6's read-not-move rule (the A-T13 review's F3 fix). It also pins
+>   the nested pattern `((x, y), z) = ((4, 5), 6)` promised by
+>   `DESIGN.md §3.10`.
+> - **`tuple_copy_vs_owned`** — the `is_copy` difference through by-value
+>   functions: `(int, int)` is passed twice with no `move` and stays usable;
+>   `(int, string)` is passed once with `move` and once through a `clone`.
+>   The compile-time half — `move` on a Copy tuple is rejected
+>   (`move is meaningless`) — was probed while writing the fixture and stays
+>   out of the valid e2e; the rule is `MoveOfCopyType` (unit-tested for the
+>   scalar case in `ownership_move_of_copy_type`, and for a tuple element
+>   through `struct_with_all_copy_tuple_field_is_copy`'s witness).
+>
+> **Integration gap found (unowned)**: `nested.0.1` cannot be spelled. The
+> lexer reads `0.1` as a single `FloatLit` after the first `.`, so the parser
+> reports `expected module path member, found 0.1` instead of a second
+> positional access. The fixtures bind the inner tuple first
+> (`pair = nested.0; pair.1`); this card adds no lexer change. The gap needs
+> its own decision (a lexer context rule or a documented restriction) rather
+> than a test-only card.
 
 ### A-T15 — 0.0.7 pattern regression (tuple must not break choose)
 

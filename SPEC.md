@@ -671,7 +671,7 @@ rule: a module is v10 iff its MIR contains at least one of `MapSet` 0xA6 / `Tupl
 `ChanClose` 0xCF / `Select` 0xD0; seven new opcodes, `FieldTypeTag::Tuple = 14`, no new table.
 Two source breaks: `select` reserved; the four escapes now valid. **0.1.x is not a semver
 stability promise — 1.0.0 is** (see `docs/0.1.0/PLAN.md §0.2`). Status: **in progress: board A
-done through A-T13** — `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (59 cards).
+done through A-T14** — `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (59 cards).
 This release **re-homes** the historical "0.1.0" label: items needing no abstraction
 machinery land here; items needing generics/traits/closures move to 0.1.1
 (`docs/0.1.0/PLAN.md §0.1`).**

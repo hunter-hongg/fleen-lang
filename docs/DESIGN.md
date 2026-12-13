@@ -1309,11 +1309,10 @@ literal chunks and embedded expressions — rather than a plain `StringLit`; a l
 
 ### 9.11 the tuple type `(T₁, …, Tₙ)` (0.1.0 board A, D1–D12)
 
-> **As-built status**: implemented through 0.1.0 board A (A-T01–A-T13 green).
-> A-T14–A-T16 are the remaining cards (the e2e fixtures, the 0.0.7 pattern
-> regression net, the `for` loop-variable pattern slot). The design below is
-> the settled `docs/0.1.0/PLAN.md` D1–D12 as built, plus D34 (pattern grouping,
-> §7).
+> **As-built status**: implemented through 0.1.0 board A (A-T01–A-T14 green).
+> A-T15–A-T16 are the remaining cards (the 0.0.7 pattern regression net, the
+> `for` loop-variable pattern slot). The design below is the settled
+> `docs/0.1.0/PLAN.md` D1–D12 as built, plus D34 (pattern grouping, §7).
 
 - **Type spelling**: `(T₁, …, Tₙ)`, `n ≥ 2` (D2). `()` in **type** position is
   the `unit` alias, not a distinct type (D3); `(T)` is `T` — a type never

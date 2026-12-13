@@ -1,0 +1,32 @@
+// 0.1.0 board A (A-T14, D11/D6): the destructuring binding `(pattern) = expr;`
+// reads each element like a field read — a Copy tuple copies, an owned tuple
+// deep-copies — so neither path consumes the source tuple.
+
+func main(): int {
+    // Copy tuple.
+    copy: (int, int) = (1, 2);
+    (a, b) = copy;
+    print(a as string);
+    print(b as string);
+    // D6: the source is untouched; a destructuring read is not a move.
+    print(copy.0 as string);
+    print(copy.1 as string);
+
+    // Owned tuple: the `string` element is deep-copied into `s`, and the source
+    // tuple stays fully usable (the A-T13 review's F3 rule).
+    owned: (int, string) = (3, "three");
+    (n, s) = owned;
+    print(n as string);
+    print(s);
+    print(owned.0 as string);
+    print(owned.1);
+
+    // Nested tuple pattern (DESIGN §3.10): each element is a full recursive
+    // pattern, so a tuple element destructures into another tuple.
+    nested = ((4, 5), 6);
+    ((x, y), z) = nested;
+    print(x as string);
+    print(y as string);
+    print(z as string);
+    0
+}

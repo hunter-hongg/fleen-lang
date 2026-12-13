@@ -1,0 +1,47 @@
+// 0.1.0 board A (A-T14, D10): `choose` over a tuple scrutinee. A tuple has no
+// variants, so exhaustiveness reduces to the element positions; a nested enum
+// pattern in an element rides the 0.0.7 attempt chain. A `(Shape, int)` tuple
+// of Copy elements is Copy — no `move`.
+
+enum Shape {
+    Point,
+    Circle(int),
+    Square(int),
+}
+
+enum E {
+    A,
+    B,
+    C,
+}
+
+// Element 0 is a nested enum pattern. The variants are split across arms, and
+// per-position exhaustiveness is all-or-nothing (A-T10): no single arm is
+// total for `Shape`, so `otherwise` is required.
+func label(p: (Shape, int)): string {
+    choose p {
+        when (Circle(r), n) { "circle" }
+        when (Square(s), n) { "square" }
+        otherwise { "point" }
+    }
+}
+
+// An or-pattern inside a tuple element: the single arm covers every `E`
+// variant, so the choose needs no `otherwise`. This is the runtime match
+// A-T13's review left open (S2).
+func kind(p: (E, int)): int {
+    choose p {
+        when ((A | B | C), n) { n }
+    }
+}
+
+func main(): int {
+    print(label((Shape.Circle(2), 5)));
+    print(label((Shape.Square(3), 5)));
+    print(label((Shape.Point, 5)));
+
+    print(kind((E.A, 1)) as string);
+    print(kind((E.B, 2)) as string);
+    print(kind((E.C, 3)) as string);
+    0
+}

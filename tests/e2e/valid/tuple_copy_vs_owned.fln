@@ -1,0 +1,32 @@
+// 0.1.0 board A (A-T14, D5/D6): the `is_copy` difference observable through
+// functions that take the tuple by value.
+//
+// `(int, int)` is Copy: the call copies it, the caller keeps using it with no
+// `move` — and `move` on a Copy value is itself rejected. `(int, string)` is
+// owned: the callee takes ownership, so the caller must `move` (transfer) or
+// `clone` (keep a deep copy) at the call.
+
+func total(p: (int, int)): int {
+    p.0 + p.1
+}
+
+func tag(p: (int, string)): string {
+    p.1
+}
+
+func main(): int {
+    // Copy: pass twice; both calls see the same value and `pair` stays usable.
+    pair = (10, 20);
+    first = total(pair);
+    second = total(pair);
+    print((first + second) as string);
+    print(pair.0 as string);
+
+    // Owned: `move` transfers the tuple; `clone` keeps a deep copy that is
+    // then moved separately.
+    owned = (7, "seven");
+    kept = clone owned;
+    print(tag(move owned));
+    print(tag(move kept));
+    0
+}

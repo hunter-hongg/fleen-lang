@@ -1,0 +1,51 @@
+// 0.1.0 board A (A-T14, D1/D4): the tuple lifecycle end to end — construct a
+// literal, read a position, pass a tuple to a function, return one from a
+// function. `(int, int)` is Copy, so it travels by value with no `move`.
+
+func sum(p: (int, int)): int {
+    // D4: positional read, `p.0` / `p.1`.
+    p.0 + p.1
+}
+
+func swap(p: (int, int)): (int, int) {
+    // D1: a tuple literal in return position; the return type is a tuple type.
+    (p.1, p.0)
+}
+
+func make(a: int, b: int): (int, int) {
+    (a, b)
+}
+
+// A `[(int, int)]` walk (A-T16's cross-reference): the loop variable is a plain
+// binding today, so the element's positions are read inside the body.
+func sum_pairs(pairs: [(int, int)]): int {
+    total = 0;
+    for p in pairs {
+        total = total + p.0 + p.1;
+    }
+    total
+}
+
+func main(): int {
+    // A literal infers `(int, int)`; the annotation spelling is the same type.
+    t: (int, int) = (1, 2);
+    print(t.0 as string);
+    print(t.1 as string);
+
+    // Pass by value: `t` is Copy, so no `move` and `t` stays usable after.
+    print(sum(t) as string);
+
+    // Return from a function, then index the result.
+    made = make(3, 4);
+    print(made.0 as string);
+    print(made.1 as string);
+
+    swapped = swap(t);
+    print(swapped.0 as string);
+    print(swapped.1 as string);
+
+    // An array of tuples is owned (`[T]` is owned), so it travels with `move`.
+    pairs: [(int, int)] = [(1, 2), (3, 4)];
+    print(sum_pairs(move pairs) as string);
+    0
+}
