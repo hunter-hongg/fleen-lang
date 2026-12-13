@@ -1,0 +1,28 @@
+// 0.1.0 board A (A-T14, D10 + A-T13 S2): the runtime half of the tuple
+// or-pattern pin. A tuple has no variants, so exhaustiveness reduces to
+// element totality; the single guard-free arm whose tuple pattern is total at
+// every position needs no `otherwise` (DESIGN §7). `((A | B | C), n)` covers
+// `(E, int)` because the or-pattern's union covers every `E` variant.
+//
+// A-T13's review left this as "the runtime match remains an A-T14 e2e item":
+// the typeck half is `tuple_scrutinee_single_total_arm_is_exhaustive`, and
+// this fixture pins that the compiled arm actually selects the right value.
+
+enum E {
+    A,
+    B,
+    C,
+}
+
+func kind(p: (E, int)): int {
+    choose p {
+        when ((A | B | C), n) { n }
+    }
+}
+
+func main(): int {
+    print(kind((E.A, 1)) as string);
+    print(kind((E.B, 2)) as string);
+    print(kind((E.C, 3)) as string);
+    0
+}

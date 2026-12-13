@@ -604,6 +604,12 @@ tests/
 │                  select_arm_type_mismatch.fln
 └── e2e/
     ├── valid/     tuple_demo.fln      map_mutable.fln   map_entries_for.fln
+    │              tuple_pattern.fln   tuple_destructure.fln
+    │              tuple_copy_vs_owned.fln  tuple_or_pattern.fln
+    │              tuple_places.fln    (A-T14 as built: the nested-enum arm,
+    │                                   the destructure forms, the
+    │                                   is_copy split, the A-T13 S2 runtime
+    │                                   arm, and A-T16's [(int, int)] walk)
     │              string_escapes.fln  str_substring.fln str_chars.fln
     │              select_demo.fln     close_drain.fln   v10_content_driven.fln
     │              v9_still_v9.fln     (a map-only module — stays v9)

@@ -1,0 +1,12 @@
+// 0.1.0 board A (A-T14 review): `move` on a Copy value is `MoveOfCopyType`.
+// The scalar case is `ownership_move_copy.fln`; this is the tuple witness —
+// `is_copy((int, int))` is the element conjunction (D5), so an all-Copy tuple
+// is Copy and `move` is meaningless. The owned sibling (a `string` element)
+// moves fine, which is the element-dependent half of the rule.
+func main(): int {
+    t = (1, 2);
+    u = move t;
+    print(u.0 as string);
+    0
+}
+// expect-typeck: MoveOfCopyType

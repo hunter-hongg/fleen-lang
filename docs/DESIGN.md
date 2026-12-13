@@ -1309,10 +1309,11 @@ literal chunks and embedded expressions — rather than a plain `StringLit`; a l
 
 ### 9.11 the tuple type `(T₁, …, Tₙ)` (0.1.0 board A, D1–D12)
 
-> **As-built status**: implemented through 0.1.0 board A (A-T01–A-T14 green).
-> A-T15–A-T16 are the remaining cards (the 0.0.7 pattern regression net, the
-> `for` loop-variable pattern slot). The design below is the settled
-> `docs/0.1.0/PLAN.md` D1–D12 as built, plus D34 (pattern grouping, §7).
+> **As-built status**: implemented through 0.1.0 board A (A-T01–A-T14 green,
+> including the A-T14 review round). A-T15–A-T16 are the remaining cards (the
+> 0.0.7 pattern regression net, the `for` loop-variable pattern slot). The
+> design below is the settled `docs/0.1.0/PLAN.md` D1–D12 as built, plus D34
+> (pattern grouping, §7).
 
 - **Type spelling**: `(T₁, …, Tₙ)`, `n ≥ 2` (D2). `()` in **type** position is
   the `unit` alias, not a distinct type (D3); `(T)` is `T` — a type never
@@ -1334,6 +1335,13 @@ literal chunks and embedded expressions — rather than a plain `StringLit`; a l
   `TupleFieldNotFound` — a distinct diagnostic so the fix is actionable ("use
   a numeric index"). Tuples have no named members, and a positional suffix on
   a non-tuple is a typeck error.
+  **Known limit (A-T14, unowned)**: chained positional suffixes do not lex.
+  After the first `.` the lexer reads `0.1` as one `FloatLit`, so `t.0.1` is
+  a parse error (`expected module path member, found 0.1`) rather than a
+  second field access. Group the inner read — `(t.0).1` — or bind it first
+  (`inner = t.0; inner.1`). Closing the gap needs a lexer decision (a
+  context-sensitive `field_suffix` integer, or a documented restriction), not
+  a test-only change.
 - **Reading an element (D6)**: `t.i` is a **copy** for a Copy tuple and a
   **deep copy** for an owned tuple (the 0.0.3 struct field rule). The tuple
   is never partially moved — `(string, int)`'s `.0` cannot be moved out; use

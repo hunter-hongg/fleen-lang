@@ -1193,6 +1193,22 @@ fn ownership_move_of_copy_type() {
 }
 
 #[test]
+fn ownership_move_of_copy_tuple() {
+    // 0.1.0 board A (D5): `is_copy((int, int))` is the element conjunction, so
+    // `move` on an all-Copy tuple is `MoveOfCopyType` — the tuple itself, not a
+    // struct field carrying one (that is the sibling test below). The owned
+    // sibling moves fine, so the verdict is element-dependent.
+    let errs = compile_err("func go() {\n    t = (1, 2);\n    u = move t;\n}");
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::MoveOfCopyType { .. })),
+        "expected MoveOfCopyType for an all-Copy tuple, got {errs:?}"
+    );
+    compile_ok("func go() {\n    t = (1, \"x\");\n    u = move t;\n}");
+}
+
+#[test]
 fn ownership_move_out_of_box() {
     let errs = compile_err("func go() {\n    b = box 42;\n    c = move deref b;\n}");
     assert!(

@@ -9,15 +9,11 @@ enum Shape {
     Square(int),
 }
 
-enum E {
-    A,
-    B,
-    C,
-}
-
 // Element 0 is a nested enum pattern. The variants are split across arms, and
 // per-position exhaustiveness is all-or-nothing (A-T10): no single arm is
-// total for `Shape`, so `otherwise` is required.
+// total for `Shape`, so `otherwise` is required. Cross-arm composition is not
+// computed for a tuple scrutinee (DESIGN §7, D10 as built) — the same
+// joint-coverage disjunct 0.0.9 D7 recorded for enums.
 func label(p: (Shape, int)): string {
     choose p {
         when (Circle(r), n) { "circle" }
@@ -26,22 +22,9 @@ func label(p: (Shape, int)): string {
     }
 }
 
-// An or-pattern inside a tuple element: the single arm covers every `E`
-// variant, so the choose needs no `otherwise`. This is the runtime match
-// A-T13's review left open (S2).
-func kind(p: (E, int)): int {
-    choose p {
-        when ((A | B | C), n) { n }
-    }
-}
-
 func main(): int {
     print(label((Shape.Circle(2), 5)));
     print(label((Shape.Square(3), 5)));
     print(label((Shape.Point, 5)));
-
-    print(kind((E.A, 1)) as string);
-    print(kind((E.B, 2)) as string);
-    print(kind((E.C, 3)) as string);
     0
 }

@@ -16,16 +16,6 @@ func make(a: int, b: int): (int, int) {
     (a, b)
 }
 
-// A `[(int, int)]` walk (A-T16's cross-reference): the loop variable is a plain
-// binding today, so the element's positions are read inside the body.
-func sum_pairs(pairs: [(int, int)]): int {
-    total = 0;
-    for p in pairs {
-        total = total + p.0 + p.1;
-    }
-    total
-}
-
 func main(): int {
     // A literal infers `(int, int)`; the annotation spelling is the same type.
     t: (int, int) = (1, 2);
@@ -43,9 +33,5 @@ func main(): int {
     swapped = swap(t);
     print(swapped.0 as string);
     print(swapped.1 as string);
-
-    // An array of tuples is owned (`[T]` is owned), so it travels with `move`.
-    pairs: [(int, int)] = [(1, 2), (3, 4)];
-    print(sum_pairs(move pairs) as string);
     0
 }

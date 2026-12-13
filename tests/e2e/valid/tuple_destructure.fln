@@ -1,6 +1,13 @@
-// 0.1.0 board A (A-T14, D11/D6): the destructuring binding `(pattern) = expr;`
-// reads each element like a field read — a Copy tuple copies, an owned tuple
-// deep-copies — so neither path consumes the source tuple.
+// 0.1.0 board A (A-T14, D11/D12/D33): the destructuring binding
+// `(pattern) = expr;` reads each element like a field read — a Copy tuple
+// copies, an owned tuple deep-copies — so neither path consumes the source
+// tuple (D6).
+//
+// Two statement forms (D33): every name new → the binding form; every name
+// already a writable target → the assignment form (`(a, b) = (b, a);` swaps
+// through a temp slot, so the right side sees the old values). A mix is
+// `DestructureMixedNewExisting` and is the resolver's error, not this
+// fixture's.
 
 func main(): int {
     // Copy tuple.
@@ -28,5 +35,17 @@ func main(): int {
     print(x as string);
     print(y as string);
     print(z as string);
+
+    // The assignment form (D33): both names are already bound, so this writes
+    // the existing slots instead of binding fresh ones — a swap.
+    (a, b) = (b, a);
+    print(a as string);
+    print(b as string);
+
+    // The owned sibling of the swap: the right side is read before either
+    // slot is written, so `(n, s) = (s, n)` exchanges the element values.
+    (n, s) = (s, n);
+    print(n);
+    print(s as string);
     0
 }

@@ -14,7 +14,7 @@
 > patterns in `choose`, destructuring binding in both forms (`Bind` and D33
 > `Assign`) through the shared sub-pattern recursion; bytecode — v10, the four
 > tuple opcodes, `FieldTypeTag::Tuple`, verify + VM; fixtures — the invalid
-> typeck/resolver set, the parser grouping pin, and the four tuple valid e2e
+> typeck/resolver set, the parser grouping pin, and the six tuple valid e2e
 > programs; docs — E-T11 landed the `DESIGN.md` board-A sections §3.10 / §7 /
 > §9.11, which had no owner before it). **A-T15 (0.0.7 pattern regression) is
 > the next card**.
@@ -740,7 +740,7 @@
 >   (accepts `when ((A | B | C), n)` without `otherwise`) and
 >   `tuple_scrutinee_partial_single_arm_needs_otherwise` (rejects `(A | B)`
 >   without `otherwise`) in `fleen-compiler/tests/typeck_integration.rs`. The
->   runtime match remains an A-T14 e2e item.
+>   runtime match is `tests/e2e/valid/tuple_or_pattern.fln` (A-T14).
 > - **`tuple_single.fln` wording (S3)** — corrected in the checklist item
 >   above: the fixture asserts that `(1)` *parses*, not its AST shape.
 > - **Pattern-position tuple grammar (F2/F8)** — `tuple_pattern` now accepts
@@ -768,47 +768,85 @@
 - [x] `tests/e2e/valid/tuple_copy_vs_owned.fln` + `.expected`: `is_copy`
       behavior difference observable through a function that takes the tuple
       by value.
+- [x] `tests/e2e/valid/tuple_or_pattern.fln` + `.expected`: the A-T13 S2
+      runtime pin — a single total arm `when ((A | B | C), n)` over `(E, int)`
+      needs no `otherwise` and selects the right value (split out of
+      `tuple_pattern` by the A-T14 review).
+- [x] `tests/e2e/valid/tuple_places.fln` + `.expected`: the A-T16
+      `[(int, int)]` walk, plus the grouped nested read `(nested.0).1` the
+      `nested.0.1` lexer gap forces (split out of `tuple_demo` by the A-T14
+      review).
 
 > **As built (2026-12-13)**: four fixture pairs under `tests/e2e/valid/`,
 > picked up automatically by
 > `fleen-vm/tests/e2e.rs::valid_programs_print_expected_output` (no harness
 > change). Each program was also run through the real `fleen-vm` binary;
-> `cargo test -p fleen-vm --test e2e` is green (74 valid fixtures now).
+> `cargo test -p fleen-vm --test e2e` is green (74 valid fixtures at the first
+> commit of this card; the A-T14 review added `tuple_places` and
+> `tuple_or_pattern`, so the count is 76 — see the review round below).
 >
 > - **`tuple_demo`** — literal construction with and without the `(int, int)`
 >   annotation, `t.0` / `t.1` positional reads, a Copy tuple passed by value
->   to `sum`, and tuples returned from `make` / `swap` then indexed. It also
->   carries the `[(int, int)]` walk A-T16's card cross-references: a
->   `for p in pairs` loop reads `p.0` / `p.1` (the bare loop variable is the
->   A-T16 card's job; the array itself is owned and moves into the callee).
+>   to `sum`, and tuples returned from `make` / `swap` then indexed.
 > - **`tuple_pattern`** — `choose` over a `(Shape, int)` scrutinee with
 >   nested enum patterns (`Circle(r)` / `Square(s)`) and an `otherwise`
->   fallback. It also pins the runtime half of A-T13's S2 item: the single
->   total arm `when ((A | B | C), n)` covers every `E` variant and needs no
->   `otherwise`. The fixture's comments record why the split-across-arms
->   version still needs `otherwise` (D10 + A-T10: per-position totality is
->   all-or-nothing, with no cross-arm composition).
+>   fallback. The fixture's comment records why the split-across-arms version
+>   needs `otherwise` (D10 + A-T10: per-position totality is all-or-nothing,
+>   with no cross-arm composition).
 > - **`tuple_destructure`** — `(a, b) = copy` on a Copy tuple and
 >   `(n, s) = owned` on `(int, string)`; both sources are printed afterwards,
 >   pinning D6's read-not-move rule (the A-T13 review's F3 fix). It also pins
 >   the nested pattern `((x, y), z) = ((4, 5), 6)` promised by
->   `DESIGN.md §3.10`.
+>   `DESIGN.md §3.10`, and both D33 statement forms: the binding form and the
+>   assignment form (a Copy swap and an owned `(n, s) = (s, n)`).
 > - **`tuple_copy_vs_owned`** — the `is_copy` difference through by-value
 >   functions: `(int, int)` is passed twice with no `move` and stays usable;
 >   `(int, string)` is passed once with `move` and once through a `clone`.
 >   The compile-time half — `move` on a Copy tuple is rejected
->   (`move is meaningless`) — was probed while writing the fixture and stays
->   out of the valid e2e; the rule is `MoveOfCopyType` (unit-tested for the
->   scalar case in `ownership_move_of_copy_type`, and for a tuple element
->   through `struct_with_all_copy_tuple_field_is_copy`'s witness).
+>   (`move is meaningless`) — stays out of the valid e2e; it is pinned by the
+>   typeck unit test `ownership_move_of_copy_tuple` (the tuple itself) and by
+>   the invalid fixture `tests/typeck/invalid/tuple_move_copy.fln`
+>   (`// expect-typeck: MoveOfCopyType`). `MoveOfCopyType`'s scalar witness
+>   remains `ownership_move_of_copy_type`, and
+>   `struct_with_all_copy_tuple_field_is_copy` covers the declaration-level
+>   conjunction through a struct field, not a bare tuple.
 >
 > **Integration gap found (unowned)**: `nested.0.1` cannot be spelled. The
 > lexer reads `0.1` as a single `FloatLit` after the first `.`, so the parser
 > reports `expected module path member, found 0.1` instead of a second
-> positional access. The fixtures bind the inner tuple first
-> (`pair = nested.0; pair.1`); this card adds no lexer change. The gap needs
-> its own decision (a lexer context rule or a documented restriction) rather
-> than a test-only card.
+> positional access. The same gap hits `nested.0.0`. The workaround is
+> grouping — `(nested.0).1` and `(nested.0).0` both compile and read the
+> second position — and `tuple_places` pins that spelling. This card adds no
+> lexer change: the gap needs its own decision (a lexer context rule or a
+> documented restriction) rather than a test-only card.
+>
+> **A-T14 review round (2026-12-13)** — the two-axis review found one wrong
+> coverage claim, two overloaded fixtures, and one workaround that was
+> described but never written; the corrections follow.
+>
+> - **Coverage claim (S1)** — the earlier note said `move` on a Copy tuple was
+>   "unit-tested for a tuple element" by the two tests above. It was not:
+>   `ownership_move_of_copy_type` only exercises `n = 42`, and
+>   `struct_with_all_copy_tuple_field_is_copy` moves a **struct** whose field
+>   is a tuple. Added `ownership_move_of_copy_tuple` (unit) and
+>   `tuple_move_copy.fln` (invalid fixture), and corrected the note.
+> - **`tuple_demo` overloaded (S2)** — it carried A-T16's `[(int, int)]` walk
+>   on top of the construction/index/pass/return concern. The walk moved to
+>   its own fixture, `tuple_places`, which also pins the grouped nested read
+>   `(nested.0).1` the lexer gap forces. A-T16's cross-reference still holds:
+>   the walk exists, and the bare loop variable stays A-T16's job.
+> - **`tuple_pattern` overloaded (S3)** — the A-T13 S2 runtime pin (the single
+>   total arm `when ((A | B | C), n)` over `(E, int)`) moved to its own
+>   fixture, `tuple_or_pattern`; `tuple_pattern` is the nested-enum-pattern
+>   fixture the card asked for.
+> - **Unused workaround note (S4)** — the gap paragraph claimed "the fixtures
+>   bind the inner tuple first (`pair = nested.0; pair.1`)", but no fixture
+>   did. `tuple_places` now pins both spellings (the `pair` rebinding and the
+>   grouped `(nested.0).1`), and the paragraph states the workaround that is
+>   actually pinned.
+> - **No e2e for the D33 assignment form (S5)** — `(a, b) = (b, a);` was only
+>   a resolver fixture. `tuple_destructure` now pins both forms (a Copy swap
+>   and an owned swap) with their values printed.
 
 ### A-T15 — 0.0.7 pattern regression (tuple must not break choose)
 
@@ -844,7 +882,9 @@
       A-T10 `TuplePayload` discipline, so the body sees plain bindings.
 - [ ] Valid fixtures: `tests/parser/valid/for_pattern.fln`,
       `tests/resolver/valid/for_pattern_scope.fln`; e2e coverage arrives with
-      B-T09 (`map_entries_for.fln`) and A-T14 (a `[(int, int)]` walk).
+      B-T09 (`map_entries_for.fln`) and A-T14
+      (`tests/e2e/valid/tuple_places.fln`, the `[(int, int)]` walk — landed
+      with the A-T14 review, which moved it out of `tuple_demo`).
 
 ---
 

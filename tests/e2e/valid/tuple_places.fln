@@ -1,0 +1,45 @@
+// 0.1.0 board A (A-T14, D6 + A-T16's cross-reference): a tuple read through
+// the places tuples actually travel in — an owned `[(int, int)]` array
+// (`[T]` is owned, so the array moves into the callee), the `for` loop over
+// it, and a nested tuple whose inner tuple is read through a positional
+// access.
+//
+// A-T16's card points here for its `[(int, int)]` walk. The loop variable is
+// a plain binding today (the irrefutable-pattern slot is A-T16's job), so the
+// element's positions are read inside the body. The bare loop variable is
+// left to A-T16; this fixture only asserts what a tuple read does.
+//
+// `nested.0.1` cannot be spelled (the lexer reads `0.1` as a `FloatLit`), so
+// the second positional access is written `(nested.0).1` — grouping, not a
+// second field suffix. The unparenthesized spelling is a parse error; the gap
+// is recorded as unowned in the A-T14 card and needs its own decision.
+
+func sum_pairs(pairs: [(int, int)]): int {
+    total = 0;
+    for p in pairs {
+        total = total + p.0 + p.1;
+    }
+    total
+}
+
+func main(): int {
+    // An array of tuples is owned (`[T]` is owned), so it travels with `move`.
+    pairs: [(int, int)] = [(1, 2), (3, 4)];
+    print(pairs[0].0 as string);
+    print(pairs[0].1 as string);
+    print(sum_pairs(move pairs) as string);
+
+    // An empty array needs the annotation; the loop body never runs.
+    empty: [(int, int)] = [];
+    print(sum_pairs(move empty) as string);
+
+    // Nested tuple: the inner tuple is read by grouping the first position
+    // (`(nested.0).1`), since `nested.0.1` is the lexer gap above.
+    nested = ((7, 8), 9);
+    pair = nested.0;
+    print(pair.0 as string);
+    print(pair.1 as string);
+    print((nested.0).1 as string);
+    print(nested.1 as string);
+    0
+}
