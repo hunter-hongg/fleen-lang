@@ -1,8 +1,11 @@
 // 0.1.0 board A (A-T13, D1): `(e)` is grouping, never a one-tuple — a
 // parenthesized single expression means the expression itself, in value
 // position (`a = (1);`) and in pattern position (`when (1)`) alike. A tuple
-// needs at least two elements; the one-element `(1,)` spelling is a parse
-// error (`tests/parser/invalid/tuple_one_element.fln`).
+// needs at least two elements. The one-element `(1,)` spelling is a parse
+// error in value position (`tests/parser/invalid/tuple_one_element.fln`) and
+// the same error in pattern position (the unit test
+// `parse_one_element_tuple_pattern_is_error`; the invalid harness only has a
+// value-position fixture).
 //
 // This fixture lives in `valid/` deliberately: the assertion is that `(1)`
 // still parses (as `1`), and the invalid harness can only assert a parse

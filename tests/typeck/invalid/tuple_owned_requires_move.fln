@@ -1,0 +1,14 @@
+// 0.1.0 board A (A-T13 review, F3/D5/D6): a tuple with an owned element is an
+// owned value, so a bare use in a consuming position requires `move` / `clone`
+// — exactly like `string` or a non-Copy struct. Before the review fix,
+// `Type::is_owned` had no tuple arm, so an owned tuple slipped through the
+// ownership checker (and lowered with a shallow `Dup`).
+func take(t: (int, string)): int {
+    t.0
+}
+
+func main(): int {
+    t = (1, "x");
+    take(t)
+}
+// expect-typeck: OwnedArgRequiresMove

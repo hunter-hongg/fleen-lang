@@ -568,7 +568,14 @@ call_suffix     = "(" , [ arg_list ] , ")" ;
 
 index_suffix    = "[" , expr , "]" ;
 
-field_suffix    = "." , ident ;
+field_suffix    = "." , ( ident | int_lit ) ;
+
+(* 0.1.0 board A (D4): `.` followed by an INTEGER LITERAL is the tuple
+   positional form — `t.0`, `t.1`, … index the tuple's elements, and the
+   field string the parser records is the index's decimal spelling (a `.`
+   followed by an identifier stays an ordinary field / module member).
+   Positional access is only meaningful on a tuple: an out-of-range index is
+   `TupleIndexOutOfRange`, a named segment is `TupleFieldNotFound`. *)
 
 arg_list        = expr , { "," , expr } ;
 

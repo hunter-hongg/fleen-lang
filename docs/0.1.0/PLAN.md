@@ -481,6 +481,11 @@ disambiguator, mirroring value position. Pinned by the parser unit tests
 `parse_one_element_tuple_pattern_is_error`, and by
 `tests/parser/valid/tuple_single.fln`.
 
+> **This entry is the authoritative statement of the rule.** `DESIGN.md` §7
+> (the grammar and the grouping / trailing-comma / `()` notes) and §3.10
+> (the destructuring left side) restate it for the language reference; when
+> they disagree, this entry wins and the other two are corrected.
+
 ---
 
 ## 2. Bytecode v10
@@ -626,8 +631,8 @@ module (partial, none of the four). Each `.flnc` output is byte-pinned.
 
 ## 6. Tickets
 
-See `docs/0.1.0/TICKETS.md` — 58 cards (42 implementation across A/B/C/D,
-10 documentation refactor, 3 release/CI, 3 optional historical-PLAN
+See `docs/0.1.0/TICKETS.md` — 59 cards (42 implementation across A/B/C/D,
+11 documentation refactor, 3 release/CI, 3 optional historical-PLAN
 annotations). Decisions referenced in the cards are settled at planning
 level here; a card may reopen one only by adding a new decision entry, not
 by editing it silently.

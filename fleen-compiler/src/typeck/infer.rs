@@ -5783,8 +5783,8 @@ impl TypeChecker {
                 };
                 if idx as usize >= elems.len() {
                     // A tuple is always ≥ 2 elements (D1: the parser rejects
-                    // smaller literals; `()` is `unit` per D3), so the
-                    // `len - 1` in the Display impl cannot underflow.
+                    // smaller literals and `()` in pattern position; `()` is
+                    // `unit` per D3).
                     debug_assert!(!elems.is_empty(), "tuple arity is always ≥ 2 (D1)");
                     self.add_error(
                         TypeckErrorKind::TupleIndexOutOfRange {

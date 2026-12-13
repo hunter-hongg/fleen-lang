@@ -806,8 +806,7 @@ impl TypeckErrorKind {
                     f,
                     "tuple index `{index}` is out of range for `{tuple_name}` \
                      (a {len}-element tuple) — help: valid indices are \
-                     `0`..`{n}`, end-exclusive",
-                    n = len - 1
+                     `0`..`{len}`, end-exclusive"
                 )
             }
             TypeckErrorKind::TupleFieldNotFound { tuple_name, field } => {

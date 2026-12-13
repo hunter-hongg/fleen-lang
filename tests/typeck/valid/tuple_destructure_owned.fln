@@ -1,0 +1,9 @@
+// 0.1.0 board A (A-T13 review, D6/D33): destructuring an owned tuple reads its
+// elements as deep copies, so the source tuple stays usable and the statement
+// needs no `move`. This guards the F3 fix: making `(int, string)` an *owned*
+// type must not make the destructuring read a consuming use.
+func main(): string {
+    p = (1, "x");
+    (n, s) = p;
+    s
+}

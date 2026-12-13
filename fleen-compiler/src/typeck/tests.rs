@@ -4917,7 +4917,7 @@ fn tuple_pattern_in_choose_is_now_typed() {
     // the scrutinee's element types. A well-formed tuple pattern in a
     // `choose` arm on a tuple scrutinee typechecks (no `Unsupported`).
     let hir = compile_ok(
-        "func main(): int {\n    t = (1, \"hi\");\n    choose t {\n        when (a, b) { a }\n    }\n}",
+        "func main(): int {\n    t = (1, \"hi\");\n    choose move t {\n        when (a, b) { a }\n    }\n}",
     );
     assert!(!hir.items.is_empty());
 }
@@ -4927,13 +4927,30 @@ fn tuple_pattern_in_choose_arity_mismatch_is_rejected() {
     // Tuple arity is part of the type; a pattern with the wrong number of
     // positions on a tuple scrutinee is `ArityMismatch`.
     let errs = compile_err(
-        "func main(): int {\n    t: (int, string) = (1, \"hi\");\n    choose t {\n        when (a, b, c) { a }\n    }\n}",
+        "func main(): int {\n    t: (int, string) = (1, \"hi\");\n    choose move t {\n        when (a, b, c) { a }\n    }\n}",
     );
     assert!(
         err_kinds(&errs)
             .iter()
             .any(|k| matches!(k, TypeckErrorKind::ArityMismatch { .. })),
         "expected ArityMismatch, got {errs:?}"
+    );
+}
+
+#[test]
+fn owned_tuple_scrutinee_requires_move() {
+    // F3 (A-T13 review): `(int, string)` is an owned tuple (D5), so a bare
+    // `choose t` scrutinee is `OwnedArgRequiresMove` — the same rule a
+    // `string` or a non-Copy struct scrutinee obeys. Before the `is_owned`
+    // tuple arm existed it slipped through.
+    let errs = compile_err(
+        "func main(): int {\n    t: (int, string) = (1, \"hi\");\n    choose t {\n        when (a, b) { a }\n    }\n}",
+    );
+    assert!(
+        err_kinds(&errs)
+            .iter()
+            .any(|k| matches!(k, TypeckErrorKind::OwnedArgRequiresMove { .. })),
+        "expected OwnedArgRequiresMove for a bare owned tuple scrutinee, got {errs:?}"
     );
 }
 

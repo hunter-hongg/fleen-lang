@@ -377,7 +377,9 @@ impl Type {
     }
 
     /// Check if this type owns heap data that a binding can *move* (0.0.2):
-    /// `string`, `box<_>`, and `Result<T, E>` containing an owned payload.
+    /// `string`, `box<_>`, `Result<T, E>` / a tuple with an owned component,
+    /// and the always-owned containers (`[T]`, `map`, `Future`, `channel`,
+    /// `ptr`).
     ///
     /// Disjoint from `is_copy`: a type is exactly one of copy / owned /
     /// borrowed (`ref _`), which is what the ownership checker keys on.
@@ -409,6 +411,13 @@ impl Type {
             Type::Channel(_) => true,
             // 0.0.5 T02 D1: a ptr is an owned, move-only handle (`move p`).
             Type::Ptr(_) => true,
+            // 0.1.0 board A (D5/D6): a tuple owns data iff any element does
+            // (`is_copy` is the conjunction of the elements, so the negations
+            // agree). Mirrors the struct / Result rules. Must be listed before
+            // the catch-all: a plain `_ => false` would classify an owned
+            // tuple as neither copy nor owned, letting it be consumed without
+            // `move` / `clone` and lowered with a shallow `Dup`.
+            Type::Tuple(ts) => ts.iter().any(Type::is_owned),
             _ => false,
         }
     }

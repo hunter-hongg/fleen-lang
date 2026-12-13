@@ -871,30 +871,41 @@ impl Parser {
                 Pattern::Literal(Expr::Str(val, span))
             }
             TokenKind::LParen => {
-                // 0.1.0 board A (A-T04): a tuple PATTERN `(p₁, …, pₙ)`. At
-                // least two element patterns (each is a full recursive
-                // `parse_pattern`), comma-separated, no trailing comma
-                // required. One-element `(p)` is grouping and collapses to
-                // `p` (D34, settled by A-T13). Empty `()` is a tuple
-                // pattern with zero elements — the resolver/typeck reject it
-                // (no payload) but it parses.
+                // 0.1.0 board A (A-T04, D10/D34): a tuple PATTERN
+                // `(p₁, …, pₙ)` — at least two element patterns (each a full
+                // recursive `parse_pattern`), comma-separated, with a trailing
+                // comma allowed exactly like the value-position tuple literal
+                // (`(p₁, p₂,)`). The comma after the first element is the sole
+                // tuple disambiguator, mirroring value position:
+                //   - `(p)`      — no comma → grouping, collapses to `p`;
+                //   - `(p,)`     — a comma but one element → no one-tuple, so
+                //                  `TupleNeedsAtLeastTwoElements` (D1/D34);
+                //   - `()`       — zero elements → the same error (D3 makes
+                //                  `()` the `unit` alias in *type* position
+                //                  only; there is no empty tuple pattern).
                 // The `->`-disambiguation does not apply: a pattern is never
                 // followed by `->` (the D2 function/tuple key is a type
                 // position concern, not a pattern-position one).
                 reject_neg!();
                 self.advance();
                 let mut elems = Vec::new();
+                let mut saw_comma = false;
                 if !self.check(&TokenKind::RParen) {
                     loop {
                         elems.push(self.parse_pattern()?);
-                        if !self.matches(&TokenKind::Comma) {
+                        if self.matches(&TokenKind::Comma) {
+                            saw_comma = true;
+                            if self.check(&TokenKind::RParen) {
+                                break; // trailing comma after the last element
+                            }
+                        } else {
                             break;
                         }
                     }
                 }
                 self.expect(&TokenKind::RParen, "`)` in tuple pattern")?;
                 let end = self.prev_span_end();
-                if elems.len() == 1 {
+                if elems.len() == 1 && !saw_comma {
                     // `(p)` is grouping — collapse to the single sub-pattern.
                     // The `let...else` makes the single-element invariant
                     // structural (SPEC §11: no `expect` / `unwrap` in
@@ -904,6 +915,14 @@ impl Parser {
                         unreachable!("guarded by len == 1");
                     };
                     only.clone()
+                } else if elems.len() < 2 {
+                    // `()` and `(p,)` are not tuple spellings (D1/D34).
+                    return Err(ParseError {
+                        kind: ParseErrorKind::TupleNeedsAtLeastTwoElements {
+                            found: TokenKind::RParen,
+                        },
+                        span: self.span(span.start, self.prev_span_end()),
+                    });
                 } else {
                     Pattern::Tuple(elems, self.span(span.start, end))
                 }

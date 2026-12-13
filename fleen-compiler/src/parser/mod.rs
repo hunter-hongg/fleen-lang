@@ -1980,10 +1980,20 @@ impl Parser {
     /// construction opcodes A-T10.
     fn try_parse_destructure_stmt(&mut self) -> Result<ast::Stmt, ParseError> {
         let start = self.pattern_start_span();
-        // The opening `(` is current (the caller checked it). A tuple
-        // pattern `(a, b)` or any parenthesized pattern via the recursive
-        // grammar. `parse_pattern`'s LParen arm consumes it.
+        // The opening `(` is current (the caller checked it). The left side is
+        // a top-level tuple pattern `(a, b)`; `parse_pattern` collapses a
+        // one-element `(a)` to grouping, which the guard below rejects so the
+        // ordinary expression-statement path handles it.
         let pattern = self.parse_pattern()?;
+        // D11/D34: the destructuring left side is a parenthesized *tuple*
+        // pattern at the top level (`(a, b)`, `((x, y), z)`, `(a | b, c)`).
+        // `parse_pattern` collapses a one-element `(a)` to the inner pattern
+        // (grouping), so a non-`Tuple` pattern here means the parentheses were
+        // grouping, not a destructuring shape — `(a) = 1` is then the ordinary
+        // assignment `a = 1` on the expression path. Rewind for that path.
+        if !matches!(pattern, ast::Pattern::Tuple(..)) {
+            return Err(self.err_expected_stmt_end());
+        }
         if !self.matches(&crate::lexer::TokenKind::Assign) {
             return Err(self.err_expected_stmt_end());
         }

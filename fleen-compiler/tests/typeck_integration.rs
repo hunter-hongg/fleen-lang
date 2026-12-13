@@ -392,6 +392,55 @@ func main(): int {
 }
 
 #[test]
+fn tuple_scrutinee_single_total_arm_is_exhaustive() {
+    // D10: a tuple has no variants, so an exhaustive `choose` over a tuple
+    // reduces to element totality. `when ((A | B | C), n)` covers position 0
+    // (all of `E`) and binds position 1, so the single guard-free arm is
+    // accepted without `otherwise` — the pin for the DESIGN §7 claim.
+    typeck_str(
+        r#"
+enum E { A, B, C }
+
+func main(): int {
+    t: (E, int) = (E.B, 7);
+    choose t {
+        when ((A | B | C), n) { n }
+    }
+}
+"#,
+    )
+    .expect("a single tuple arm that is total at every position is exhaustive");
+}
+
+#[test]
+fn tuple_scrutinee_partial_single_arm_needs_otherwise() {
+    // `(A | B)` leaves `E.C` uncovered, so the single arm is not total and the
+    // choose needs an `otherwise` fallback. This is the exact shape the
+    // A-T13 record once called a full-pipeline match check — it does not
+    // typecheck without `otherwise`; the corrected wording is in TICKETS.
+    let errs = typeck_str(
+        r#"
+enum E { A, B, C }
+
+func main(): int {
+    t: (E, int) = (E.B, 7);
+    choose t {
+        when ((A | B), n) { n }
+    }
+}
+"#,
+    )
+    .expect_err("`(A | B)` does not cover `E.C`, so the arm is not total");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            fleen_compiler::typeck::error::TypeckErrorKind::ChooseNotExhaustive { .. }
+        )),
+        "expected ChooseNotExhaustive, got {errs:?}"
+    );
+}
+
+#[test]
 fn or_pattern_alternatives_compose_in_joint_coverage() {
     // D6 composition inside the coverage matrix: the or contributes both
     // alternatives (`None` covers the zero variant, `Some(0)` the payload

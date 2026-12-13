@@ -4065,15 +4065,75 @@ func main() {
             elems[1]
         );
     }
+
     #[test]
     fn parse_one_element_tuple_pattern_is_error() {
-        // D34: a one-element tuple pattern is not a spelling — `(1,)` reads
-        // the `,` as the tuple separator and then demands a second pattern.
+        // D34/D1: a one-element tuple pattern is not a spelling — `(1,)`
+        // reads the `,` as the tuple disambiguator and then has only one
+        // element, so it is `TupleNeedsAtLeastTwoElements` (mirroring the
+        // value-position `(1,)`).
         let err = parse_err("choose t { when (1,) { 1 } };");
         assert!(
-            matches!(err.kind, ParseErrorKind::Expected { .. }),
-            "expected a pattern after the comma, got {:?}",
+            matches!(
+                err.kind,
+                ParseErrorKind::TupleNeedsAtLeastTwoElements { .. }
+            ),
+            "expected TupleNeedsAtLeastTwoElements, got {:?}",
             err.kind
+        );
+    }
+
+    #[test]
+    fn parse_tuple_pattern_trailing_comma_ok() {
+        // F2: pattern position allows a trailing comma after a *two-element*
+        // tuple, exactly like the value-position tuple literal (`(1, 2,)`).
+        let ast = parse_str("choose t { when (a, b,) { 1 } };");
+        let Item::Expr(Expr::Choose(choose)) = &ast.items[0] else {
+            panic!("expected a choose statement");
+        };
+        let Pattern::Tuple(elems, _) = &choose.arms[0].pattern else {
+            panic!(
+                "expected a Tuple arm pattern, got {:?}",
+                choose.arms[0].pattern
+            );
+        };
+        assert_eq!(elems.len(), 2, "trailing comma must not add an element");
+    }
+
+    #[test]
+    fn parse_empty_tuple_pattern_is_error() {
+        // F8/D34: `()` in pattern position is not an empty tuple pattern (D3
+        // makes `()` the `unit` alias in *type* position only), so it is the
+        // same `TupleNeedsAtLeastTwoElements` as value position — not a
+        // downstream arity diagnostic.
+        let err = parse_err("choose t { when () { 1 } };");
+        assert!(
+            matches!(
+                err.kind,
+                ParseErrorKind::TupleNeedsAtLeastTwoElements { .. }
+            ),
+            "expected TupleNeedsAtLeastTwoElements, got {:?}",
+            err.kind
+        );
+    }
+
+    #[test]
+    fn parse_grouped_single_pattern_lhs_is_not_destructure() {
+        // F1/D34: `(a) = 1` is grouping on the left, so it is the ordinary
+        // assignment `a = 1`, never a destructuring statement with a
+        // one-pattern shape. The parser rewinds the destructure trial-parse
+        // and the expression path handles it.
+        let ast = parse_str("func f() {\n    a = 0;\n    (a) = 1;\n}");
+        let Item::Decl(Decl::Func(f)) = &ast.items[0] else {
+            panic!("expected Func");
+        };
+        let FuncBody::Block(body) = &f.body else {
+            panic!("expected a block body");
+        };
+        assert!(
+            matches!(body.stmts[1], Stmt::Expr(_, _)),
+            "`(a) = 1` should be an expression statement, not Destructure: {:?}",
+            body.stmts[1]
         );
     }
 } // end tests module (A-T04 tuples)

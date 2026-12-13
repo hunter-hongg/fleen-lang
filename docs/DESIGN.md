@@ -316,6 +316,47 @@ the presence or absence of semicolons is invisible after the AST (it does not af
 For the architecture, the precise definitions of the sets, and the full trap table, see
 **`docs/0.0.2/ASI.md`** (the authoritative design).
 
+### 3.10 Destructuring binding `(a, b) = expr;` (0.1.0 board A, D11/D12/D33)
+
+A statement whose left side is a **parenthesized tuple pattern** is a
+destructuring binding — the declaration-with-pattern form Fleen's keyword-less
+`=` forces (D11/D12). The `=` after the closing `)` is the lookahead that
+separates it from a grouping expression statement (`SYNTAX.ebnf`
+`destructure_stmt`).
+
+```fleen
+(n, m) = (2, "x");          // binds n = 2, m = "x" — mutable (D33)
+n = n + 1;                  // ordinary assignment to the new binding
+(a, b) = (1, 2);            // binds both
+(a, b) = (b, a);            // assignment form: both already bound → swap
+((x, y), z) = ((1, 2), 3);  // nested tuple pattern
+```
+
+**Rules:**
+- **One statement, one decision (D33)**: every name already a writable target →
+  the assignment form; every name new → the binding form; a mix is
+  `DestructureMixedNewExisting` (split it into two statements, D12).
+- **Shape**: the left side is a parenthesized **tuple pattern** at the top
+  level; each element is any 0.0.7 recursive pattern (a nested tuple, a
+  binding, `_`). A one-element `(a)` is grouping and never reaches this form:
+  the parser requires a top-level tuple pattern, so `(a) = 1` is the ordinary
+  assignment `a = 1` (the parentheses just group the target).
+- **Irrefutable only (D11)**: a pattern that can fail — an enum pattern with a
+  non-wildcard payload — is `NonExhaustiveDestructure`; use `choose` for the
+  refutable case.
+- **Names must be distinct** within one statement (`DuplicateBinding`, D11).
+- **Element values follow the field-read rule (D6)**: a Copy element is
+  copied, an owned element is **deep-copied**, so the source tuple stays
+  usable — `(s, n) = p;` deep-copies `p.0`. Destructuring never partially
+  moves a tuple: to transfer an element, `move` the whole tuple (or
+  `choose move` it).
+- **Lowering reuses the pattern matcher, not a special case**: a destructuring
+  statement compiles to the tuple's field reads (`TupleGet`, §9.11) followed by
+  the shared sub-pattern match recursion. That recursion does have a failure
+  edge, but typeck's irrefutability requirement (`NonExhaustiveDestructure`)
+  makes it unreachable — an element or-pattern (D34) still lowers through the
+  same recursion, including its alternative blocks.
+
 ---
 
 ## 4. Scopes and Shadowing
@@ -719,7 +760,9 @@ func halve(n: int): Result<int, string> {
 > bind the same names with the same types), and type guards `when v: int`
 > (compile-time ascription, NOT a runtime type test). Exhaustiveness treats an
 > or-pattern as the union of its alternatives' coverage. See
-> `docs/0.0.7/PLAN.md` D4–D7. The notes below describe the 0.0.7 state.
+> `docs/0.0.7/PLAN.md` D4–D7. The notes below describe the 0.0.7 state, with
+> the **0.1.0 board A** additions marked inline (tuple patterns, D10;
+> pattern grouping, D34).
 
 ```fleen
 choose value {
@@ -738,7 +781,8 @@ choose value {
 - No `match` / `switch`
 - **Semicolon rules**: `when` clauses and the `otherwise` clause themselves take no semicolon; only when the `choose` expression as a whole is used as a statement does it take a trailing semicolon
 
-**Pattern syntax (P5 addition + 0.0.7 recursive grammar, T02):**
+**Pattern syntax (P5 addition + 0.0.7 recursive grammar, T02; 0.1.0 tuples
+D10/D34):**
 ```text
 pattern            = or_pattern
 or_pattern         = typed_pattern , { "|" , typed_pattern }
@@ -746,9 +790,12 @@ typed_pattern      = constructor_pattern , [ ":" , type ]
 constructor_pattern
                    = neg_pattern | literal | ident
                    | result_pattern | enum_pattern
+                   | grouped_pattern | tuple_pattern
 neg_pattern        = "-" , (int_lit | float_lit)
 result_pattern     = ( "Ok" | "Err" ) , "(" , pattern , ")"
 enum_pattern       = ident , [ "(" , pattern , { "," , pattern } , ")" ]
+grouped_pattern    = "(" , pattern , ")"                    (* (p) is p, D34 *)
+tuple_pattern      = "(" , pattern , "," , pattern , { "," , pattern } , [ "," ] , ")"   (* n >= 2, D10 *)
 ```
 
 - **Or-patterns (D6)**: `p₁ | p₂` matches when any alternative matches. All
@@ -769,6 +816,33 @@ enum_pattern       = ident , [ "(" , pattern , { "," , pattern } , ")" ]
   zero-payload variant); exhaustiveness is **payload-aware**: a literal
   payload pattern never covers its whole payload type (`when P(1, x)` alone
   does not cover `P`).
+- **Tuple patterns (0.1.0 board A, D10)**: `(p₁, …, pₙ)` matches a tuple
+  scrutinee position by position; every element is a full recursive pattern,
+  so nested enum patterns (`when (Ok(v), n)`) and nested tuples
+  (`when ((a, b), c)`) work. An owned tuple scrutinee needs `choose move t`
+  like any other owned scrutinee. A tuple has no variants, so exhaustiveness
+  reduces to element totality: the guard-free **single arm** whose tuple
+  pattern is total at every position is accepted without `otherwise` —
+  `when ((A | B | C), n)` covers `(E, int)`, `when (A, n)` does not, and
+  element totality follows the payload-aware rule above (`(x, y)` and
+  `(_, n)` are total, a literal element is not). Cross-**arm** composition is
+  not computed for a tuple scrutinee: `when (A, n) { … } when (B, n) { … }
+  when (C, n) { … }` still needs `otherwise` (the 0.0.9 cross-arm rule
+  applies inside one enum variant's payload positions, not across tuple
+  arms — `docs/0.1.0/PLAN.md` D10 as built).
+- **Grouping in pattern position (D34)**: `(p)` is the pattern `p`. The comma
+  after the first sub-pattern is the sole tuple disambiguator, exactly as in
+  value position, so `when (1)` is the literal pattern `1`, and an or-pattern
+  may be parenthesized inside a tuple element: `when ((A | B), n)` is
+  `Tuple([Or([A, B]), Ident(n)])`. A trailing comma after a two-or-more
+  element tuple is allowed (`when (a, b,)`), mirroring the value-position
+  literal. `(p,)` (one element plus a comma) and `()` (no elements) are not
+  tuple spellings — both are `TupleNeedsAtLeastTwoElements` at parse, the same
+  error value position raises (D3 makes `()` the `unit` alias in *type*
+  position only, so there is no empty tuple pattern).
+- **Destructuring binding is a statement, not an arm**: `(a, b) = expr;` is
+  §3.10; it takes only irrefutable patterns (`NonExhaustiveDestructure` —
+  use `choose` for the refutable case).
 - **Result shortcuts stay**: `Ok(...)` / `Err(...)` win over `Enum` for those
   two names at the parser level (as in 0.0.6 T02), with the payload now a
   full pattern.
@@ -865,11 +939,15 @@ ref T            // read-only borrow, function parameters only (0.0.2, §10.4)
 Result<T, E>     // error handling (Ok/Err/? officially adopted in 0.0.2, §8)
 Future<T>        // a suspended async coroutine (0.0.4, §9.6): non-Copy, driven once by `e await`
 channel<T>       // message-passing channel (0.0.4, §9.7): non-Copy, move-only, owns its buffer
+map[K, V]        // map (0.0.11, §9.10): always owned, insertion-ordered; K is int/bool/string
+(T₁, …, Tₙ)      // tuple (0.1.0 board A, §9.11): `n >= 2`; is_copy = all elements Copy
 ```
 
-> For struct / array / enum syntax and rules see the §9.4, §9.5 and §9.8 subsections below; the
-> bytecode for each is in `docs/BYTECODE.md` §5.12–5.13 and §5.17, and the design decisions are in
-> `docs/0.0.3/PLAN.md` D1–D5 and `docs/0.0.6/PLAN.md` D1–D6.
+> For struct / array / enum / map / tuple syntax and rules see the §9.4, §9.5, §9.8,
+> §9.10 and §9.11 subsections below; their bytecode is in `docs/BYTECODE.md`
+> §5.12–5.13, §5.17 and §5.19–5.23, and the design decisions are in
+> `docs/0.0.3/PLAN.md` D1–D5, `docs/0.0.6/PLAN.md` D1–D6, `docs/0.0.11/PLAN.md`
+> D1–D8 and `docs/0.1.0/PLAN.md` D1–D12.
 
 ### 9.4 struct (0.0.3)
 
@@ -1229,6 +1307,77 @@ literal chunks and embedded expressions — rather than a plain `StringLit`; a l
 - **Breaking set**: a source string literal containing the exact sequence `${` (previously a
   literal `$` followed by `{`) is the milestone's only breaking change.
 
+### 9.11 the tuple type `(T₁, …, Tₙ)` (0.1.0 board A, D1–D12)
+
+> **As-built status**: implemented through 0.1.0 board A (A-T01–A-T13 green).
+> A-T14–A-T16 are the remaining cards (the e2e fixtures, the 0.0.7 pattern
+> regression net, the `for` loop-variable pattern slot). The design below is
+> the settled `docs/0.1.0/PLAN.md` D1–D12 as built, plus D34 (pattern grouping,
+> §7).
+
+- **Type spelling**: `(T₁, …, Tₙ)`, `n ≥ 2` (D2). `()` in **type** position is
+  the `unit` alias, not a distinct type (D3); `(T)` is `T` — a type never
+  becomes a one-tuple (D1).
+- **The 0.0.8 legacy function-type ambiguity (D2)**: the `->` is the sole
+  disambiguator. `(int, int) -> int` is a **two-parameter function type**
+  (§5's curried declarations; §9 Function Types); in every other type
+  position a parenthesized list of two or more types is a **tuple type** — a
+  parameter annotation, a binding annotation, a struct field, an enum
+  payload, a `map[K, V]` slot, a tuple element.
+- **Literal**: `(e₁, e₂, …, eₙ)`, elements evaluated left to right. A
+  parenthesized single expression is grouping (`(1)` is the expression `1`),
+  and there is no one-tuple (D1): `()` where an expression is expected is
+  `TupleNeedsAtLeastTwoElements`, and `(1,)` is a parse error (§7, D34).
+- **Field access is positional (D4)**: `t.0`, `t.1`, … `t.(n-1)`. A `.`
+  followed by an integer literal is the tuple form of the postfix field suffix
+  (`SYNTAX.ebnf` `field_suffix`); an index past the end is
+  `TupleIndexOutOfRange`, while a **named** segment on a tuple (`t.x`) is
+  `TupleFieldNotFound` — a distinct diagnostic so the fix is actionable ("use
+  a numeric index"). Tuples have no named members, and a positional suffix on
+  a non-tuple is a typeck error.
+- **Reading an element (D6)**: `t.i` is a **copy** for a Copy tuple and a
+  **deep copy** for an owned tuple (the 0.0.3 struct field rule). The tuple
+  is never partially moved — `(string, int)`'s `.0` cannot be moved out; use
+  `clone` / `move` on the whole tuple.
+- **Ownership (D5/D6)**: `is_copy((T₁, …, Tₙ)) = is_copy(T₁) ∧ … ∧ is_copy(Tₙ)`
+  — the struct rule, so the argument-dependent rule of 0.0.7 D2 decides a
+  parameterized-enum element at the use site. A tuple with an owned element
+  is **owned**: `move` / `clone` apply to the whole value, and a bare use in a
+  consuming position (§10.2) is the ordinary error.
+- **Rejected**: `==` / `!=` (`EqNotComparable`, D7 — element-wise comparison
+  needs the 0.1.1 deep-equality / traits work, the struct / array / enum /
+  `Result` / `map` posture) and `as string` (`ToStrUnsupported`, D8).
+- **Map slots (D9)**: a tuple **key** is `MapKeyNotComparable` (the 0.0.11
+  whitelist stays `{int, bool, string}`). A tuple **value** is accepted only
+  when every element is Copy — `std.map.insert(m, k, (1, true))` is fine, an
+  owned tuple in the `V` slot is `MapValueNotOwned`.
+- **Bytecode**: `TupleNew` (0xA7) builds, `TupleGet` (0xA8) reads, and a tuple
+  pattern lowers to `TupleIs` (0xA9) / `TuplePayload` (0xAA) in the enum
+  attempt-chain discipline (`BYTECODE.md` §5.21–§5.23); `[(int, int)]`
+  carries `FieldTypeTag::Tuple = 14` (§2). A module reaches bytecode **v10**
+  only by the content-driven rule (one of `MapSet` / `TupleNew` / `ChanClose`
+  / `Select` encoded), so a tuple-free module is byte-identical to 0.0.11.
+
+```fleen
+p = (1, "two", true);               // p: (int, string, bool) — owned (the string)
+n = p.0;                            // 1 — a copy (int element)
+s = p.1;                            // deep copy — p stays usable
+q = clone p;                        // deep copy of the whole tuple
+h = move q;                         // transfer; q is unusable afterwards
+
+func split(t: (int, int)): (int, int) = (t.1, t.0)   // tuples pass and return whole
+x = split((7, 9)).0;                // 9
+```
+
+> **Related, not in this section**: `for (k, v) in m.entries`-style iteration
+> (D17) needs the loop-variable pattern slot — the A-T16 card, not yet
+> landed — so a tuple element is read by indexing or destructuring today.
+>
+> **Not a source-breaking change**: tuples are additive. The 0.1.0 source
+> breaks are on the other boards (`select` reserved; the four escapes
+> `\0` / `\b` / `\f` / `\uXXXX`), and the 0.0.8 `(int, int) -> int` spelling
+> keeps its meaning (D2).
+
 ---
 
 ## 10. Pointers and Ownership
@@ -1253,8 +1402,8 @@ Values fall into three categories (`is_copy(T)` is determined by typeck):
 
 | Category | Types | Assignment/parameter-passing semantics |
 |----------|-------|----------------------------------------|
-| Copy | `int` `float` `bool` `unit`, function values | Implicit bitwise copy; everything as before |
-| Owned | `string` `box<T>`, `Result<T, E>` containing an owned component | Single owner; moving requires `move`, copying requires `clone` |
+| Copy | `int` `float` `bool` `unit`, function values, `(T₁, …, Tₙ)` whose elements are all Copy (§9.11) | Implicit bitwise copy; everything as before |
+| Owned | `string` `box<T>`, `Result<T, E>` containing an owned component, `[T]` (always owned, even `[int]`), a tuple with an owned element (§9.11) | Single owner; moving requires `move`, copying requires `clone` |
 | Borrow | `ref T` (parameter position only) | Read-only borrow, no transfer |
 
 ### 10.2 move / clone
@@ -1647,6 +1796,9 @@ Rules (0.0.5, D3 — lexical, no call-graph analysis):
 | Global mutable variables | Concurrent data races |
 | OOP | Rejects `class` and inheritance |
 | `let` / `var` / `:=` | Bindings uniformly use `=` |
+| One-tuple `(T)` / `(e)` | A parenthesized single item is grouping — a tuple needs `n ≥ 2` (0.1.0 D1/D3) |
+| Named tuple members (`t.x`) | Tuples are positional (`t.0`, `t.1`, …); a name-carrying aggregate is a `struct` (0.1.0 D4) |
+| `==` / `as string` on a tuple | Element-wise comparison / formatting needs the 0.1.1 deep-equality / traits work (0.1.0 D7/D8) |
 | **C FFI imports** | Keeps the language pure; no external unsafety is introduced |
 
 ---
@@ -1866,7 +2018,7 @@ decisions D1–D7 and `docs/0.0.10/TICKETS.md`.**
 | 0.0.9 | small repairs: zero-payload variant patterns resolve as variant references (BUG-2, D1; joint-coverage exhaustiveness D7) + Result-`choose` accepts `otherwise` / general arms (D2) + `break` / `continue` reserved words with loop-bound lowering (§6, D4) + std.str intrinsic batch — eight VM intrinsics, zero opcodes (§11, D3); no bytecode change (D6, version stays v8) — **implemented (T01–T05; T06 docs sync)**; the only source breaking set is the two new reserved words. See `docs/0.0.9/PLAN.md` (D1–D7) and `docs/0.0.9/TICKETS.md` |
 | 0.0.10 | `Result` declared in std — `std/result.fln` is the language-level source of truth (§8/§9.8, D1), the trio `Ok`/`Err`/`Result` is non-shadowable (D2, the one behavior change), `?`/choose-on-Result keep their exact lowering (D3), backend untouched (D7) + string interpolation `"${expr}"` with `\$` (§2/§9.9, D4–D6), lowering to a `std.str.concat` chain, literals without `${` byte-identical; no bytecode change (D7, version stays v8), BYTECODE.md untouched — **implemented (T01–T06; T07 docs sync)**; the only source breaking set is a string literal containing the exact sequence `${`. See `docs/0.0.10/PLAN.md` (D1–D7) and `docs/0.0.10/TICKETS.md` |
 | 0.0.11 | the `map` type — `map { k -> v }` literals (`map` a reserved word, D1), `m[k]` access riding the existing `index_suffix` (D4), a `std/map.fln` module with eight intrinsics (D3), always-owned `map[K, V]` (D2), key whitelist `{int, bool, string}` (D5), no `Future`/`channel`/`ptr` in the `V` slot (D6), insertion order preserved (D8); bytecode v9 by the content-driven rule (a module is v9 only when a `NewMap` 0xAF was encoded; every map-free module stays v8, D7) — **implemented (T01–T08 green)**; `docs/0.0.11/PLAN.md` (D1–D8) and `docs/0.0.11/TICKETS.md` (T01–T08); version bumped to 0.0.11, release publication pending |
-| 0.1.0 | the feature-completion release — **four boards**: (A) tuples `(T₁, …, Tₙ)` — literal, type (the 0.0.8 legacy function-type ambiguity resolved syntactically by the presence of `->`, D2), pattern, destructuring binding `(a, b) = expr;` (D1–D12); (B) mutable map write `m[k] = v` (upsert, place-required, D13–D16) + `std.map.entries(m) -> [(K, V)]` for `for (k, v)` (D17); (C) string — the four scalar escapes `\0`/`\b`/`\f`/`\uXXXX` (`\xHH` **dropped**, D20, D18–D20) + `std.str.substring`/`slice`/`chars` (D21–D25); (D) concurrency — channel `close` (`recv` EOF returns `unit`, D26–D28) + `select` (`select` a reserved word, tag semantics, D29–D32); bytecode **v10** by the **generalized** content-driven rule — a module is v10 iff its MIR contains at least one of `MapSet` 0xA6 / `TupleNew` 0xA7 / `ChanClose` 0xCF / `Select` 0xD0; seven new opcodes, `FieldTypeTag::Tuple = 14`, no new table. Two source breaks: `select` reserved; the four escapes now valid. See `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (57 cards). **Planning complete; not started** |
+| 0.1.0 | the feature-completion release — **four boards**: (A) tuples `(T₁, …, Tₙ)` — literal, type (the 0.0.8 legacy function-type ambiguity resolved syntactically by the presence of `->`, D2), pattern, destructuring binding `(a, b) = expr;` (D1–D12); (B) mutable map write `m[k] = v` (upsert, place-required, D13–D16) + `std.map.entries(m) -> [(K, V)]` for `for (k, v)` (D17); (C) string — the four scalar escapes `\0`/`\b`/`\f`/`\uXXXX` (`\xHH` **dropped**, D20, D18–D20) + `std.str.substring`/`slice`/`chars` (D21–D25); (D) concurrency — channel `close` (`recv` EOF returns `unit`, D26–D28) + `select` (`select` a reserved word, tag semantics, D29–D32); bytecode **v10** by the **generalized** content-driven rule — a module is v10 iff its MIR contains at least one of `MapSet` 0xA6 / `TupleNew` 0xA7 / `ChanClose` 0xCF / `Select` 0xD0; seven new opcodes, `FieldTypeTag::Tuple = 14`, no new table. Two source breaks: `select` reserved; the four escapes now valid. See `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (59 cards). **In progress: board A done through A-T13** |
 | 0.1.1 | **the abstraction machinery** (the historical "0.1.0" label, re-homed — see `docs/0.1.0/PLAN.md §0.1`): function-level generics `func id<T>(x: T): T`; traits / `impl` blocks / type-parameter bounds; operator overloading; closures `(x) => …` with free-variable capture; recursive types revisit (`RecursiveEnum`, recursive structs); the full `as` conversion matrix + user-defined conversions; user-defined `Drop`; `ref` at local/global/return position; `for` over user types + the iterator protocol + lazy iterators; `==` on tuple/struct/array/enum/`Result`/`map` (deep `==`); non-whitelist map keys; `for x in m`; `for` over `string`; method-call syntax; file I/O; `async {}` blocks / `select!` / `join!` fan-out; higher-order map helpers; multi-thread executor / `Send`; ptr across channels/await; generic unsafe |
 
 ### Known Hacks

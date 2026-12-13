@@ -14,8 +14,9 @@
 > patterns in `choose`, destructuring binding in both forms (`Bind` and D33
 > `Assign`) through the shared sub-pattern recursion; bytecode — v10, the four
 > tuple opcodes, `FieldTypeTag::Tuple`, verify + VM; fixtures — the invalid
-> typeck/resolver set plus the parser grouping pin). **A-T14 (tuple valid
-> e2e) is the next card**.
+> typeck/resolver set plus the parser grouping pin; docs — E-T11 landed the
+> `DESIGN.md` board-A sections §3.10 / §7 / §9.11, which had no owner before
+> it). **A-T14 (tuple valid e2e) is the next card**.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -676,12 +677,13 @@
 - [x] `tests/typeck/invalid/tuple_owned_in_map.fln`
       (`MapValueNotOwned`).
 - [x] `tests/parser/valid/tuple_single.fln` (`(1)` is grouping, not a
-      one-tuple — the fixture asserts `(1)` still means "the expression
-      `1`"). **As built the file sits in `valid/`, not `invalid/`**: the
-      assertion is that `(1)` *parses* (as `1`), and the invalid harness can
-      only assert a parse *error*. The AST-shape pin — no one-element
-      `TupleLit` — is the parser unit test
-      `parse_paren_single_expr_is_grouping_not_one_tuple`.
+      one-tuple — the fixture pins that `(1)` still *parses*, as `1`).
+      **As built the file sits in `valid/`, not `invalid/`**: the invalid
+      harness can only assert a parse *error*, whereas the point here is that
+      `(1)` is accepted. The AST-shape pin — no one-element `TupleLit` — is
+      the parser unit test
+      `parse_paren_single_expr_is_grouping_not_one_tuple`; the fixture itself
+      asserts no shape.
 - [x] `tests/resolver/invalid/destructure_dup.fln` (`DuplicateBinding`).
 - [x] `tests/resolver/invalid/destructure_mixed.fln`
       (`DestructureMixedNewExisting`).
@@ -713,9 +715,46 @@
 > spelling" constraint was based on the superseded finding.
 >
 > **Card status: done.** The file-level pin is
-> `tests/parser/valid/tuple_single.fln`; the shape pins are the four parser
-> unit tests named in the finding note above. Every other A-T13-listed
+> `tests/parser/valid/tuple_single.fln`; the shape pins are the parser unit
+> tests named in the finding note above. Every other A-T13-listed
 > fixture was already in place and is unchanged.
+>
+> **A-T13 review fixes (2026-12-13)** — the two-axis review found three of the
+> notes above wrong and the parser/docs out of step on several points; the
+> corrections follow.
+>
+> - **Fixture provenance (S1)** — the earlier "A-T07 / A-T08 pull-forward,
+>   A-T09 swept" sentence is **superseded**. Actual provenance
+>   (`git log --diff-filter=A`): five typeck tuple fixtures (`tuple_eq`,
+>   `tuple_tostring`, `tuple_as_map_key`, `tuple_index_oob`,
+>   `tuple_bad_field`) from A-T07 (`530be6e`); `tuple_owned_in_map` from A-T09
+>   (`eddb690`); `destructure_dup` / `destructure_mixed` from A-T06
+>   (`9e34ad0`); `destructure_refutable` from A-T08 (`c73fd8d`); and
+>   `tuple_single.fln` from A-T13 itself (`fccd4b0`).
+> - **"Pinned two ways" (S2)** — there was no full-pipeline test, and the
+>   quoted program does not typecheck as written: `(A | B)` leaves `E.C`
+>   uncovered, so the single arm needs `otherwise`. What is actually pinned:
+>   the parser unit tests pin the AST shape, and the **typeck** exhaustiveness
+>   behaviour is now pinned by `tuple_scrutinee_single_total_arm_is_exhaustive`
+>   (accepts `when ((A | B | C), n)` without `otherwise`) and
+>   `tuple_scrutinee_partial_single_arm_needs_otherwise` (rejects `(A | B)`
+>   without `otherwise`) in `fleen-compiler/tests/typeck_integration.rs`. The
+>   runtime match remains an A-T14 e2e item.
+> - **`tuple_single.fln` wording (S3)** — corrected in the checklist item
+>   above: the fixture asserts that `(1)` *parses*, not its AST shape.
+> - **Pattern-position tuple grammar (F2/F8)** — `tuple_pattern` now accepts
+>   the trailing comma the grammar always advertised (`when (a, b,)`), and
+>   `(p,)` / `()` are now `TupleNeedsAtLeastTwoElements` at parse (they were
+>   previously an `Expected` error and a zero-element `Pattern::Tuple`
+>   respectively). Pinned by `parse_tuple_pattern_trailing_comma_ok` and
+>   `parse_empty_tuple_pattern_is_error`.
+> - **One-element destructuring (F1)** — `try_parse_destructure_stmt` now
+>   requires a top-level tuple pattern, so `(a) = 1` is the ordinary
+>   assignment `a = 1` (grouping on the target), which makes DESIGN §3.10's
+>   "never reaches this form" true. Pinned by
+>   `parse_grouped_single_pattern_lhs_is_not_destructure`.
+> - **E-T08 status (S5)** — its two `[x]` items (tuple grammar, pattern
+>   grouping) are committed with this change; `fccd4b0` had left them `[ ]`.
 
 ### A-T14 — Tuple valid e2e
 
@@ -1013,7 +1052,7 @@
 
 ---
 
-## Board E — Documentation refactor (10 cards)
+## Board E — Documentation refactor (11 cards)
 
 ### E-T01 — `docs/0.1.0/PLAN.md` (done at planning time)
 
@@ -1025,7 +1064,8 @@
 
 ### E-T02 — `docs/0.1.0/TICKETS.md` (this file)
 
-- [ ] Landed with 58 cards. This card closes when the last implementation
+- [ ] Landed with 58 cards (E-T11 is the 59th — added after A-T13, see its
+      card). This card closes when the last implementation
       card closes and the release is cut.
 
 ### E-T03 — `docs/DESIGN.md` §17 Feature Matrix
@@ -1076,10 +1116,13 @@
 
 ### E-T08 — `docs/SYNTAX.ebnf`
 
-- [ ] Tuple literal / tuple type / tuple pattern / destructuring binding
-      (A-T02 dependency).
-- [ ] Pattern grouping — `grouped_pattern` / `(p)` is the pattern `p`
-      (A-T13 settled it as D34).
+- [x] Tuple literal / tuple type / tuple pattern / destructuring binding
+      (A-T02 dependency). *(landed with A-T02/A-T13)*
+- [x] The positional field suffix — `field_suffix` accepts `.` `int_lit`
+      (`t.0`), the tuple type's only suffix production (E-T11 landed it;
+      the original card did not name it).
+- [x] Pattern grouping — `grouped_pattern` / `(p)` is the pattern `p`
+      (A-T13 settled it as D34). *(landed)*
 - [ ] `select` expression (D-T04 dependency).
 - [ ] The four escapes in the string-literal production (C-T02 dependency).
 - [ ] The `for` loop-variable irrefutable-pattern slot (D17).
@@ -1121,6 +1164,37 @@
       "the 0.1.0 string work" → "the 0.1.0 string intrinsics are here; the
       `for`-over-`string` decision is 0.1.1"; "推迟到 0.1.0 的字符串" →
       "已在 0.1.0 提供 substring/slice/chars；for over string 仍在 0.1.1".
+
+### E-T11 — `docs/DESIGN.md` board-A type sections (§3.10 / §7 / §9.11)
+
+> Added after A-T13: the tuple type had an EBNF production (A-T02) and a §17
+> matrix row (E-T03) but **no body section** — §9 stopped at 9.10 (`map`) and
+> §7 never mentioned tuple patterns, so the language reference documented a
+> type it did not describe. No implementation change here: the sections record
+> the D1–D12 / D34 rules as built.
+
+- [x] §9.11 — the tuple type `(T₁, …, Tₙ)`: spelling and the `()` = `unit`
+      type-position alias (D3), `(T)` grouping (D1/D34), the 0.0.8 legacy
+      `(int, int) -> int` disambiguation (D2), the literal, positional field
+      access with `TupleIndexOutOfRange` / `TupleFieldNotFound` (D4), the
+      element read rule (D6), `is_copy` and ownership (D5), the `==` / `as string`
+      rejections (D7/D8), the map-slot rules (D9), and the bytecode tie-in
+      (`TupleNew` 0xA7 / `TupleGet` 0xA8 / `TupleIs` 0xA9 / `TuplePayload` 0xAA,
+      `FieldTypeTag::Tuple = 14`, the content-driven v10 rule).
+      *(landed with A-T13's docs pass)*
+- [x] §9 "Composite Types" list gains the tuple (and the missing `map[K, V]`)
+      line, with the corrected §9.4–§9.11 / `BYTECODE.md` §5.20–5.23 pointers.
+- [x] §3.10 — the destructuring binding `(a, b) = expr;` (D11/D12/D33): the
+      one-statement-one-decision rule, `DestructureMixedNewExisting`,
+      irrefutability (`NonExhaustiveDestructure`), `DuplicateBinding`, the D6
+      element-value rule, and the branch-free lowering. *(landed with A-T12/A-T13)*
+- [x] §7 — tuple patterns (D10) in the pattern grammar and the rules list:
+      element totality as the exhaustiveness rule, the single-arm limitation
+      (cross-**arm** enumeration of a tuple scrutinee is not composed), and
+      pattern grouping (D34, `grouped_pattern`).
+- [x] `docs/SYNTAX.ebnf` `field_suffix` accepts the positional form —
+      `.` `int_lit` (`t.0`), a production the tuple type needs and that
+      E-T08's card does not name. *(flagged for E-T08; landed here)*
 
 ---
 
