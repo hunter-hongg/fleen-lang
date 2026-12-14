@@ -57,9 +57,10 @@ pub const MODULE_VERSION_V9: u16 = 9;
 
 /// Bytecode version emitted when at least one v10-trigger instruction was
 /// encoded (0.1.0 A-T11, content-driven bump, PLAN §2). The v10 trigger set
-/// is `MapSet` / `TupleNew` / `ChanClose` / `Select`; only `TupleNew` exists
-/// in MIR today, so `is_v10_trigger` matches that one variant — boards B/D
-/// add their own variants to that `matches!` when their lowering lands.
+/// is `MapSet` / `TupleNew` / `ChanClose` / `Select`; the four tuple
+/// opcodes exist in MIR today (A-T15 review), so `is_v10_trigger` matches
+/// all four — boards B/D add their own variants to that `matches!` when
+/// their lowering lands.
 /// The delta from v9 is the tuple opcode group 0xA7–0xAA plus the
 /// `FieldTypeTag::Tuple = 14` tag — no new table.
 pub const MODULE_VERSION_V10: u16 = 10;
@@ -99,11 +100,14 @@ pub fn codegen(mir: Mir) -> Result<Bytecode, CodegenError> {
     // 0.1.0 A-T11 (PLAN §2): the v10 content-driven trigger set is
     // `MapSet` / `TupleNew` / `ChanClose` / `Select`, decided structurally
     // over the MIR — **not** by a byte scan of the encoded stream (0.0.11
-    // D7 concern). Only `TupleNew` exists in MIR today, so `is_v10_trigger`
-    // matches that one variant; when board B lands `MapSet` (B-T05) and
-    // board D its `ChanClose` / `Select` (D-T06), their variants join the
-    // `matches!` there — the trigger set, not the version constant, is what
-    // grows.
+    // D7 concern). All four tuple opcodes are in MIR today, so
+    // `is_v10_trigger` matches those four variants — the set must mirror
+    // `fleen-verify`'s `V10_OPCODES` gate exactly (A-T15: a tuple pattern
+    // emits `TupleIs` / `TuplePayload` and no `TupleNew`, so a `TupleNew`-
+    // only set left such a module unverifiable). When board B lands `MapSet`
+    // (B-T05) and board D its `ChanClose` / `Select` (D-T06), their variants
+    // join the `matches!` there — the trigger set, not the version constant,
+    // is what grows.
     let has_v10_trigger = funcs.iter().any(|f| blocks_have_v10_trigger(&f.blocks))
         || globals.iter().any(|g| instrs_have_v10_trigger(&g.init));
 
@@ -268,12 +272,27 @@ fn instrs_have_newmap(instrs: &[MirInstr]) -> bool {
 
 /// Whether any instruction in these blocks is a v10 content-driven
 /// trigger (0.1.0 A-T11, PLAN §2): the set is `MapSet` / `TupleNew` /
-/// `ChanClose` / `Select`, but only `TupleNew` exists in MIR today
-/// (`MapSet` is B-T05, `ChanClose`/`Select` are D-T06). Shared by the
+/// `ChanClose` / `Select`, but only the tuple group exists in MIR today
+/// (`MapSet` is B-T05, `ChanClose`/`Select` are D-T06), and it contributes
+/// all four of its opcodes — the set mirrors `fleen-verify`'s `V10_OPCODES`
+/// gate (A-T15 review). Shared by the
 /// function-body scan and the global-initializer scan; structural over
 /// the MIR, never a byte scan of the stream.
 fn is_v10_trigger(kind: &MirInstrKind) -> bool {
-    matches!(kind, MirInstrKind::TupleNew(_))
+    // Every opcode the verifier gates at v10 must trigger v10, or a module
+    // that encodes only the gated opcode is rejected as `v1–v9` by verify
+    // (A-T15: a tuple *pattern* emits `TupleIs` / `TuplePayload` with no
+    // `TupleNew` anywhere, so `TupleNew` alone made such a module
+    // unverifiable). BYTECODE §5.23's "neither opcode is a v10 trigger on
+    // its own" is corrected by this card: `V10_OPCODES` in `fleen-verify`
+    // is the authority, and this set mirrors it.
+    matches!(
+        kind,
+        MirInstrKind::TupleNew(_)
+            | MirInstrKind::TupleGet
+            | MirInstrKind::TupleIs
+            | MirInstrKind::TuplePayload(_)
+    )
 }
 
 fn blocks_have_v10_trigger(blocks: &[MirBlock]) -> bool {

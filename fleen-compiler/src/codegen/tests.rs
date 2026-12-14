@@ -1912,14 +1912,14 @@ fn tuple_mir_instructions_encode_their_operands() {
 }
 
 #[test]
-fn tuple_projection_opcodes_alone_do_not_lift_the_module_to_v10() {
-    // PLAN §2's trigger set names `TupleNew` only (BYTECODE §5.23: "neither
-    // opcode is a v10 trigger on its own — only `TupleNew` triggers v10"). A module whose MIR carries the projection shapes — `TupleGet`,
-    // `TupleIs`, `TuplePayload` — but no `TupleNew` cannot arise from
-    // source (typeck demands a tuple value first), so the negative side is
-    // pinned at the MIR seam: the hand-built module stays at the v8
-    // baseline (byte-identical posture, 0.0.11 D7 — the version follows
-    // emitted content, not opcode presence in general).
+fn tuple_projection_opcodes_alone_lift_the_module_to_v10() {
+    // A-T15: the trigger set mirrors the verifier's v10 gate, which covers
+    // all four tuple opcodes (`V10_OPCODES`). The former reading —
+    // `TupleNew` only, on the premise that a projection opcode "cannot
+    // arise from source" — was wrong: a tuple *pattern* emits `TupleIs` /
+    // `TuplePayload` and no `TupleNew`, so such a module stayed v9 and
+    // verify rejected its own bytecode (`requires bytecode v10`). Pinned
+    // here at the MIR seam, the shape source can produce.
     let f = main_func(vec![MirBlock {
         id: BlockId(0),
         instrs: vec![
@@ -1942,7 +1942,7 @@ fn tuple_projection_opcodes_alone_do_not_lift_the_module_to_v10() {
         globals: vec![],
     };
     let module = codegen(mir).expect("codegen");
-    assert_eq!(module.version, MODULE_VERSION);
+    assert_eq!(module.version, MODULE_VERSION_V10);
 }
 
 #[test]

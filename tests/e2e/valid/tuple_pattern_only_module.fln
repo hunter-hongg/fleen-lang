@@ -1,0 +1,40 @@
+// 0.1.0 board A (A-T15): a tuple *pattern* with no tuple *construction* in
+// the same module. The module's MIR carries `TupleIs` / `TuplePayload` and
+// no `TupleNew`, so the content-driven v10 rule must still lift it to v10 —
+// otherwise verify rejects the module's own bytecode
+// (`requires bytecode v10, module is v1–v9`).
+//
+// `w` arrives as a parameter, so nothing here builds a tuple: the four
+// complementary arms over `(Option<int>, Option<int>)` are the only tuple
+// shape, and they exercise the A-T15 joint-coverage arm too.
+
+enum Option<T> {
+    Some(T),
+    None,
+}
+
+enum W {
+    V((Option<int>, Option<int>)),
+    Z,
+}
+
+func classify(w: W): int {
+    choose move w {
+        when V((Some(x), Some(y))) { 1 }
+        when V((Some(x2), None)) { 2 }
+        when V((None, Some(y2))) { 3 }
+        when V((None, None)) { 4 }
+        when Z { 0 }
+    }
+}
+
+func main(): int {
+    some: Option<int> = Option.Some(5);
+    none: Option<int> = Option.None;
+    print(classify(W.V((some, some))) as string);
+    print(classify(W.V((some, none))) as string);
+    print(classify(W.V((none, some))) as string);
+    print(classify(W.V((none, none))) as string);
+    print(classify(W.Z) as string);
+    0
+}
