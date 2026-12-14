@@ -860,7 +860,7 @@
       (`when Ok((a, b))`) works — the 0.0.7 nested-pattern rule extended to
       tuples.
 
-> **As-built (2026-12-13)**: bullets 1 and 2 held on arrival — the whole
+> **As-built (2026-12-14)**: bullets 1 and 2 held on arrival — the whole
 > `choose` suite (`fleen-compiler/tests/typeck_integration.rs`, the e2e
 > `choose`/`enum`/`nested_pattern`/`or_pattern`/`result_choose_*`/`tuple_*`
 > fixtures) is green and unchanged, and arity is a *type* fact (`Type::Tuple`),
