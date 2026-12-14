@@ -761,6 +761,7 @@ Rules:
 - A tuple pattern in `choose` lowers to a `TupleIs` guard then one `TuplePayload` per bound position (D10); the lowering reuses the 0.0.6/0.0.7 enum attempt chain (A-T10). Because a tuple has no variants, `TupleIs` is an identity (it validates the runtime value but never fails for well-typed code), so the lowering emits **no** conditional jump for the tuple test — the per-element sub-patterns carry the only failure edges.
 - **As-built correction (A-T10)**: `TuplePayload` carries a `u16` element index. The planning draft's operand column said `—`, but an operand-less form cannot select a position: with the index on the stack the delta would be `−2+1`, contradicting this table. The compile-time pattern position is the operand, exactly as `EnumPayload`'s payload index is.
 - Neither opcode is a v10 trigger on its own — only `TupleNew` triggers v10 (§2). But both are rejected in v1–v9 modules (§8)
+- **As-built correction (A-T15)**: that last sentence contradicted itself — an opcode rejected in v1–v9 *must* be a v10 trigger, or the writer can emit a module the verifier rejects. A tuple pattern emits `TupleIs` / `TuplePayload` with no `TupleNew` anywhere (the tuple arrives as a parameter), so the old `TupleNew`-only trigger produced unverifiable bytecode. The trigger set is now **all four tuple opcodes**, mirroring `fleen-verify`'s `V10_OPCODES` gate; the rule that survives is "the trigger set equals the gate set", not "one opcode per version".
 
 ### 5.24 channel close (v0.1.0, board D)
 

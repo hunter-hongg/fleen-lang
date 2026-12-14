@@ -6,6 +6,10 @@
 // `choose`. Each is exhaustive on its own terms (the per-arm rule), so
 // nothing here needs `otherwise` — a leaked arity would force one.
 //
+// The body is `main` itself on purpose: splitting the four `choose`s across
+// four helper functions would let each one see a fresh state and would not
+// test the leak at all (A-T15 review, S1).
+//
 // The runtime half matters too: the arity is a *type* fact, so a wrong arm
 // selection would print a different line.
 
@@ -24,41 +28,47 @@ enum One {
     Blank,
 }
 
-func from_pair(t: Two): int {
-    choose t {
-        when Pair(a, b) { a + b }
-        when Zero { 0 }
-    }
-}
+func main(): int {
+    // 2-element tuple `choose` — a tuple has no variants, so one arm is total.
+    t: (int, int) = (3, 4);
+    tuple_result = choose t {
+        when (a, b) { a * b }
+    };
+    print(tuple_result as string);
 
-func from_triple(t: Three): int {
-    choose t {
-        when Triple(a, b, c) { (a * 100) + (b * 10) + c }
-        when Empty { 0 }
-    }
-}
-
-func from_single(t: One): int {
-    choose t {
+    // 1-payload variant `choose` in the same body.
+    one: One = One.Single(77);
+    one_result = choose one {
         when Single(n) { n }
         when Blank { 0 - 1 }
-    }
-}
+    };
+    print(one_result as string);
 
-func from_tuple(t: (int, int)): int {
-    choose t {
-        when (a, b) { a * b }
-    }
-}
+    // 3-payload variant `choose` in the same body.
+    three: Three = Three.Triple(1, 2, 3);
+    three_result = choose three {
+        when Triple(a, b, c) { (a * 100) + (b * 10) + c }
+        when Empty { 0 }
+    };
+    print(three_result as string);
 
-func main(): int {
-    print(from_tuple((3, 4)) as string);
-    print(from_pair(Two.Pair(5, 6)) as string);
-    print(from_triple(Three.Triple(1, 2, 3)) as string);
-    print(from_single(One.Single(77)) as string);
-    print(from_tuple((7, 8)) as string);
-    print(from_pair(Two.Zero) as string);
-    print(from_triple(Three.Empty) as string);
-    print(from_single(One.Blank) as string);
+    // 2-payload variant `choose` in the same body.
+    two: Two = Two.Pair(5, 6);
+    two_result = choose two {
+        when Pair(a, b) { a + b }
+        when Zero { 0 }
+    };
+    print(two_result as string);
+
+    // The non-first arms too: the other variant of each, same body.
+    print((choose One.Blank { when Single(n) { n } when Blank { 0 - 1 } }) as string);
+    print((choose Three.Empty {
+        when Triple(a, b, c) { (a * 100) + (b * 10) + c }
+        when Empty { 0 }
+    }) as string);
+    print((choose Two.Zero {
+        when Pair(a, b) { a + b }
+        when Zero { 0 }
+    }) as string);
     0
 }

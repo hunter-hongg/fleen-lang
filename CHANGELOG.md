@@ -24,7 +24,9 @@
 >
 > **Implementation progress (board A)**: A-T01–A-T15 are implemented and green
 > (A-T11: the four tuple opcodes encode, verify, and execute — bytecode v10 by
-> the generalized content-driven rule, `TupleNew` only; the tag, the reader,
+> the generalized content-driven rule, all four tuple opcodes — the
+> `TupleNew`-only trigger was corrected by the A-T15 review, since a
+> tuple-pattern-only module encoded as v9 and failed verification; the tag, the reader,
 > the version gate, the non-serialized `Value::Tuple`, the runtime
 > `TupleIndexOutOfRange`, and the typeck D5 `is_copy` conjunction all landed;
 > A-T15 closed the one regression the feature introduced — a tuple-typed

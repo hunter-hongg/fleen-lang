@@ -865,10 +865,12 @@
 > `choose`/`enum`/`nested_pattern`/`or_pattern`/`result_choose_*`/`tuple_*`
 > fixtures) is green and unchanged, and arity is a *type* fact (`Type::Tuple`),
 > so a tuple pattern arm can only meet a tuple scrutinee: on an enum
-> scrutinee it is `PatternTypeMismatch`, on a tuple it is `ArityMismatch`.
+> scrutinee it is `PatternTypeMismatch` (message: `` `tuple` pattern requires
+> a matching scrutinee, found `Wrap` ``), on a tuple it is `ArityMismatch`.
 > Bullet 2 is now pinned by `tests/e2e/valid/tuple_arity_no_leak.fln`, which
 > runs a 2-element tuple `choose`, a 1-payload, a 3-payload and a zero-payload
-> variant `choose` in one function body and needs no `otherwise` anywhere.
+> variant `choose` in **one function body** (`main` itself) and needs no
+> `otherwise` anywhere.
 >
 > Bullet 3 held per arm — `when Ok((a, b))`, `when V((a, b))`,
 > `when D(((a, b), c))`, and or-patterns inside tuple elements all worked —
@@ -923,6 +925,45 @@
 > (`Ok((a, b))` binds and is total; a split across arms is not composed).
 > Widening the `Result` branch is a separate decision and was deliberately not
 > folded into a regression card.
+
+> **Review round (2026-12-14, fixes `c2417aa` + this commit)**: five findings,
+> all fixed.
+>
+> - **S1 — the bullet-2 fixture did not test what the record claimed.** The
+>   as-built said `tuple_arity_no_leak.fln` ran all four `choose`s "in one
+>   function body"; the file actually split them across four helper
+>   functions (`from_pair` / `from_triple` / `from_single` / `from_tuple`),
+>   each seeing a fresh state — which is precisely the leak the bullet exists
+>   to catch. The fixture was rewritten to put every `choose` in `main`
+>   itself (it compiles and prints `12 / 77 / 123 / 11 / -1 / 0 / 0`), and its
+>   own header comment — which repeated the false claim — was corrected.
+>   The record above now says "one function body (`main` itself)".
+> - **S2 — an unreachable branch described as reachable.** The tuple split's
+>   comment said a mismatched-arity row "cannot match and is dropped"; the
+>   arity case is caught earlier as `ArityMismatch` (`expected 2 arguments,
+>   found 3`), so the guard is a defensive total match. Comment corrected.
+> - **S3 — a self-contradictory spec line.** `docs/BYTECODE.md` §5.23 said
+>   the projection opcodes are "neither a v10 trigger on its own — only
+>   `TupleNew` triggers v10" *and* "both are rejected in v1–v9 modules".
+>   Those cannot both hold. The rule that survives is **the trigger set equals
+>   the verifier's gate set**; the spec line was corrected.
+> - **S4 — a real regression the tuple feature introduced (found by this
+>   review, not by the card).** `is_v10_trigger` matched `TupleNew` only,
+>   while `fleen-verify`'s `V10_OPCODES` gates all four tuple opcodes. A
+>   module whose only tuple use is a **pattern** (`TupleIs` / `TuplePayload`,
+>   no `TupleNew` — a tuple arriving as a parameter) therefore encoded as v9
+>   and verify rejected its own bytecode:
+>   `verify: FAIL: opcode 0xa9 at pc 80 requires bytecode v10, module is
+>   v1–v9`. The trigger now mirrors the gate set; the premise that pinned the
+>   old behaviour ("cannot arise from source") was false, and the unit test
+>   `tuple_projection_opcodes_alone_lift_the_module_to_v10` (renamed) now
+>   pins the lift. e2e: `tests/e2e/valid/tuple_pattern_only_module.fln`.
+> - **S5 — record accuracy.** The `PatternTypeMismatch` claim now quotes the
+>   user-facing message; the `Result` adjacent-finding's scope was narrowed
+>   to what `check_exhaustiveness` actually does (`is_wildcard()` accepts any
+>   `Ident` named `_` or `otherwise`, and `collect_variant_rows` contributes
+>   no row for a bare binding head, so the matrix only ever runs on rows the
+>   per-arm rule already rejected).
 
 ### A-T16 — `for` loop-variable irrefutable-pattern slot (D17)
 

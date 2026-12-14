@@ -622,9 +622,12 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
                     // slots for the elements stay wildcards.
                     None => spec.push(wildcard_head_row(row, elem_tys.len())),
                     // A tuple pattern contributes its elements positionally.
-                    // Tuple arity is part of the type and is checked before
-                    // exhaustiveness; a mismatched row cannot match and is
-                    // dropped (conservative, never wider).
+                    // Arity is part of the type and is rejected before
+                    // exhaustiveness runs (`ArityMismatch`: `expected 2
+                    // arguments, found 3`), so this length guard is a
+                    // defensive total match rather than a reachable branch —
+                    // a mismatched row could never match, so dropping it is
+                    // conservative either way.
                     Some(TypedPatternHir::Tuple(elems, _)) if elems.len() == elem_tys.len() => {
                         spec.push(
                             elems
