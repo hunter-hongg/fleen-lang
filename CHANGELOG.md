@@ -22,11 +22,14 @@
 > **Status: planning complete, not started.** See `docs/0.1.0/PLAN.md`
 > (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (57 cards).
 >
-> **Implementation progress (board A)**: A-T01–A-T11 are implemented and green
+> **Implementation progress (board A)**: A-T01–A-T15 are implemented and green
 > (A-T11: the four tuple opcodes encode, verify, and execute — bytecode v10 by
 > the generalized content-driven rule, `TupleNew` only; the tag, the reader,
 > the version gate, the non-serialized `Value::Tuple`, the runtime
 > `TupleIndexOutOfRange`, and the typeck D5 `is_copy` conjunction all landed;
+> A-T15 closed the one regression the feature introduced — a tuple-typed
+> variant payload position was opaque to the 0.0.9 joint-coverage matrix, so
+> complementary arms over it were rejected as non-exhaustive;
 > `MapSet` / `ChanClose` / `Select` remain boards B/D).
 
 #### Planned — Board A: Tuples (D1–D12)
@@ -40,6 +43,10 @@
   and as value accepted iff all-Copy (D9).
 - Tuple patterns in `choose` (D10) and the destructuring binding
   `(a, b) = expr;` (D11); no mixed new/existing destructuring (D12).
+- Tuple exhaustiveness: a tuple scrutinee is all-or-nothing per element with
+  no cross-arm composition (D10 as built), while a tuple pattern **inside**
+  an enum payload position splits like the equivalent payload product and so
+  composes with the 0.0.9 joint-coverage rule (A-T15).
 - Bytecode: `TupleNew` 0xA7 / `TupleGet` 0xA8 / `TupleIs` 0xA9 /
   `TuplePayload` 0xAA; `FieldTypeTag::Tuple = 14`.
 

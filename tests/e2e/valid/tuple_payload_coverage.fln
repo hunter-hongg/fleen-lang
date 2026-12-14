@@ -1,0 +1,39 @@
+// 0.1.0 board A (A-T15, D10 + 0.0.9 D7): a tuple pattern inside an enum
+// payload position composes with the joint-coverage engine. A tuple is a
+// product, so `V((p₁, p₂))` splits exactly like the same product spelled as
+// two payload positions — the four complementary arms cover the variant
+// although no arm is individually total, and no `otherwise` is needed.
+//
+// Before this card the matrix stopped at the tuple position, so the tuple
+// feature made the 0.0.9 rule *stricter* than before the feature. This
+// fixture pins the runtime selection over all four combinations.
+
+enum Option<T> {
+    Some(T),
+    None,
+}
+
+enum Wrap {
+    V((Option<int>, Option<int>)),
+    Z,
+}
+
+func describe(w: Wrap): string {
+    choose move w {
+        when V((Some(x), Some(y))) { "both" }
+        when V((Some(x), None)) { "left" }
+        when V((None, Some(y))) { "right" }
+        when V((None, None)) { "none" }
+        when Z { "z" }
+    }
+}
+
+func main(): int {
+    none: Option<int> = Option.None;
+    print(describe(Wrap.V((Option.Some(1), Option.Some(2)))));
+    print(describe(Wrap.V((Option.Some(3), none))));
+    print(describe(Wrap.V((none, Option.Some(4)))));
+    print(describe(Wrap.V((none, none))));
+    print(describe(Wrap.Z));
+    0
+}

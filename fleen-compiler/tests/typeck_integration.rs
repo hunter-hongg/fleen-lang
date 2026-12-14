@@ -465,6 +465,95 @@ func main(): int {
     .expect("or-pattern alternatives compose in the coverage matrix");
     assert_eq!(hir.items.len(), 1);
 }
+
+// ===== 0.1.0 A-T15: tuple patterns compose with the joint-coverage engine =====
+
+#[test]
+fn tuple_payload_position_composes_in_joint_coverage() {
+    // A-T15: a tuple is a product, not a new opaque atom. A variant payload
+    // whose type is a tuple splits exactly like the same product spelled as
+    // two payload positions: the four complementary arms cover
+    // `V((Option<int>, Option<int>))` although no arm is individually total.
+    // Before this card the tuple position was opaque — the matrix stopped at
+    // it, so the tuple feature made an existing 0.0.9 check stricter.
+    let hir = typeck_str(
+        r#"
+enum Option<T> { Some(T), None }
+enum Wrap { V((Option<int>, Option<int>)) }
+
+func main(): int {
+    none: Option<int> = Option.None;
+    w: Wrap = Wrap.V((Option.Some(1), none));
+    choose move w {
+        when V((Some(x), Some(y))) { print((x + y) as string); }
+        when V((Some(x2), None)) { print(x2 as string); }
+        when V((None, Some(y2))) { print(y2 as string); }
+        when V((None, None)) { print("none"); }
+    }
+    0
+}
+"#,
+    )
+    .expect("complementary arms must jointly cover a tuple payload position");
+    assert_eq!(hir.items.len(), 1);
+}
+
+#[test]
+fn tuple_payload_position_cross_gap_is_rejected() {
+    // The soundness pin for the fix above: splitting a tuple position must
+    // stay correlated, not degrade to per-position totality. `(Some, None)`
+    // and `(None, Some)` pool a binding per position, yet
+    // `V((Some(1), Some(2)))` matches neither — so the choose stays rejected.
+    let errs = typeck_str(
+        r#"
+enum Option<T> { Some(T), None }
+enum Wrap { V((Option<int>, Option<int>)) }
+
+func main(): int {
+    none: Option<int> = Option.None;
+    w: Wrap = Wrap.V((Option.Some(1), none));
+    choose move w {
+        when V((Some(x), None)) { print(x as string); }
+        when V((None, Some(y))) { print(y as string); }
+    }
+    0
+}
+"#,
+    )
+    .expect_err("a cross-position hole inside a tuple payload must stay rejected");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            fleen_compiler::typeck::error::TypeckErrorKind::ChooseNotExhaustive { .. }
+        )),
+        "expected ChooseNotExhaustive, got {errs:?}"
+    );
+}
+
+#[test]
+fn tuple_pattern_nested_in_enum_payload_is_total() {
+    // A-T15 bullet 3: `when V((a, b))` binds every position, so the single
+    // guard-free arm covers the variant outright (the per-arm rule, before
+    // the matrix is consulted) — the 0.0.7 nested-pattern rule extended to
+    // tuples, no `otherwise` needed.
+    let hir = typeck_str(
+        r#"
+enum Wrap { V((int, string)), Z }
+
+func main(): int {
+    w: Wrap = Wrap.V((1, "one"));
+    choose move w {
+        when V((n, s)) { print(s); print(n as string); }
+        when Z { print("z"); }
+    }
+    0
+}
+"#,
+    )
+    .expect("a fully binding tuple pattern inside a payload is total");
+    assert_eq!(hir.items.len(), 1);
+}
+
 #[test]
 fn result_choose_otherwise_is_exhaustive() {
     // 0.0.9 T02 (PLAN D2): an `otherwise` arm makes a Result scrutinee

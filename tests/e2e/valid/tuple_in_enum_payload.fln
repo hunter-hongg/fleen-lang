@@ -1,0 +1,66 @@
+// 0.1.0 board A (A-T15 bullet 3, D10 + 0.0.7 D5): the nested-pattern rule
+// extended to tuples in every position a payload can sit in — an enum
+// payload, a `Result` payload, and an or-pattern inside a tuple element.
+// Each pattern is a full recursive pattern, so a tuple's own elements may
+// themselves be enum patterns (`Some((A | B))`).
+//
+// The concern here is the nesting, not exhaustiveness: every variant arm is
+// individually total, so the per-arm rule accepts each `choose` without
+// `otherwise`. Each function prints a value no other function prints, so a
+// mis-selected arm cannot hide behind a coincidence.
+
+enum Option<T> {
+    Some(T),
+    None,
+}
+
+enum Shape {
+    A,
+    B,
+}
+
+enum Boxed {
+    Two((int, int)),
+    One(int),
+}
+
+func pair_of(v: Boxed): int {
+    choose v {
+        when Two((a, b)) { a + b }
+        when One(n) { n }
+    }
+}
+
+func option_of_tuple(): int {
+    o: Option<(int, int)> = Option.Some((7, 8));
+    choose o {
+        when Some((a, b)) { (a * 10) + b }
+        when None { 0 }
+    }
+}
+
+func result_of_tuple(): int {
+    r: Result<(int, int), string> = Ok((3, 4));
+    choose move r {
+        when Ok((a, b)) { a * b }
+        when Err(e) { 0 }
+    }
+}
+
+func or_inside_tuple_element(o: Option<(Shape, int)>): int {
+    choose o {
+        when Some(((A | B), n)) { n }
+        when None { 0 - 1 }
+    }
+}
+
+func main(): int {
+    print(pair_of(Boxed.Two((2, 3))) as string);
+    print(pair_of(Boxed.One(40)) as string);
+    print(option_of_tuple() as string);
+    print(result_of_tuple() as string);
+    print(or_inside_tuple_element(Option.Some((Shape.B, 11))) as string);
+    none: Option<(Shape, int)> = Option.None;
+    print(or_inside_tuple_element(none) as string);
+    0
+}

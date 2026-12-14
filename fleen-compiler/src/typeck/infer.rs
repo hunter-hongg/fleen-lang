@@ -548,12 +548,7 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
                         // A wildcard-headed row matches every value of the
                         // split position: its slots for the constructor's
                         // payloads stay wildcards.
-                        None => spec.push(
-                            ptys.iter()
-                                .map(|_| None)
-                                .chain(row[1..].iter().copied())
-                                .collect(),
-                        ),
+                        None => spec.push(wildcard_head_row(row, ptys.len())),
                         Some(TypedPatternHir::Enum {
                             variant_index,
                             payloads,
@@ -576,13 +571,7 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
                         _ => {}
                     }
                 }
-                pattern_rows_cover(
-                    &spec,
-                    &ptys
-                        .into_iter()
-                        .chain(rest.iter().cloned())
-                        .collect::<Vec<_>>(),
-                )
+                pattern_rows_cover(&spec, &prepend_types(ptys, rest))
             })
         }
         Type::Result(t, e) => {
@@ -593,16 +582,8 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
             for row in &expanded {
                 match row.first().copied().flatten() {
                     None => {
-                        ok_rows.push(
-                            std::iter::once(None)
-                                .chain(row[1..].iter().copied())
-                                .collect(),
-                        );
-                        err_rows.push(
-                            std::iter::once(None)
-                                .chain(row[1..].iter().copied())
-                                .collect(),
-                        );
+                        ok_rows.push(wildcard_head_row(row, 1));
+                        err_rows.push(wildcard_head_row(row, 1));
                     }
                     Some(TypedPatternHir::ResultCtor { ctor, payload, .. }) => {
                         let side = match ctor {
@@ -618,17 +599,46 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
                     _ => {}
                 }
             }
-            pattern_rows_cover(
-                &ok_rows,
-                &std::iter::once(t.as_ref().clone())
-                    .chain(rest.iter().cloned())
-                    .collect::<Vec<_>>(),
-            ) && pattern_rows_cover(
-                &err_rows,
-                &std::iter::once(e.as_ref().clone())
-                    .chain(rest.iter().cloned())
-                    .collect::<Vec<_>>(),
-            )
+            pattern_rows_cover(&ok_rows, &prepend_types(vec![t.as_ref().clone()], rest))
+                && pattern_rows_cover(&err_rows, &prepend_types(vec![e.as_ref().clone()], rest))
+        }
+        // 0.1.0 board A (A-T15): a tuple is a product, so a tuple-typed
+        // position splits exactly like a payload product — the row's tuple
+        // pattern contributes one column per element, and the position's
+        // element types become the next columns. Without this arm the
+        // matrix stopped at a tuple payload position, so a tuple made the
+        // 0.0.9 joint-coverage rule *stricter* than before the feature:
+        // `V((Some(x), None))` + `V((None, Some(y)))` + the two
+        // complementary arms cover `V((Option<int>, Option<int>))` only
+        // once the tuple is split. Termination: a split replaces one
+        // position with that tuple's element types, which are structurally
+        // smaller (recursive types are banned), so nesting strictly
+        // shrinks.
+        Type::Tuple(elem_tys) => {
+            let mut spec: Vec<CoverageRow<'_>> = Vec::new();
+            for row in &expanded {
+                match row.first().copied().flatten() {
+                    // A wildcard-headed row matches every tuple value: its
+                    // slots for the elements stay wildcards.
+                    None => spec.push(wildcard_head_row(row, elem_tys.len())),
+                    // A tuple pattern contributes its elements positionally.
+                    // Tuple arity is part of the type and is checked before
+                    // exhaustiveness; a mismatched row cannot match and is
+                    // dropped (conservative, never wider).
+                    Some(TypedPatternHir::Tuple(elems, _)) if elems.len() == elem_tys.len() => {
+                        spec.push(
+                            elems
+                                .iter()
+                                .map(Some)
+                                .chain(row[1..].iter().copied())
+                                .collect(),
+                        );
+                    }
+                    // Any other head cannot match a tuple value — dropped.
+                    _ => {}
+                }
+            }
+            pattern_rows_cover(&spec, &prepend_types(elem_tys.clone(), rest))
         }
         // Non-enumerable position (scalars, arrays, ...): only a wildcard
         // slot — a binding — matches every value; literal- or
@@ -644,6 +654,23 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
             !surviving.is_empty() && pattern_rows_cover(&surviving, rest)
         }
     }
+}
+
+/// A row whose head is a wildcard slot, widened by `slots` positions: the
+/// split position expands into `slots` wildcards (a constructor's payloads, a
+/// tuple's elements) and the row's remaining columns follow. Shared by the
+/// enum, `Result` and tuple splits — every split of a product position does
+/// the same thing to a wildcard-headed row.
+fn wildcard_head_row<'a>(row: &CoverageRow<'a>, slots: usize) -> CoverageRow<'a> {
+    std::iter::repeat_n(None, slots)
+        .chain(row[1..].iter().copied())
+        .collect()
+}
+
+/// The type columns after a split: the split position's payload / element
+/// types, then the columns that were already there.
+fn prepend_types(head: Vec<Type>, rest: &[Type]) -> Vec<Type> {
+    head.into_iter().chain(rest.iter().cloned()).collect()
 }
 
 /// Normalize one row's head before splitting: or-patterns fan out into one

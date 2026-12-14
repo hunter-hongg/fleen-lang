@@ -1,0 +1,27 @@
+// expect-typeck: ChooseNotExhaustive
+// 0.1.0 board A (A-T15): the soundness pin for splitting a tuple payload
+// position. `V((Some(x), None))` + `V((None, Some(y)))` pool a binding at
+// each tuple position, yet `V((Some(1), Some(2)))` matches neither — so the
+// matrix must stay correlated after the split and the choose stays rejected.
+// Accepting this would send `(Some, Some)` to lower's defensive tail at
+// runtime (the same hole `cross_position_pattern_gap_is_rejected` pins for
+// the two-payload spelling).
+
+enum Option<T> {
+    Some(T),
+    None,
+}
+
+enum Wrap {
+    V((Option<int>, Option<int>)),
+}
+
+func main(): int {
+    none: Option<int> = Option.None;
+    w: Wrap = Wrap.V((Option.Some(1), none));
+    choose move w {
+        when V((Some(x), None)) { print(x as string); }
+        when V((None, Some(y))) { print(y as string); }
+    }
+    0
+}

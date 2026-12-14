@@ -1,0 +1,64 @@
+// 0.1.0 board A (A-T15 bullet 2, D10): a tuple pattern's arity must not leak
+// into an enum scrutinee's exhaustiveness. Every `choose` here sits in one
+// function body, so a shape left behind by one arm set would be visible to
+// the next: a 2-element tuple arm, then a 1-payload variant arm, then a
+// 3-payload variant arm, then a zero-payload variant arm, each in its own
+// `choose`. Each is exhaustive on its own terms (the per-arm rule), so
+// nothing here needs `otherwise` — a leaked arity would force one.
+//
+// The runtime half matters too: the arity is a *type* fact, so a wrong arm
+// selection would print a different line.
+
+enum Two {
+    Pair(int, int),
+    Zero,
+}
+
+enum Three {
+    Triple(int, int, int),
+    Empty,
+}
+
+enum One {
+    Single(int),
+    Blank,
+}
+
+func from_pair(t: Two): int {
+    choose t {
+        when Pair(a, b) { a + b }
+        when Zero { 0 }
+    }
+}
+
+func from_triple(t: Three): int {
+    choose t {
+        when Triple(a, b, c) { (a * 100) + (b * 10) + c }
+        when Empty { 0 }
+    }
+}
+
+func from_single(t: One): int {
+    choose t {
+        when Single(n) { n }
+        when Blank { 0 - 1 }
+    }
+}
+
+func from_tuple(t: (int, int)): int {
+    choose t {
+        when (a, b) { a * b }
+    }
+}
+
+func main(): int {
+    print(from_tuple((3, 4)) as string);
+    print(from_pair(Two.Pair(5, 6)) as string);
+    print(from_triple(Three.Triple(1, 2, 3)) as string);
+    print(from_single(One.Single(77)) as string);
+    print(from_tuple((7, 8)) as string);
+    print(from_pair(Two.Zero) as string);
+    print(from_triple(Three.Empty) as string);
+    print(from_single(One.Blank) as string);
+    0
+}

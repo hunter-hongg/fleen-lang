@@ -7,17 +7,19 @@
 > silently. D33 and D34 (board A post-plan revisions) are the two such entries
 > so far.
 >
-> **Status**: planning complete; A-T01–A-T14 done (AST, parser, resolver,
+> **Status**: planning complete; A-T01–A-T15 done (AST, parser, resolver,
 > typeck — tuple type, positional field index, `is_copy`, destructuring
 > statements, refutable-pattern rejection, `==` / `as string` rejections,
 > tuple-in-map K/V slot checks; lower — `TupleNew` / `TupleGet`, tuple
 > patterns in `choose`, destructuring binding in both forms (`Bind` and D33
 > `Assign`) through the shared sub-pattern recursion; bytecode — v10, the four
 > tuple opcodes, `FieldTypeTag::Tuple`, verify + VM; fixtures — the invalid
-> typeck/resolver set, the parser grouping pin, and the six tuple valid e2e
+> typeck/resolver set, the parser grouping pin, and the nine tuple valid e2e
 > programs; docs — E-T11 landed the `DESIGN.md` board-A sections §3.10 / §7 /
-> §9.11, which had no owner before it). **A-T15 (0.0.7 pattern regression) is
-> the next card**.
+> §9.11, which had no owner before it; A-T15 folded the tuple position into
+> the 0.0.9 joint-coverage matrix, closing the one regression the feature
+> introduced). **A-T16 (`for` loop-variable pattern slot, D17) is the next
+> card** — and board A's last.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -848,15 +850,79 @@
 >   a resolver fixture. `tuple_destructure` now pins both forms (a Copy swap
 >   and an owned swap) with their values printed.
 
-### A-T15 — 0.0.7 pattern regression (tuple must not break choose)
+### A-T15 — 0.0.7 pattern regression (tuple must not break choose) — **DONE**
 
-- [ ] The full existing `choose` exhaustiveness suite stays green.
-- [ ] A tuple pattern's arity must not leak into enum exhaustiveness (an
+- [x] The full existing `choose` exhaustiveness suite stays green.
+- [x] A tuple pattern's arity must not leak into enum exhaustiveness (an
       `enum` scrutinee's arms are unaffected by tuple pattern presence
       elsewhere in the same function).
-- [ ] A tuple pattern nested inside an enum payload pattern
+- [x] A tuple pattern nested inside an enum payload pattern
       (`when Ok((a, b))`) works — the 0.0.7 nested-pattern rule extended to
       tuples.
+
+> **As-built (2026-12-13)**: bullets 1 and 2 held on arrival — the whole
+> `choose` suite (`fleen-compiler/tests/typeck_integration.rs`, the e2e
+> `choose`/`enum`/`nested_pattern`/`or_pattern`/`result_choose_*`/`tuple_*`
+> fixtures) is green and unchanged, and arity is a *type* fact (`Type::Tuple`),
+> so a tuple pattern arm can only meet a tuple scrutinee: on an enum
+> scrutinee it is `PatternTypeMismatch`, on a tuple it is `ArityMismatch`.
+> Bullet 2 is now pinned by `tests/e2e/valid/tuple_arity_no_leak.fln`, which
+> runs a 2-element tuple `choose`, a 1-payload, a 3-payload and a zero-payload
+> variant `choose` in one function body and needs no `otherwise` anywhere.
+>
+> Bullet 3 held per arm — `when Ok((a, b))`, `when V((a, b))`,
+> `when D(((a, b), c))`, and or-patterns inside tuple elements all worked —
+> but the card found a real **regression the tuple feature introduced**: the
+> 0.0.9 D7 joint-coverage engine treated a tuple-typed payload position as an
+> opaque non-enumerable atom, so
+> `when V((Some(x), None))` + `when V((None, Some(y)))` +
+> `when V((Some(x), Some(y)))` + `when V((None, None))` was rejected as
+> non-exhaustive although the same product spelled as two payload positions
+> (`Pair<Option<int>, Option<int>>`) was accepted. A tuple made an existing
+> 0.0.9 check **stricter** than before the feature — the exact thing this card
+> exists to prevent.
+>
+> - **Fix**: `pattern_rows_cover` gained a `Type::Tuple` arm. A tuple is a
+>   product, so a tuple position splits like a payload product: the row's
+>   tuple pattern contributes one column per element and the element types
+>   become the next columns; a wildcard-headed row contributes wildcards; any
+>   other head cannot match and is dropped. The split stays **correlated** (the
+>   engine's soundness property is untouched — per-position totality is still
+>   never the verdict), and it terminates because a split replaces one
+>   position with structurally smaller element types (recursive types are
+>   banned).
+> - **Tests**: `tuple_payload_position_composes_in_joint_coverage` (accepts
+>   the four complementary arms), `tuple_payload_position_cross_gap_is_rejected`
+>   (the soundness pin — `(Some, None)` + `(None, Some)` pools a binding per
+>   position and must stay rejected; also
+>   `tests/typeck/invalid/tuple_payload_cross_gap.fln`), and
+>   `tuple_pattern_nested_in_enum_payload_is_total` (the per-arm rule,
+>   bullet 3) in `fleen-compiler/tests/typeck_integration.rs`.
+> - **e2e**: `tuple_payload_coverage.fln` (all four combinations at runtime
+>   plus the zero-payload sibling) and `tuple_in_enum_payload.fln` (the nesting
+>   matrix: enum payload, `Result` payload, or-pattern inside a tuple element).
+>
+> **Deliberately unchanged** (D10 as built): a **tuple scrutinee** still has no
+> cross-arm composition — `choose` on
+> `((Option<int>, Option<int>), int)` with the four complementary arms is still
+> rejected and still needs `otherwise`. The new arm only widens coverage for
+> tuple positions **inside** an enum variant's payload product; the top-level
+> tuple-scrutinee rule is D10's and is untouched. Both behaviours are pinned
+> (`tuple_scrutinee_*` and the `tuple_pattern.fln` e2e comment).
+>
+> **Adjacent finding, not this card's** (recorded, unowned): the **`Result`**
+> branch of `check_exhaustiveness` still uses only `patterns_are_total`, never
+> the coverage matrix, so a `Result` whose payload nests a constructor product
+> rejects complementary arms: both
+> `Result<(Option<int>, Option<int>), string>` with
+> `Ok((Some(a), None))` + `Ok((None, Some(b)))` and the *pre-existing*
+> `Result<Pair<Option<int>, Option<int>>, string>` with the same split report
+> `missing Ok`. The second case predates board A entirely (0.0.9 D7 wired the
+> matrix into the enum branch only), so this is **not** a tuple regression —
+> tuples are consistent with the `Result` branch's existing posture
+> (`Ok((a, b))` binds and is total; a split across arms is not composed).
+> Widening the `Result` branch is a separate decision and was deliberately not
+> folded into a regression card.
 
 ### A-T16 — `for` loop-variable irrefutable-pattern slot (D17)
 

@@ -830,6 +830,14 @@ tuple_pattern      = "(" , pattern , "," , pattern , { "," , pattern } , [ "," ]
   when (C, n) { … }` still needs `otherwise` (the 0.0.9 cross-arm rule
   applies inside one enum variant's payload positions, not across tuple
   arms — `docs/0.1.0/PLAN.md` D10 as built).
+  **Tuple patterns *inside* a payload position do compose** (0.1.0 A-T15):
+  a tuple is a product, so `when V((Some(x), None))` splits its tuple
+  position exactly like the two-payload spelling, and the four
+  complementary arms cover `V((Option<int>, Option<int>))` with no
+  `otherwise`. The split stays correlated (a `(Some, None)` + `(None, Some)`
+  pair still leaves `(Some, Some)` uncovered), and a tuple scrutinee is
+  unaffected — the composition is inside a variant's payload product, not
+  across tuple arms.
 - **Grouping in pattern position (D34)**: `(p)` is the pattern `p`. The comma
   after the first sub-pattern is the sole tuple disambiguator, exactly as in
   value position, so `when (1)` is the literal pattern `1`, and an or-pattern
@@ -1309,9 +1317,9 @@ literal chunks and embedded expressions — rather than a plain `StringLit`; a l
 
 ### 9.11 the tuple type `(T₁, …, Tₙ)` (0.1.0 board A, D1–D12)
 
-> **As-built status**: implemented through 0.1.0 board A (A-T01–A-T14 green,
-> including the A-T14 review round). A-T15–A-T16 are the remaining cards (the
-> 0.0.7 pattern regression net, the `for` loop-variable pattern slot). The
+> **As-built status**: implemented through 0.1.0 board A (A-T01–A-T15 green,
+> including the A-T14 and A-T15 review rounds). A-T16 is the remaining card
+> (the `for` loop-variable pattern slot). The
 > design below is the settled `docs/0.1.0/PLAN.md` D1–D12 as built, plus D34
 > (pattern grouping, §7).
 
