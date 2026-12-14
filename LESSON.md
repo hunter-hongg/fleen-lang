@@ -497,3 +497,42 @@ documented invariant — verified on 2026-12-10 (the A-T08 review found
 the two residual `.expect("one-element …")` calls still in place at
 `parser/mod.rs:1570` / `parser/expr.rs:902`, now rewritten as
 `let...else` slice patterns).
+
+---
+
+## L14 — A behavior claim about a path your diff did *not* touch is still a
+claim; run it
+
+**When**: 0.1.0 A-T15 (2026-12-14), writing the card's as-built record.
+
+**What happened**: The record's "adjacent finding" paragraph asserted that a
+`Result` scrutinee whose payload is a *tuple* now accepts the four
+complementary arms, because `patterns_are_total` already recursed into
+`Type::Tuple`. That was a plausible chain of reasoning about code the diff did
+not modify — and it was **false**. Running the probe showed the opposite:
+`Result<(Option<int>, Option<int>), string>` with
+`Ok((Some(a), None))` + `Ok((None, Some(b)))` still reports `missing Ok`,
+because the `Result` branch of `check_exhaustiveness` uses
+`patterns_are_total` and never the coverage matrix. The paragraph was written
+from reasoning, not from an execution, and had to be retracted and rewritten
+before the commit.
+
+**Root cause**: L3/L4 apply to *doc claims about the system*, not only to
+bytecode numbers and commit messages. "My fix is in function F; this other
+case goes through function G; G already handles tuples" is a *testable*
+prediction — and the fix's own success made the wrong prediction feel safe.
+The unowned-gap note is exactly where an unverified prediction is most
+damaging: it tells the next agent a limitation does not exist.
+
+**Rule going forward**:
+- Any statement in a ticket / DESIGN / CHANGELOG of the form "case X now
+  works" or "case X is still rejected" must be backed by a command that was
+  actually run against the tree being committed — even when X is outside the
+  diff's blast radius, and *especially* in an "adjacent finding" note.
+- When the claim is about an error message, quote the message the run printed,
+  not the message you expect it to print.
+- If a run contradicts the written note, the note is what changes — the run is
+  the datum (the L4 shape, applied to behavior rather than commits).
+
+**Closed when**: every behavioral claim in an as-built record names the probe
+or fixture that demonstrates it.
