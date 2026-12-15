@@ -2524,8 +2524,13 @@ fn lower_for_range_desugar_uses_range_bounds_once() {
         span,
     };
     let for_expr = TypedExprHir::For(TypedExprForHir {
-        var: "x".to_string(),
-        var_binding_id: BindingId(1),
+        binding: Box::new(TypedPatternHir::Ident {
+            name: "x".to_string(),
+            binding_id: BindingId(1),
+            ty: Type::Int,
+            hir_id: HirId(3),
+            span,
+        }),
         iterable: Box::new(range_param),
         elem_ty: Type::Int,
         body,
@@ -2648,7 +2653,7 @@ use crate::lexer::Span;
 use crate::resolver::hir::{BindingId, HirId};
 use crate::typeck::typed_hir::{
     Access, Type, TypedDeclHir, TypedExprHir, TypedFuncBodyHir, TypedFuncDeclHir, TypedHir,
-    TypedHirItem, TypedStmtHir,
+    TypedHirItem, TypedPatternHir, TypedStmtHir,
 };
 
 /// First binding id used by the hand-crafted V07 helpers. The call callee

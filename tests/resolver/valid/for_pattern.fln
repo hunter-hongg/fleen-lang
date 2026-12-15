@@ -1,0 +1,10 @@
+// 0.1.0 board A (A-T16, D17): a tuple pattern in the loop-variable slot
+// binds each position in the loop scope; the body reads those bindings and
+// may still assign an outer mutable (the loop-scope rules are unchanged).
+func main(): int {
+    total = 0;
+    for (k, v) in [(1, 2), (3, 4)] {
+        total = total + k + v;
+    }
+    total
+}

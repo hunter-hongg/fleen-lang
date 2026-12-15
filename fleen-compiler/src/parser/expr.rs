@@ -684,39 +684,24 @@ impl Parser {
 
     /// Parse a `for` expression (0.0.3 V04): `for var in iterable { body }`.
     ///
-    /// The body is a block; the loop variable is bound immutable and scoped to
-    /// the body. The iterable is parsed with struct literals disabled (like a
-    /// `while` condition) so that `for x in names {` reads `{` as the body,
-    /// never as a `names { … }` struct literal.
+    /// The body is a block; the loop variable is bound per iteration and
+    /// scoped to the body. The iterable is parsed with struct literals
+    /// disabled (like a `while` condition) so that `for x in names {` reads
+    /// `{` as the body, never as a `names { … }` struct literal.
     fn parse_for(&mut self) -> Result<Expr, ParseError> {
         let start = self.current().span.start;
 
         self.expect(&TokenKind::For, "`for`")?;
 
-        // The loop variable is a single identifier.
-        // 0.1.0 board A (A-T04, D17): the loop-variable position also accepts
-        // an irrefutable PATTERN (`for (k, v) in expr`), but that rides the
-        // AST/HIR `var` → pattern change confirmed under B-T02 (board B); the
-        // 0.0.3 identifier-only shape is what the resolver/typeck/lower
-        // currently consume, so it stays the parser's shape until board B
-        // lands the pattern slot end to end.
-        let (var, var_span) = if let TokenKind::Ident(name) = self.current_kind().clone() {
-            let var_span = self.current().span;
-            self.advance();
-            (name, var_span)
-        } else {
-            let found = self.current_kind().clone();
-            let span = self.current().span;
-            return Err(ParseError {
-                kind: ParseErrorKind::Expected {
-                    expected: "loop variable name".to_string(),
-                    found,
-                },
-                span,
-            });
-        };
+        // 0.1.0 board A (A-T16, D17): the loop-variable slot is an
+        // IRREFUTABLE PATTERN (`for (k, v) in entries { … }`), the same
+        // `irrefutable_pattern` production the destructuring statement
+        // accepts (SYNTAX.ebnf). The parser accepts the general pattern shape
+        // and lets typeck own the refutability / binding rules (SPEC §6: no
+        // type checking in the parser).
+        let binding = Box::new(self.parse_irrefutable_pattern()?);
 
-        self.expect(&TokenKind::In, "`in` after loop variable")?;
+        self.expect(&TokenKind::In, "`in` after the loop pattern")?;
 
         // Struct literals disabled here (see above) — parse_cond does exactly
         // that.
@@ -725,8 +710,7 @@ impl Parser {
 
         let end = self.prev_span_end();
         Ok(Expr::For(ExprFor {
-            var,
-            var_span,
+            binding,
             iterable,
             body,
             span: self.span(start, end),
@@ -800,6 +784,19 @@ impl Parser {
         }
         let end = self.prev_span_end();
         Ok(Pattern::Or(alts, self.span(start, end)))
+    }
+
+    /// `irrefutable_pattern = constructor_pattern` (SYNTAX.ebnf) — the
+    /// pattern shape the `for` loop-variable slot and the destructuring
+    /// statement accept.
+    ///
+    /// The parser deliberately does not decide which shapes are irrefutable
+    /// (a payload-bearing enum pattern, a literal, an or-pattern, a type
+    /// guard are all refutable): that is a type-level rule, so the full
+    /// `parse_pattern` shape is parsed here and typeck reports
+    /// `NonExhaustiveDestructure` (SPEC §6).
+    pub(crate) fn parse_irrefutable_pattern(&mut self) -> Result<Pattern, ParseError> {
+        self.parse_pattern()
     }
 
     pub(crate) fn pattern_start_span(&self) -> u32 {

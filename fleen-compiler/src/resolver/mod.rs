@@ -30,8 +30,8 @@ use error::{ResolveError, ResolveErrorKind};
 use hir::{
     BindingId, BlockHir, ChooseArmHir, ConstDeclHir, DeclHir, DestructureMode, EnumDeclHir,
     EnumVariantHir, ExprChooseHir, ExprForHir, ExprHir, ExprIfHir, ExprWhileHir, FuncBodyHir,
-    FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir, InterpPartHir, ParamHir, PatternHir, StmtHir,
-    StructDeclHir, StructFieldHir, VarBindingHir,
+    FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir, InterpPartHir, ParamHir, PatternHir,
+    PatternSite, StmtHir, StructDeclHir, StructFieldHir, VarBindingHir,
 };
 pub use modules::{
     CrateDef, CrateId, ExportKind, ModuleDef, ModuleId, ModuleTable, ROOT_CRATE, STD_CRATE_NAME,
@@ -2421,6 +2421,16 @@ impl Resolver {
     /// binding in a fresh loop scope, and the body is resolved within that
     /// scope so references to `var` resolve to it (DESIGN.md §4.5 loop-scope
     /// rules apply to assignments inside the body).
+    ///
+    /// 0.1.0 board A (A-T16, D17): the loop variable is an irrefutable
+    /// pattern. The ident form is the one-position case of the same recursion
+    /// — the pattern is resolved with `destructure: None`, exactly like a
+    /// `choose` arm, so each name becomes a fresh binding in the loop scope
+    /// and a repeat within the pattern is `DuplicateBinding`. The
+    /// loop-variable mutability rule (0.0.3 D4: immutable, the per-iteration
+    /// write is the lowering's) applies to every pattern binding, which is
+    /// why a pattern name is not the mutable pattern binding a destructuring
+    /// statement declares (PLAN D33) — the loop position is its own site.
     fn resolve_for_expr(&mut self, for_expr: ExprFor) -> Result<ExprForHir, ()> {
         let iterable = self.resolve_expr(*for_expr.iterable)?;
 
@@ -2429,33 +2439,7 @@ impl Resolver {
         // via `resolve_block_inner`, which would open its own nested loop
         // scope) so the single loop scope holds the loop variable.
         self.scopes.enter_loop_scope();
-        let var_binding_id = self.next_binding_id();
-        let var_hir_id = self.next_hir_id();
-        // 0.0.10 T02 (D2): the loop variable is a fresh binding, so `for
-        // Ok in …` is rejected (see `check_reserved_binding_name`); the
-        // diagnostic points at the loop variable, not the whole `for`.
-        self.check_reserved_binding_name(&for_expr.var, for_expr.var_span);
-        if let Err(existing) = self.scopes.declare(
-            for_expr.var.clone(),
-            Binding {
-                id: var_binding_id,
-                kind: BindingKind::Variable,
-                mutable: false, // loop variable is immutable (D4)
-                builtin: false,
-                ref_param: false,
-                span: for_expr.span,
-                hir_id: var_hir_id,
-                global_name: None,
-            },
-        ) {
-            self.add_error(
-                ResolveErrorKind::DuplicateBinding {
-                    name: for_expr.var.clone(),
-                    first_span: existing.span,
-                },
-                for_expr.span,
-            );
-        }
+        let binding = self.resolve_for_binding(*for_expr.binding)?;
 
         let mut hir_stmts = Vec::new();
         for stmt in for_expr.body.stmts {
@@ -2477,8 +2461,7 @@ impl Resolver {
         };
 
         Ok(ExprForHir {
-            var: for_expr.var,
-            var_binding_id,
+            binding,
             iterable: Box::new(iterable),
             body,
             hir_id: self.next_hir_id(),
@@ -2551,6 +2534,17 @@ impl Resolver {
         pattern: Pattern,
         destructure: Option<DestructureMode>,
     ) -> Result<PatternHir, ()> {
+        self.resolve_pattern_at(pattern, PatternSite::ChooseArm, destructure)
+    }
+
+    /// The pattern resolver behind [`Self::resolve_pattern`], with the site
+    /// that decides what a binding *is* (see [`PatternSite`]).
+    fn resolve_pattern_at(
+        &mut self,
+        pattern: Pattern,
+        site: PatternSite,
+        destructure: Option<DestructureMode>,
+    ) -> Result<PatternHir, ()> {
         match pattern {
             Pattern::Literal(expr) => {
                 let hir_expr = self.resolve_expr(expr)?;
@@ -2592,7 +2586,7 @@ impl Resolver {
                         // or-pattern's alternatives each get a child scope and
                         // are merged, which is why their shared names are not
                         // duplicates).
-                        self.declare_pattern_binding(&name, span)?
+                        self.declare_pattern_binding(&name, span, site.mutable())?
                     }
                     Some(DestructureMode::Assign) => {
                         // The destructuring assignment form (D33): the name is
@@ -2648,7 +2642,7 @@ impl Resolver {
                     let Some(payload) = payloads.into_iter().next() else {
                         unreachable!("single payload checked above");
                     };
-                    let payload_hir = self.resolve_pattern(payload, destructure)?;
+                    let payload_hir = self.resolve_pattern_at(payload, site, destructure)?;
                     return Ok(PatternHir::ResultCtor {
                         ctor,
                         payload: Box::new(payload_hir),
@@ -2659,7 +2653,7 @@ impl Resolver {
                 let hir_id = self.next_hir_id();
                 let mut payloads_hir = Vec::with_capacity(payloads.len());
                 for p in payloads {
-                    payloads_hir.push(self.resolve_pattern(p, destructure)?);
+                    payloads_hir.push(self.resolve_pattern_at(p, site, destructure)?);
                 }
                 Ok(PatternHir::Enum {
                     name,
@@ -2682,7 +2676,7 @@ impl Resolver {
                 let mut alts_hir = Vec::with_capacity(alts.len());
                 for alt in alts {
                     self.scopes.enter_block_scope();
-                    let alt_hir = self.resolve_pattern(alt, destructure)?;
+                    let alt_hir = self.resolve_pattern_at(alt, site, destructure)?;
                     let alt_bindings = self.scopes.current_bindings();
                     self.scopes.exit_scope();
                     for (name, binding) in alt_bindings {
@@ -2695,7 +2689,7 @@ impl Resolver {
                 Ok(PatternHir::Or(alts_hir, span))
             }
             Pattern::TypeGuard { pattern, ty, span } => {
-                let inner = self.resolve_pattern(*pattern, destructure)?;
+                let inner = self.resolve_pattern_at(*pattern, site, destructure)?;
                 Ok(PatternHir::TypeGuard {
                     pattern: Box::new(inner),
                     ty,
@@ -2712,7 +2706,7 @@ impl Resolver {
                 // construction opcodes in A-T10.
                 let elems_hir = elems
                     .into_iter()
-                    .map(|p| self.resolve_pattern(p, destructure))
+                    .map(|p| self.resolve_pattern_at(p, site, destructure))
                     .collect::<Result<Vec<_>, ()>>()?;
                 Ok(PatternHir::Tuple(elems_hir, span))
             }
@@ -2893,8 +2887,21 @@ impl Resolver {
         &mut self,
         name: &str,
         span: Span,
+        mutable: bool,
     ) -> Result<(BindingId, HirId), ()> {
-        let new_mutable = true; // pattern bindings are mutable
+        // A `choose` arm / destructuring-statement binding is mutable (the
+        // body may write it); a `for` loop binding is immutable (0.0.3 D4).
+        let new_mutable = mutable;
+        // `_` is a wildcard, not a name: it declares nothing, so `(_, _)` in
+        // one pattern is not a `DuplicateBinding` (0.1.0 board A, A-T16 /
+        // D17 — the position the loop head made reachable) and a body can
+        // never read it. Ids are still allocated so `lower` has a slot for
+        // the position it discards, and `TypedPatternHir::is_wildcard`
+        // keys off the name, not the scope entry, so exhaustiveness is
+        // unchanged.
+        if name == "_" {
+            return Ok((self.next_binding_id(), self.next_hir_id()));
+        }
         self.check_reserved_binding_name(name, span);
         if let Some(outer) = self.scopes.find_shadow_domain(name)
             && outer.ref_param
@@ -2928,7 +2935,7 @@ impl Resolver {
             Binding {
                 id: binding_id,
                 kind: BindingKind::Variable,
-                mutable: true,
+                mutable: new_mutable,
                 builtin: false,
                 ref_param: false,
                 span,
@@ -2947,6 +2954,20 @@ impl Resolver {
         }
 
         Ok((binding_id, hir_id))
+    }
+
+    /// Resolve the `for` loop-variable pattern (0.1.0 board A, A-T16 / D17).
+    ///
+    /// The loop variable is an irrefutable pattern, and every name it binds is
+    /// the loop variable itself: an *immutable* binding (0.0.3 D4 — the
+    /// per-iteration write is the lowering's desugar, not the body's). That is
+    /// why this goes through `resolve_pattern` with
+    /// [`PatternSite::LoopBinding`] rather than the `choose`-arm / statement
+    /// paths, which declare mutable bindings: a body write to a loop binding
+    /// stays an error (`ConstAssignment`, the 0.0.3 rule) whether the slot is
+    /// an ident or a tuple position.
+    fn resolve_for_binding(&mut self, pattern: Pattern) -> Result<PatternHir, ()> {
+        self.resolve_pattern_at(pattern, PatternSite::LoopBinding, None)
     }
 
     /// Resolve a block in a fresh `Block` scope.

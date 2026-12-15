@@ -22,7 +22,7 @@
 > **Status: planning complete, not started.** See `docs/0.1.0/PLAN.md`
 > (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (57 cards).
 >
-> **Implementation progress (board A)**: A-T01–A-T15 are implemented and green
+> **Implementation progress (board A)**: A-T01–A-T16 are implemented and green
 > (A-T11: the four tuple opcodes encode, verify, and execute — bytecode v10 by
 > the generalized content-driven rule, all four tuple opcodes — the
 > `TupleNew`-only trigger was corrected by the A-T15 review, since a
@@ -32,6 +32,11 @@
 > A-T15 closed the one regression the feature introduced — a tuple-typed
 > variant payload position was opaque to the 0.0.9 joint-coverage matrix, so
 > complementary arms over it were rejected as non-exhaustive;
+> A-T16 gave the `for` head an irrefutable-pattern slot
+> (`for (k, v) in std.map.entries(m)`), unblocking B-T09's `for (k, v)`
+> iteration — the loop bindings stay immutable, a refutable pattern
+> is `NonExhaustiveDestructure`, `_` declares nothing, and the ident form's
+> bytecode is unchanged. **Board A is complete.**
 > `MapSet` / `ChanClose` / `Select` remain boards B/D).
 
 #### Planned — Board A: Tuples (D1–D12)

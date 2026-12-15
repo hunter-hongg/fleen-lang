@@ -3059,27 +3059,44 @@ impl TypeChecker {
             }
         };
 
-        // Enter a loop scope and bind the loop variable with its element type.
-        // `typeck_block` opens its own nested block scope for the body, so the
-        // loop variable (declared here) is visible to body references through
-        // the scope chain. The loop variable is immutable (D4); the
-        // per-iteration write is performed by the lowering desugar.
+        // 0.1.0 board A (A-T16, D17): the loop variable is an irrefutable
+        // pattern, typed against the iterable's element type — the ident form
+        // is the one-position case of the same walk. The two gates are the
+        // destructuring statement's (A-T08), applied to the loop head:
+        // a refutable pattern is `NonExhaustiveDestructure` (there is no
+        // attempt chain to fall out of). `for _ in xs` stays legal: the
+        // wildcard is the 0.0.3 "repeat without an element" idiom
+        // (`for _ in range(4) { … }`).
+        if pattern_is_refutable(&for_expr.binding) {
+            self.add_error(
+                TypeckErrorKind::NonExhaustiveDestructure {
+                    ty: iterable_ty.clone(),
+                },
+                for_expr.binding.span(),
+            );
+            return Err(());
+        }
+
+        // Enter a loop scope and bind the pattern's names with their element
+        // types. `typeck_block` opens its own nested block scope for the body,
+        // so the loop bindings (declared here) are visible to body references
+        // through the scope chain. Every loop binding is immutable (0.0.3 D4,
+        // the resolver's `PatternSite::LoopBinding`); the per-iteration write
+        // is performed by the lowering desugar.
         self.scopes.enter_block_scope();
-        let _ = self.scopes.declare(
-            for_expr.var.clone(),
-            Binding {
-                id: for_expr.var_binding_id,
-                kind: BindingKind::Variable,
-                mutable: false,
-                builtin: false,
-                ref_param: false,
-                span: for_expr.span,
-                hir_id: HirId(0),
-                global_name: None,
-            },
-        );
-        self.binding_types
-            .insert(for_expr.var_binding_id, elem_ty.clone());
+        let typed_binding = self.typeck_pattern_inner(&for_expr.binding, &elem_ty)?;
+        // The second refutability layer (the A-T10 review, reused here): a
+        // bare zero-payload variant position reclassified against the element
+        // type is a variant test, not a binding.
+        if typed_pattern_has_variant_position(&typed_binding) {
+            self.add_error(
+                TypeckErrorKind::NonExhaustiveDestructure {
+                    ty: iterable_ty.clone(),
+                },
+                for_expr.binding.span(),
+            );
+            return Err(());
+        }
 
         // The body is a loop body (0.0.9 T03, D4): `break` / `continue` are
         // legal within it, for both iterable shapes (the array / Range split
@@ -3090,8 +3107,7 @@ impl TypeChecker {
         self.scopes.exit_scope();
 
         Ok(TypedExprHir::For(TypedExprForHir {
-            var: for_expr.var,
-            var_binding_id: for_expr.var_binding_id,
+            binding: Box::new(typed_binding),
             iterable: Box::new(typed_iterable),
             elem_ty,
             body: typed_body,

@@ -1,0 +1,11 @@
+// 0.1.0 board A / A-T16 (D17): the `for` loop-variable slot takes an
+// IRREFUTABLE pattern only. A payload-bearing enum pattern can fail at
+// runtime, and the loop head has no place to report a miss — the statement
+// form's posture (D11) applies unchanged.
+enum Option<T> { Some(T), None, }
+
+func main(): int {
+    for Some(a) in [Option.Some(1)] { print(a as string); }
+    0
+}
+// expect-typeck: NonExhaustiveDestructure

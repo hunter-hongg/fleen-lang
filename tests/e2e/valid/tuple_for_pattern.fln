@@ -1,0 +1,70 @@
+// 0.1.0 board A (A-T16, D17): the `for` loop-variable position is an
+// irrefutable pattern slot, so a tuple element is destructured at the loop
+// head instead of being read through `p.0` / `p.1` inside the body
+// (`tuple_places.fln` keeps the ident form as its control).
+//
+// The pattern rides the 0.1.0 destructuring machinery: `(k, v)` is the same
+// recursive tuple pattern the statement form accepts (A-T12), lowered through
+// the same sub-pattern store path, so a nested tuple or a `_` wildcard
+// position works here too. The iteration still copies each element (a `for`
+// never consumes its iterable), and the bindings are per-iteration.
+
+enum Op {
+    Line(int, int),
+    Point,
+}
+
+func sum_pairs(pairs: [(int, int)]): int {
+    total = 0;
+    // The pattern form of the A-T14 fixture: the loop head unpacks each
+    // element; the iterable is an owned `[(int, int)]` array.
+    for (a, b) in pairs {
+        total = total + a + b;
+    }
+    total
+}
+
+func main(): int {
+    // The plain form, over a literal array of tuples.
+    for (i, s) in [(1, 10), (2, 20)] {
+        print(i as string);
+        print(s as string);
+    }
+
+    // A nested tuple unpacks in one go (the inner tuple is a sub-pattern).
+    for ((a, b), c) in [((1, 2), 3), ((4, 5), 6)] {
+        print((a + b + c) as string);
+    }
+
+    // `_` drops a position.
+    for (i, _) in [(1, 7), (2, 8)] {
+        print(i as string);
+    }
+
+    // The bindings are per iteration and the iterable survives: `pairs` is
+    // moved into the callee, which copies each element while iterating.
+    pairs: [(int, int)] = [(1, 2), (3, 4)];
+    print(sum_pairs(move pairs) as string);
+    print(sum_pairs([(5, 6)]) as string);
+
+    // An empty array: the body never runs.
+    none: [(int, int)] = [];
+    print(sum_pairs(move none) as string);
+
+    // `for _` stays the 0.0.3 "repeat without an element" idiom (the
+    // wildcard declares nothing, so two `_` in one pattern are not a
+    // duplicate binding either).
+    for _ in [1, 2] { print("tick"); }
+
+    // The pattern binds ordinary values, so an enum payload rides the slot
+    // and composes with `choose` in the body.
+    for (n, op) in [(1, Op.Line(2, 3)), (2, Op.Point)] {
+        m = choose op {
+            when Line(x, y) { x * y }
+            when Point { 0 }
+        };
+        print((n + m) as string);
+    }
+
+    0
+}

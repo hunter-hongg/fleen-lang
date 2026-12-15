@@ -2374,10 +2374,6 @@ impl<'a> FnBodyCx<'a> {
             }
         }
 
-        // The loop variable is a fresh immutable binding per iteration;
-        // `resolve` already gave it a `BindingId`, which owns its slot.
-        let var_slot = self.slots.slot_for(e.var_binding_id);
-
         let head = fb.new_block();
         fb.jump(head);
         fb.start(head);
@@ -2400,7 +2396,34 @@ impl<'a> FnBodyCx<'a> {
                 fb.emit(MirInstr::new(MirInstrKind::LoadLocal(idx), e.span));
             }
         }
-        fb.emit(MirInstr::new(MirInstrKind::StoreLocal(var_slot), e.span));
+        // 0.1.0 board A (A-T16, D17): the loop variable is an irrefutable
+        // pattern, so each element is destructured into the slots `resolve`
+        // gave its names — the same walk the destructuring statement uses
+        // (A-T12's `lower_destructure_stmt`), in the plain binding-store
+        // discipline. The ident form (`for x in xs`) is the one-position case
+        // and lowers to the single `StoreLocal` it always did, so its bytes
+        // are unchanged. Typeck has already rejected a refutable pattern, so
+        // no test is emitted and the chain cannot fail: `on_fail` is the
+        // continuation block and `extra_below` is 0 (the subject sits on top).
+        // A bare ident is the straight-line case — one `StoreLocal`, no
+        // branch — and keeps the 0.0.3 layout (no extra block, so the ident
+        // form's instruction stream is unchanged).
+        match e.binding.as_ref() {
+            TypedPatternHir::Ident { binding_id, .. } => {
+                let slot = self.slots.slot_for(*binding_id);
+                fb.emit(MirInstr::new(MirInstrKind::StoreLocal(slot), e.span));
+            }
+            binding => {
+                let cont = fb.new_block();
+                let fail = FailEdge {
+                    on_fail: cont,
+                    extra_below: 0,
+                };
+                self.lower_subpattern_match(fb, binding, &e.elem_ty, &fail, e.span)?;
+                fb.jump(cont);
+                fb.start(cont);
+            }
+        }
         // 0.0.9 T04: while the body lowers, `break`/`continue` jump to this
         // loop's edges. `continue` re-enters the index advance — its own
         // block below, shared with the body's normal fall-out (jumping

@@ -2178,11 +2178,12 @@ func main() {
 
 #[test]
 fn for_loop_var_is_the_binding_the_body_uses() {
-    use fleen_compiler::resolver::hir::{ExprHir, FuncBodyHir, HirItem, StmtHir};
+    use fleen_compiler::resolver::hir::{ExprHir, FuncBodyHir, HirItem, PatternHir, StmtHir};
 
     // A-T06 bullet 3, ident form: the loop variable's name joins the fresh
-    // loop scope, so the body's references resolve to that binding (the
-    // `for (k, v)` pattern form needs the parser slot A-T04 deferred to B-T09).
+    // loop scope, so the body's references resolve to that binding. A-T16
+    // made the slot an irrefutable pattern; the ident form is its
+    // one-position case.
     let hir = resolve_str(
         r#"
 func main() {
@@ -2212,7 +2213,17 @@ func main() {
     let ExprHir::Ident { binding_id, .. } = total.init.as_ref() else {
         panic!("expected an identifier initializer")
     };
-    assert_eq!(*binding_id, for_expr.var_binding_id);
+    // 0.1.0 board A (A-T16, D17): the loop variable is an irrefutable
+    // pattern; the ident form is its one-position case, so the body's
+    // reference resolves to the pattern's single binding.
+    let PatternHir::Ident {
+        binding_id: loop_id,
+        ..
+    } = &for_expr.binding
+    else {
+        panic!("expected an ident loop pattern")
+    };
+    assert_eq!(*binding_id, *loop_id);
 }
 
 // ========== Directory-based tests ==========

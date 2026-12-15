@@ -177,7 +177,9 @@ fn collect_expr(alloc: &mut SlotAlloc, expr: &TypedExprHir) {
         }
         TypedExprHir::For(e) => {
             collect_expr(alloc, &e.iterable);
-            alloc.slot_for(e.var_binding_id);
+            // 0.1.0 A-T16 (D17): the loop variable is a pattern, so every
+            // name it binds gets a slot (the `choose` arm's walk).
+            collect_pattern_slots(alloc, &e.binding);
             collect_block(alloc, &e.body);
         }
         TypedExprHir::Choose(e) => {

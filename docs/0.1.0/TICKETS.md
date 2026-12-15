@@ -18,8 +18,9 @@
 > programs; docs — E-T11 landed the `DESIGN.md` board-A sections §3.10 / §7 /
 > §9.11, which had no owner before it; A-T15 folded the tuple position into
 > the 0.0.9 joint-coverage matrix, closing the one regression the feature
-> introduced). **A-T16 (`for` loop-variable pattern slot, D17) is the next
-> card** — and board A's last.
+> introduced; A-T16 landed the `for` loop-variable pattern slot, so the
+> `for (k, v)` head B-T09 needs exists). **Board A (A-T01–A-T16) is
+> complete** — B-T01 is the next card.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -971,27 +972,90 @@
 > owner. The bare-ident form and the 0.0.3 lowering stay as they are; this
 > card adds the pattern alternatives and threads them through the phases.
 
-- [ ] Parser: `for_binding = ident | irrefutable_pattern`, where
+- [x] Parser: `for_binding = ident | irrefutable_pattern`, where
       `irrefutable_pattern = "_" | tuple_pattern` (the A-T02 EBNF rule). A
       refutable pattern (a literal, an enum pattern) at the loop-variable
       position is a parse error, not a typeck one — the loop head has no
       `choose` attempt chain to fail inside.
-- [ ] AST: the loop-variable slot accepts the pattern shape (the ident slot
+- [x] AST: the loop-variable slot accepts the pattern shape (the ident slot
       gains the alternatives; no new statement or expression node).
-- [ ] Resolver: each pattern name joins the fresh per-iteration loop scope
+- [x] Resolver: each pattern name joins the fresh per-iteration loop scope
       exactly as the ident form does today (`resolve_for_expr`), and is
       **immutable** — the 0.0.3 D4 loop-variable posture, deliberately not
       D33's mutable statement-binding rule.
-- [ ] Typeck: each bound name takes its element type from the iterable's
+- [x] Typeck: each bound name takes its element type from the iterable's
       element type (`T` for `[T]`, the tuple element for `(k, v)`, `unit`
       for `_`); a pattern the element type cannot satisfy is `ArityMismatch`.
-- [ ] Lower: destructure each element into the per-iteration slots in the
+- [x] Lower: destructure each element into the per-iteration slots in the
       A-T10 `TuplePayload` discipline, so the body sees plain bindings.
-- [ ] Valid fixtures: `tests/parser/valid/for_pattern.fln`,
+- [x] Valid fixtures: `tests/parser/valid/for_pattern.fln`,
       `tests/resolver/valid/for_pattern_scope.fln`; e2e coverage arrives with
       B-T09 (`map_entries_for.fln`) and A-T14
       (`tests/e2e/valid/tuple_places.fln`, the `[(int, int)]` walk — landed
       with the A-T14 review, which moved it out of `tuple_demo`).
+
+> **As-built (2026-12-15)**: the card is done, and **bullet 1's parser rule
+> was wrong for this repo** — A-T02 had already settled the opposite
+> (`SYNTAX.ebnf` §`irrefutable_pattern = constructor_pattern`, and
+> `parse_irrefutable_pattern` in `parser/expr.rs` parses the *full* pattern
+> shape on purpose: "the parser deliberately does not decide which shapes are
+> irrefutable … typeck reports `NonExhaustiveDestructure`"). The loop head
+> therefore parses `for Some(a) in xs` and typeck rejects it — one diagnostic
+> kind for both pattern sites, and no second refutability rule to keep in
+> sync with the first. The card's `"_" | tuple_pattern` alternative is
+> superseded, not implemented.
+>
+> - **Parser / AST**: `ExprFor.var: String` → `binding: Box<Pattern>` (boxed
+>   because `Pattern::Literal` carries an `Expr`, which closes a type cycle
+>   through `Expr::For`); `Pattern` gained `Display` (the `Expr` printer needs
+>   it). `for x in …` keeps parsing exactly as before.
+> - **Resolver**: `ExprForHir.binding: PatternHir` replaces
+>   `var` + `var_binding_id`; `resolve_for_binding` now runs the ordinary
+>   pattern walk against a **new `PatternSite`** (`ChooseArm` | `LoopBinding`),
+>   which is the one thing the sites disagree on: mutability. `LoopBinding`
+>   is immutable (D4), `ChooseArm` is D33's mutable statement binding — the
+>   split the card's bullet 3 asked for, now explicit instead of implied.
+>   **`_` declares nothing** (new in this card): a wildcard is not a name, so
+>   `for (_, _)` is not a `DuplicateBinding` and no body can read it. The rule
+>   lives in `declare_pattern_binding` (ids are still allocated so lower has
+>   a slot for the discarded position), and it is the same rule §3.10's
+>   statement form needed.
+> - **Typeck**: the slot is typed by `typeck_pattern_inner` against the
+>   iterable's element type, guarded by the destructuring statement's two
+>   layers (A-T08/A-T10): the syntactic `pattern_is_refutable` gate
+>   (`NonExhaustiveDestructure`, reported on the pattern span) and the
+>   post-typing `typed_pattern_has_variant_position` gate (a bare zero-payload
+>   variant reclassified against the element type — a variant test, not a
+>   binding). Arity mismatch rides the shared `ArityMismatch` from the
+>   element walk, so `for (a, b, c) in [(1, 2)]` is diagnosed once.
+> - **Lower**: the element is destructured with
+>   `lower_subpattern_match` — the same walk `lower_destructure_stmt` uses —
+>   with `FailEdge { on_fail: cont, extra_below: 0 }`; a bare `Ident` keeps
+>   the direct `StoreLocal` path, so **the ident form's instruction stream is
+>   byte-identical to 0.0.3–0.1.0** (the two lower instruction-by-instruction
+>   tests are unchanged and green). Slots come from the existing
+>   `collect_pattern_slots` walk.
+> - **Fixtures**: `tests/parser/valid/for_pattern.fln` (ident / tuple /
+>   nested tuple / `_` in the head), `tests/resolver/valid/for_pattern.fln` +
+>   `for_pattern_scope.fln` (per-iteration scope, a second loop on the same
+>   names, `_` positions), `tests/resolver/invalid/for_pattern_dup.fln`
+>   (`for (a, a)` → `DuplicateBinding`), `tests/typeck/invalid/
+>   for_pattern_refutable.fln` and `for_pattern_tuple_refutable.fln`
+>   (`NonExhaustiveDestructure`), and the e2e
+>   `tests/e2e/valid/tuple_for_pattern.fln` + `.expected` — a `[(int, int)]`
+>   walk, a nested `((int, int), int)`, `_`-position drops, a helper taking
+>   `[(int, int)]` (empty-array element inference and `move`), an enum
+>   payload bound as a tuple element, and the `for _ in [1, 2]` wildcard
+>   idiom. `tests/resolver/invalid/for_loop_var_assign.fln` still fails on the
+>   immutable loop variable (the D4 posture the mutability split preserves).
+> - **Review finding (dropped, recorded)**: the first cut added an
+>   `IncompleteDestructurePattern` typeck error for a pattern that binds no
+>   name (`for _ in xs`). It was **wrong**: `for _ in range(4) { … }` is the
+>   0.0.3 "repeat an effect" idiom, used by five existing VM channel tests
+>   (`fleen-vm/src/tests.rs`) — the new error turned them red. A pattern that
+>   binds nothing is legal; `pattern_binds_a_name` and the error kind were
+>   removed rather than the tests rewritten. The wildcard's *real* bug was the
+>   duplicate-binding one above, which the resolver fix covers.
 
 ---
 

@@ -1,0 +1,10 @@
+// 0.1.0 board A / A-T16 (D17): the refutability rule is checked
+// recursively, so a refutable *position* of an otherwise fine tuple pattern
+// is rejected too (`(Some(a), b)` — the statement form's D11 rule).
+enum Option<T> { Some(T), None, }
+
+func main(): int {
+    for (Some(a), b) in [(Option.Some(1), 2)] { print(a as string); }
+    0
+}
+// expect-typeck: NonExhaustiveDestructure

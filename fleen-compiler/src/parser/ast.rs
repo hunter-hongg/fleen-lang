@@ -814,14 +814,17 @@ pub struct ExprWhile {
 }
 
 /// `for` expression (0.0.3 V04): `for var in iterable { body }`.
+///
+/// 0.1.0 board A (A-T16, D17): the loop variable is an irrefutable *pattern*
+/// — the ident form is the one-position case, and a tuple pattern
+/// (`for (k, v) in entries { … }`) destructures each element.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprFor {
-    /// Loop variable name (bound immutable, scoped to `body`).
-    pub var: String,
-    /// Span of the loop-variable identifier itself: the diagnostic location
-    /// for a reserved loop-variable name (0.0.10 T02 review — the
-    /// whole-`for` span points too wide for a name-level error).
-    pub var_span: Span,
+    /// The loop-variable pattern (a fresh binding per iteration, scoped to
+    /// `body`). Typeck rejects a refutable shape. Boxed because a pattern
+    /// may contain a literal expression (`Pattern::Literal`), which closes a
+    /// type cycle through `Expr`.
+    pub binding: Box<Pattern>,
     /// The iterable expression (evaluated once, before the loop).
     pub iterable: Box<Expr>,
     pub body: Block,
@@ -894,6 +897,45 @@ pub enum Pattern {
     /// 0.0.7 recursive-pattern grammar to tuples). A one-element `(p)` is
     /// never a tuple pattern (it is grouping, D34).
     Tuple(Vec<Pattern>, Span),
+}
+
+impl std::fmt::Display for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Pattern::Literal(e) => write!(f, "{e}"),
+            Pattern::Ident(name, _) => write!(f, "{name}"),
+            Pattern::Enum { name, payloads, .. } => {
+                write!(f, "{name}(")?;
+                for (i, p) in payloads.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{p}")?;
+                }
+                write!(f, ")")
+            }
+            Pattern::Or(alts, _) => {
+                for (i, p) in alts.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, " | ")?;
+                    }
+                    write!(f, "{p}")?;
+                }
+                Ok(())
+            }
+            Pattern::TypeGuard { pattern, ty, .. } => write!(f, "{pattern}: {ty:?}"),
+            Pattern::Tuple(elems, _) => {
+                write!(f, "(")?;
+                for (i, p) in elems.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{p}")?;
+                }
+                write!(f, ")")
+            }
+        }
+    }
 }
 
 impl Pattern {
@@ -989,8 +1031,10 @@ impl fmt::Display for Expr {
             Expr::While(ExprWhile { condition, .. }) => {
                 write!(f, "while {} {{ ... }}", condition)
             }
-            Expr::For(ExprFor { var, iterable, .. }) => {
-                write!(f, "for {} in {} {{ ... }}", var, iterable)
+            Expr::For(ExprFor {
+                binding, iterable, ..
+            }) => {
+                write!(f, "for {} in {} {{ ... }}", binding, iterable)
             }
             Expr::Choose(ExprChoose { scrutinee, .. }) => {
                 write!(f, "choose {} {{ ... }}", scrutinee)

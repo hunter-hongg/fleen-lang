@@ -637,7 +637,9 @@ mod tests {
         let ast = parse_str("for x in names { print(x); };");
         let item = &ast.items[0];
         if let Item::Expr(Expr::For(f)) = item {
-            assert_eq!(f.var, "x");
+            // 0.1.0 A-T16 (D17): the loop-variable slot is an irrefutable
+            // pattern; the ident form is its one-position case.
+            assert!(matches!(&*f.binding, Pattern::Ident(name, _) if name == "x"));
             assert!(matches!(&*f.iterable, Expr::Ident(s, _) if s == "names"));
         } else {
             panic!("expected For expr, got {:?}", item);

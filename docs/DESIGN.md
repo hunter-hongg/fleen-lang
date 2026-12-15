@@ -644,11 +644,22 @@ for x in [1, 2, 3, 4] {
 for i in range_from(0, 10) {
     print(i as string);
 };
+
+// 0.1.0 board A (A-T16, D17): the loop-variable slot accepts an
+// IRREFUTABLE pattern, so a tuple element is destructured in the head.
+for (k, v) in std.map.entries(m) {
+    print("${k} -> ${v}");
+};
+for (i, _) in [(1, 10), (2, 20)] { print(i as string); };   // `_` drops a position
+for _ in range_from(0, 3) { print("tick"); };               // no element wanted
 ```
 
 **Rules:**
 - The iterable must be an **array** `[T]` or a **`Range`**; a `Range` iterates `start, start+1, …, end-1` (end-exclusive, so the range is empty when `start == end`)
 - The loop variable is a **fresh immutable binding** per iteration — the body cannot assign to it
+- **The slot is an irrefutable pattern** (0.1.0 A-T16, D17): an ident, `_`, or a tuple pattern over the element type (`for (k, v) in [(1, 2)]`, nested: `for ((a, b), c) in …`). A refutable pattern (a literal, a payload-bearing enum pattern) is `NonExhaustiveDestructure` — the loop head has no attempt chain to fail inside, so the destructuring statement's rule (§3.10, D11) applies unchanged
+- Every name the pattern binds is **immutable** — the 0.0.3 D4 loop-variable posture, deliberately not §3.10's mutable statement binding; each is a fresh per-iteration binding
+- `_` is a wildcard, not a name: it declares nothing (§3.10's rule, applied in the loop head), so `(_, _)` in one pattern is no duplicate binding and the 0.0.3 "repeat without an element" idiom `for _ in xs { … }` stays legal
 - The iterable expression is **evaluated once**, before the loop begins
 - The loop variable is **out of scope** after the loop (it is a fresh binding, not an outer binding)
 - `for` yields `unit` (it is a statement, not an expression with a return value)
@@ -830,6 +841,11 @@ tuple_pattern      = "(" , pattern , "," , pattern , { "," , pattern } , [ "," ]
   when (C, n) { … }` still needs `otherwise` (the 0.0.9 cross-arm rule
   applies inside one enum variant's payload positions, not across tuple
   arms — `docs/0.1.0/PLAN.md` D10 as built).
+  **The `for` loop head is a third pattern site** (0.1.0 A-T16, D17): an
+  irrefutable pattern over the iterable's element type, so
+  `for (k, v) in std.map.entries(m)` destructures in the head — see the
+  `for` rules above (immutable per-iteration bindings, `NonExhaustiveDestructure`
+  for a refutable shape, `_` declares nothing).
   **Tuple patterns *inside* a payload position do compose** (0.1.0 A-T15):
   a tuple is a product, so `when V((Some(x), None))` splits its tuple
   position exactly like the two-payload spelling, and the four

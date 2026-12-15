@@ -1201,12 +1201,15 @@ pub struct TypedExprWhileHir {
 }
 
 /// For expression in Typed HIR (0.0.3 V04).
+///
+/// 0.1.0 board A (A-T16, D17): the loop variable is an irrefutable pattern
+/// (the ident form is its one-position case). Every name it binds is a fresh
+/// immutable binding in the loop scope; lower destructures each element into
+/// those slots, so the body reads plain bindings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedExprForHir {
-    /// Loop variable name (immutable, scoped to `body`).
-    pub var: String,
-    /// Resolver-assigned binding for the loop variable.
-    pub var_binding_id: BindingId,
+    /// The loop-variable pattern, typed against `elem_ty`.
+    pub binding: Box<TypedPatternHir>,
     /// Typed iterable expression (evaluated once, before the loop).
     pub iterable: Box<TypedExprHir>,
     /// Element type: the type of the loop variable per iteration.

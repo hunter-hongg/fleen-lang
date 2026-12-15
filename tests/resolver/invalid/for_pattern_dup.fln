@@ -1,0 +1,6 @@
+// 0.1.0 board A (A-T16, D17): a repeated name inside one loop-variable
+// pattern is `DuplicateBinding` — the shared 0.0.7 / 0.1.0 pattern rule.
+func main(): int {
+    for (a, a) in [(1, 2)] { print(a as string); }
+    0
+}

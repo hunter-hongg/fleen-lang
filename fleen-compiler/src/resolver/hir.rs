@@ -217,6 +217,30 @@ pub enum DestructureMode {
     Assign,
 }
 
+/// Which pattern *site* is being resolved (0.1.0 board A, A-T16 / D17).
+///
+/// The sites differ in what a bound name is, not in how the pattern is
+/// matched: a `choose` arm and a destructuring statement bind mutable locals
+/// (the statement form is D11/D33), while the `for` loop-variable slot binds
+/// the immutable loop variable (0.0.3 D4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternSite {
+    /// A `choose` arm, or a destructuring statement: bindings are mutable.
+    ChooseArm,
+    /// The `for` loop-variable pattern: bindings are immutable.
+    LoopBinding,
+}
+
+impl PatternSite {
+    /// The mutability a binding declared at this site has.
+    pub fn mutable(self) -> bool {
+        match self {
+            PatternSite::ChooseArm => true,
+            PatternSite::LoopBinding => false,
+        }
+    }
+}
+
 /// Block in HIR.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlockHir {
@@ -493,12 +517,14 @@ pub struct ExprWhileHir {
 }
 
 /// For expression in HIR (0.0.3 V04).
+///
+/// 0.1.0 board A (A-T16, D17): the loop variable is an irrefutable pattern
+/// (the ident form is its one-position case); every name it binds is a fresh
+/// immutable binding in the loop scope.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprForHir {
-    /// Loop variable name (bound immutable, scoped to `body`).
-    pub var: String,
-    /// Resolver-assigned binding for the loop variable.
-    pub var_binding_id: BindingId,
+    /// The loop-variable pattern, with resolver-assigned bindings.
+    pub binding: PatternHir,
     /// The iterable expression (resolved in the enclosing scope).
     pub iterable: Box<ExprHir>,
     pub body: BlockHir,
