@@ -246,25 +246,67 @@ Key absent → append a new entry at the tail (insertion order preserved,
 
 ### D14 — LHS place requirement
 
-`m` must be a **place expression** — a
-mutable local or a mutable global. `foo()[k] = v` is rejected at typeck
-(`MapIndexAssignNonPlace`). This matches the struct field-write rule
-(0.0.3 V02: "direct field of a local/global only").
+`m` must be a **place expression** — a bare binding at the head of the
+LHS: a local (by-value parameter included) or a global. `foo()[k] = v`,
+`p.m[k] = v` and `m[k][k2] = v` are rejected (`MapIndexAssignNonPlace`,
+D14's own diagnostic).
+
+> **Corrected by B-T01** (the recap card). The original text said "a
+> **mutable** local or a mutable global" and cited the struct field-write
+> rule as its precedent. That precedent says the opposite of what it was
+> quoted for: field and element writes deliberately ignore `const` —
+> `BYTECODE.md` §5.12 states it outright ("writes in place, so the
+> `StoreGlobal` `mutable` gate does not apply") and the code agrees
+> (`const a = [1, 2]; a[0] = 9` and `const p = P { x: 1 }; p.x = 9` both
+> compile). A write does not rebind its target, so immutability of the
+> target is irrelevant; only **place-ness** is. D14 as worded would have
+> made `const m = map { … }; m[k] = v` an error while the identical array
+> and struct forms stay legal — an inconsistency with no principled basis.
+> The `mutable` qualifier is therefore dropped, and `MapIndexAssignNonPlace`
+> is specified to cover the three non-bare-receiver shapes above, which the
+> resolver already rejects as `invalid assignment target` (B-T03 must
+> re-attribute that diagnostic rather than re-detect the shape).
 
 ### D15 — No `Result` on write
 
-`m[k] = v` is a statement; it does not
-produce a value. Missing-key detection goes through `std.map.contains` /
-`std.map.get` (0.0.11 intrinsics). This matches `ArrSet`'s posture
-(BYTECODE.md §5.13).
+`m[k] = v` is a **statement**; it produces no value. Missing-key
+detection goes through `std.map.contains` / `std.map.get` (0.0.11
+intrinsics).
+
+> **Corrected by B-T01** (the recap card). The original text justified
+> this by "matching `ArrSet`'s posture", which is not accurate: `ArrSet`
+> is an *expression* that yields `unit`, so `x = a[0] = 7;` compiles and
+> binds `x: unit` (verified). The map write is instead specified as
+> **statement-only**. That is a deliberate **divergence** from the array
+> form, chosen because a `unit`-valued map write would have no use and
+> would widen D15's surface for nothing. Stated as a divergence, not as a
+> precedent match — and it must be *enforced* by B-T03/B-T04 (a consumed
+> map index-assign is an error), because today the form does not exist and
+> so nothing rejects it yet.
 
 ### D16 — Value-slot ownership rule extends to the write
 
 The `V` slot
 rejects `Future` / `channel` / `ptr` (0.0.11 D6). The write form
-`m[k] = v` re-checks the same rule at typeck via `MapValueNotOwned`. The
-new value transfers by the ordinary ownership rules — an owned argument
-needs `move`/`clone`, a fresh value transfers naturally.
+`m[k] = v` re-checks the same rule at typeck. The new value transfers by
+the ordinary ownership rules — an owned argument needs `move`/`clone`, a
+fresh value transfers naturally.
+
+> **Corrected by B-T01** (the recap card). The original text said the
+> re-check happens "via `MapValueNotOwned`", which names the wrong
+> diagnostic for the non-tuple case. `MapValueNotOwned` belongs to the
+> **tuple** rule (board A D9): a tuple in `V` must have every element
+> Copy. A bare `Future` / `channel` / `ptr` value reports the existing
+> storable set instead — `ChannelNotStorable` / `FutureNotStorable` /
+> `PtrNotStorable` — because a map value is a full value position and
+> inherits the same seal a struct field, array element and box cell apply.
+> `check_map_value_storable` already implements exactly this split, and
+> deliberately judges D9 **before** the seal so a tuple reports
+> `MapValueNotOwned` in every case (the `Future` / `channel` / `ptr`
+> element included). The write form inherits the rule by construction:
+> a map's `V` is fixed at its type, so a write can never introduce a
+> `V` the literal form would have rejected. B-T04 therefore adds no new
+> `V`-slot check — it only has to reach the existing one.
 
 ### D17 — `for (k, v) in std.map.entries(m)`
 

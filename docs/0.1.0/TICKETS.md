@@ -436,6 +436,9 @@
     (`FutureNotStorable` / `ChannelNotStorable` / `PtrNotStorable`) are what a
     non-tuple `V` reports today, and this card keeps that split. B-T04 must
     reconcile its card wording with the split before it lands.
+    **Settled by B-T01**: D16 is corrected in PLAN.md to name the D6 kinds,
+    and B-T04's bullet is marked as inherited-by-construction (no new
+    `V`-slot check at the write site).
 
 ### A-T10 — Lower: `TupleNew` / `TupleGet`; tuple pattern attempt chain
 
@@ -1086,10 +1089,81 @@
 
 ### B-T01 — Decision recap: `m[k] = v` (D13–D16)
 
-- [ ] Confirm D13 (upsert), D14 (place requirement), D15 (no `Result` on
+- [x] Confirm D13 (upsert), D14 (place requirement), D15 (no `Result` on
       write), D16 (value-slot ownership rule) are complete.
-- [ ] Confirm the breaking-set does **not** include `m[k] = v` (it is new
+- [x] Confirm the breaking-set does **not** include `m[k] = v` (it is new
       syntax, additive).
+
+> **Recap audit (this card)**: all four decisions are **complete** — every
+> one has a rule the implementation can follow. D13 and D16 stand as
+> decided (D16 with a diagnostic-name correction only, no rule change);
+> D14 and D15 were **corrected in PLAN.md** because their stated rationale
+> contradicted the code. Each check below was run against the compiler, not
+> inferred.
+>
+> - **D13 (upsert) — confirmed, and already implemented in the rule it
+>   will reuse.** `NewMap`'s duplicate-key path (`fleen-vm/src/vm.rs`, the
+>   `if !data.contains_key(&key) { order.push(k) }` guard) and
+>   `builtin_map_insert` already give exactly D13's semantics: present →
+>   overwrite in place, absent → append at the tail, one `order` entry per
+>   key. B-T06's VM arm is therefore a re-application of an existing rule
+>   against a map popped off the stack, not a new semantic.
+> - **D14 (place) — corrected.** As written it demanded a *mutable*
+>   local/global and cited the struct field-write rule, but that precedent
+>   deliberately ignores `const` (`BYTECODE.md` §5.12: "writes in place, so
+>   the `StoreGlobal` `mutable` gate does not apply"). Verified legal
+>   today: `const a = [1, 2]; a[0] = 9;`, `const p = P { x: 1 }; p.x = 9;`,
+>   `const g = [1, 2]; g[0] = 9;` and a global `const` struct field write.
+>   Requiring mutability only for the map form would be an unprincipled
+>   inconsistency, so the qualifier is dropped and D14 now states
+>   place-ness. What D14 actually rejects is a **non-bare receiver**, and
+>   the resolver already rejects all three such shapes as `invalid
+>   assignment target`: `mk()["a"] = 2` (call base), `p.m["a"] = 2`
+>   (field base) and `mm["a"]["b"] = 2` (chained). `ref` parameters are
+>   rejected separately by the resolver's read-only-borrow rule. B-T03
+>   must **re-attribute** the resolver's existing rejection to
+>   `MapIndexAssignNonPlace` (D14's diagnostic) rather than re-detect the
+>   shape, or the diagnostic will fire only for the two receiver kinds
+>   typeck happens to see (`const m = map {…}; m[k] = v` and a by-value
+>   map parameter both reach typeck's generic `InvalidOperand { op:
+>   "index assignment" }` today).
+> - **D15 (no `Result`) — confirmed in intent, corrected in rationale.**
+>   The write produces no value, as decided. But the cited "`ArrSet`'s
+>   posture" precedent is wrong: `ArrSet` is an expression yielding
+>   `unit`, and `x = a[0] = 7;` compiles with `x: unit` (verified). The map
+>   write is instead specified as **statement-only**. That is a deliberate
+>   divergence and it needs to be *implemented*, not inherited: today
+>   `x = m[k] = v;` fails only incidentally (map index-assignment does not
+>   exist at all yet), so nothing in the current code enforces
+>   statement-only-ness once B-T03 adds the form. B-T03/B-T04 must
+>   therefore reject a map index-assign whose value is consumed — as a
+>   value-producing expression `unit` would leak into `x = m[k] = v`, which
+>   D15 forbids while the array form allows it.
+> - **D16 (value slot) — confirmed, diagnostic name corrected.** The
+>   `V`-slot rule is already enforced for every container position: a
+>   `map[string, channel<int>]` is rejected as a parameter, a global, a
+>   struct field and a return type (all verified). But the rejecting
+>   diagnostics are `ChannelNotStorable` / `FutureNotStorable` /
+>   `PtrNotStorable`; `MapValueNotOwned` is the **tuple** rule's kind
+>   (board A D9), and `check_map_value_storable` judges D9 *before* the
+>   seal precisely so a tuple reports `MapValueNotOwned` in every case.
+>   D16 named the wrong one for the non-tuple case. Consequence for
+>   B-T04: **no new `V`-slot check is needed at the write site** — a
+>   map's `V` is fixed at its type, so a write cannot introduce a `V` the
+>   literal form would have rejected. B-T04's `MapValueNotOwned` mention
+>   in the ticket body is thereby superseded.
+> - **Breaking set — confirmed empty for this feature.** `m[k] = v` is new
+>   syntax, and `map` was already a reserved word as of 0.0.11 D1, so no
+>   identifier can change meaning. D13–D16 introduce no source break; the
+>   only 0.1.0 breaks remain `select` reserved (D29) and the four escapes
+>   becoming valid (D18).
+> - **Dependencies confirmed present**: the array index-assign path
+>   (`AssignIndex` → `typeck_assign_index` → `ArrSetLocal`/`ArrSetGlobal`)
+>   and the map value `MapCell`/`MapKey`/`NewMap` machinery both exist, so
+>   B-T03–B-T06 are an extension of working code, not new substrate.
+>
+> *Nothing in this card changed compiler behavior; the three PLAN edits are
+> decision-text corrections (D14, D15, D16).*
 
 ### B-T02 — Decision recap: `std.map.entries` + tuple (D17)
 
@@ -1106,7 +1180,20 @@
 - [ ] The array case `a[i] = v` is unchanged (existing behavior); the map
       case is dispatched by the target's type at typeck.
 
+> **Added by B-T01**: D15 makes the map write **statement-only** (no
+> `unit` value), which is a deliberate divergence from the array form —
+> `ArrSet` *is* an expression and `x = a[0] = 7;` binds `x: unit` today.
+> This card must therefore reject a map index-assign whose value is
+> consumed (`x = m[k] = v;`), rather than inheriting the array's
+> value-producing shape. Nothing in the parser distinguishes the two
+> today, because map index-assignment does not exist yet — the check is
+> new work this card owes, not existing behavior it must preserve.
+
 ### B-T04 — Typeck: `MapValueNotOwned` + place check
+
+> **Superseded wording (B-T01)**: two bullets below were written against
+> the pre-correction D14/D16 text and no longer match PLAN.md. See the
+> note after the bullets; the corrected obligations are those.
 
 - [ ] The map-case write checks the target is a **place** (mutable local /
       mutable global); otherwise `MapIndexAssignNonPlace` (D14).
@@ -1114,6 +1201,29 @@
       `ptr` values are `MapValueNotOwned` (D16).
 - [ ] The key type is re-checked against the whitelist (the write cannot
       introduce a non-whitelist key).
+
+> **Corrected by B-T01** (after the bullets above were written):
+>
+> - **Bullet 1, "mutable local / mutable global"** — D14 no longer requires
+>   mutability (field and element writes ignore `const`; see D14's
+>   correction). The check is **place-ness** only: a bare local (by-value
+>   parameter included) or a global. `MapIndexAssignNonPlace` covers the
+>   three non-bare-receiver shapes (`foo()[k]`, `p.m[k]`, `m[k][k2]`), which
+>   the resolver already rejects as `invalid assignment target` — B-T03
+>   re-attributes that diagnostic, so this bullet's check must **reuse** the
+>   resolver's verdict rather than re-deriving place-ness in typeck. What is
+>   genuinely typeck's here is the two receiver kinds the resolver lets
+>   through today (`const m` and a by-value map parameter), which currently
+>   report the generic `InvalidOperand { op: "index assignment" }`.
+> - **Bullet 2, `MapValueNotOwned`** — wrong diagnostic for the non-tuple
+>   case, as A-T09's cross-card note already said. `MapValueNotOwned` is the
+>   **tuple** rule (board A D9). A bare `Future` / `channel` / `ptr` in `V`
+>   reports `FutureNotStorable` / `ChannelNotStorable` / `PtrNotStorable`,
+>   which is what `check_map_value_storable` does today. **B-T04 adds no new
+>   `V`-slot check**: a map's `V` is fixed at its type, so the write cannot
+>   introduce a `V` the literal form rejected. This bullet closes as
+>   "inherited by construction" rather than as new work — which also settles
+>   the A-T09 cross-card note.
 
 ### B-T05 — Lower: `MapSet`
 
