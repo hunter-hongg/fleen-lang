@@ -2889,9 +2889,6 @@ impl Resolver {
         span: Span,
         mutable: bool,
     ) -> Result<(BindingId, HirId), ()> {
-        // A `choose` arm / destructuring-statement binding is mutable (the
-        // body may write it); a `for` loop binding is immutable (0.0.3 D4).
-        let new_mutable = mutable;
         // `_` is a wildcard, not a name: it declares nothing, so `(_, _)` in
         // one pattern is not a `DuplicateBinding` (0.1.0 board A, A-T16 /
         // D17 — the position the loop head made reachable) and a body can
@@ -2916,12 +2913,12 @@ impl Resolver {
         }
         if let Some(outer) = self.scopes.find_shadow_domain(name)
             && outer.kind.shadow_checks()
-            && outer.mutable != new_mutable
+            && outer.mutable != mutable
         {
             self.add_error(
                 ResolveErrorKind::ShadowingMutabilityMismatch {
                     outer_mutable: outer.mutable,
-                    inner_mutable: new_mutable,
+                    inner_mutable: mutable,
                 },
                 span,
             );
@@ -2935,7 +2932,7 @@ impl Resolver {
             Binding {
                 id: binding_id,
                 kind: BindingKind::Variable,
-                mutable: new_mutable,
+                mutable,
                 builtin: false,
                 ref_param: false,
                 span,

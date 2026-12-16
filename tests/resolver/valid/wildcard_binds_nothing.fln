@@ -1,0 +1,10 @@
+// 0.1.0 board A (A-T16, D17): `_` is a wildcard, not a name, so a repeated
+// wildcard position is not `DuplicateBinding` at any pattern site — the
+// `for` head and the choose arm / destructuring statement share the rule.
+func main(): int {
+    choose (1, 2) {
+        when (_, _) { print("pair"); }
+    };
+    (_, _) = (1, 2);
+    0
+}

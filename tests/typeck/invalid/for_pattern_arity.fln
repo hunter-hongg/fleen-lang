@@ -1,0 +1,8 @@
+// 0.1.0 board A / A-T16 (D17): the loop-head pattern unifies against the
+// iterable's element type; an arity mismatch rides the shared `ArityMismatch`
+// from the element walk, diagnosed once (the statement form's D11 rule).
+func main(): int {
+    for (a, b, c) in [(1, 2)] { print(a as string); }
+    0
+}
+// expect-typeck: ArityMismatch

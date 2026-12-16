@@ -987,6 +987,17 @@ impl TypeChecker {
         self.errors.push(TypeckError::with_curry(kind, span, curry));
     }
 
+    /// Report `NonExhaustiveDestructure` against `ty` and bail — the shared
+    /// rejection for a refutable pattern at an irrefutable-only site
+    /// (destructuring statement A-T08, `for` loop head A-T16).
+    fn reject_refutable_destructure(&mut self, ty: &Type, span: Span) -> Result<(), ()> {
+        self.add_error(
+            TypeckErrorKind::NonExhaustiveDestructure { ty: ty.clone() },
+            span,
+        );
+        Err(())
+    }
+
     /// Record an `ArityMismatch` and fail the current construct: the shared
     /// failure shape of the call paths (0.0.8 T05) — the callee's declared
     /// arity against the applied one, at the callee's span.
@@ -2493,13 +2504,7 @@ impl TypeChecker {
                 // purely syntactic, so it runs on the resolver's
                 // `PatternHir`.
                 if pattern_is_refutable(pattern) {
-                    self.add_error(
-                        TypeckErrorKind::NonExhaustiveDestructure {
-                            ty: value_ty.clone(),
-                        },
-                        *span,
-                    );
-                    return Err(());
+                    self.reject_refutable_destructure(&value_ty, *span)?;
                 }
 
                 // Element unification. A non-tuple value is diagnosed with
@@ -2536,13 +2541,7 @@ impl TypeChecker {
                 // note. One diagnostic, the same kind as the syntactic
                 // layer.
                 if typed_pattern_has_variant_position(&typed_pattern) {
-                    self.add_error(
-                        TypeckErrorKind::NonExhaustiveDestructure {
-                            ty: value_ty.clone(),
-                        },
-                        *span,
-                    );
-                    return Err(());
+                    self.reject_refutable_destructure(&value_ty, *span)?;
                 }
 
                 Ok(TypedStmtHir::Destructure {
@@ -3068,13 +3067,7 @@ impl TypeChecker {
         // wildcard is the 0.0.3 "repeat without an element" idiom
         // (`for _ in range(4) { … }`).
         if pattern_is_refutable(&for_expr.binding) {
-            self.add_error(
-                TypeckErrorKind::NonExhaustiveDestructure {
-                    ty: iterable_ty.clone(),
-                },
-                for_expr.binding.span(),
-            );
-            return Err(());
+            self.reject_refutable_destructure(&iterable_ty, for_expr.binding.span())?;
         }
 
         // Enter a loop scope and bind the pattern's names with their element
@@ -3089,13 +3082,7 @@ impl TypeChecker {
         // bare zero-payload variant position reclassified against the element
         // type is a variant test, not a binding.
         if typed_pattern_has_variant_position(&typed_binding) {
-            self.add_error(
-                TypeckErrorKind::NonExhaustiveDestructure {
-                    ty: iterable_ty.clone(),
-                },
-                for_expr.binding.span(),
-            );
-            return Err(());
+            self.reject_refutable_destructure(&iterable_ty, for_expr.binding.span())?;
         }
 
         // The body is a loop body (0.0.9 T03, D4): `break` / `continue` are

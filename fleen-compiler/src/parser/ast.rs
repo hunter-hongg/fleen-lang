@@ -906,36 +906,33 @@ impl std::fmt::Display for Pattern {
             Pattern::Ident(name, _) => write!(f, "{name}"),
             Pattern::Enum { name, payloads, .. } => {
                 write!(f, "{name}(")?;
-                for (i, p) in payloads.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{p}")?;
-                }
+                write_patterns_joined(f, payloads, ", ")?;
                 write!(f, ")")
             }
-            Pattern::Or(alts, _) => {
-                for (i, p) in alts.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, " | ")?;
-                    }
-                    write!(f, "{p}")?;
-                }
-                Ok(())
-            }
-            Pattern::TypeGuard { pattern, ty, .. } => write!(f, "{pattern}: {ty:?}"),
+            Pattern::Or(alts, _) => write_patterns_joined(f, alts, " | "),
+            Pattern::TypeGuard { pattern, ty, .. } => write!(f, "{pattern}: {ty}"),
             Pattern::Tuple(elems, _) => {
                 write!(f, "(")?;
-                for (i, p) in elems.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{p}")?;
-                }
+                write_patterns_joined(f, elems, ", ")?;
                 write!(f, ")")
             }
         }
     }
+}
+
+/// Write `patterns` in source form, separated by `sep`.
+fn write_patterns_joined(
+    f: &mut std::fmt::Formatter<'_>,
+    patterns: &[Pattern],
+    sep: &str,
+) -> std::fmt::Result {
+    for (i, p) in patterns.iter().enumerate() {
+        if i > 0 {
+            f.write_str(sep)?;
+        }
+        write!(f, "{p}")?;
+    }
+    Ok(())
 }
 
 impl Pattern {

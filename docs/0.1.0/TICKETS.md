@@ -1057,6 +1057,29 @@
 >   removed rather than the tests rewritten. The wildcard's *real* bug was the
 >   duplicate-binding one above, which the resolver fix covers.
 
+> **Review round (2026-12-16)**: two-axis review, all actionable findings
+> fixed.
+>
+> - **Spec gap — `ArityMismatch` had no loop-head fixture.** Bullet 4 names
+>   `ArityMismatch` for a pattern the element type cannot satisfy, but the
+>   card's fixture list exercised only `NonExhaustiveDestructure`. Added
+>   `tests/typeck/invalid/for_pattern_arity.fln` (`for (a, b, c) in [(1, 2)]`
+>   → `ArityMismatch`), pinning the shared element walk at this site.
+> - **Scope extension — `_` declares nothing is cross-site, now pinned.** The
+>   resolver rule touches the choose-arm and destructuring-statement sites
+>   too (the as-built records it as the §3.10 rule); a dedicated fixture
+>   `tests/resolver/valid/wildcard_binds_nothing.fln` pins `when (_, _)` and
+>   `(_, _) = (1, 2);` as non-duplicates at those sites.
+> - **Standards (smells)**: inlined the pure-delegating
+>   `parse_irrefutable_pattern` into `parse_for` (with its irrefutability
+>   note); extracted `write_patterns_joined` for the three repeated
+>   comma-joined `Display for Pattern` arms; `Pattern::TypeGuard` now renders
+>   `{ty}` (Display) instead of `{ty:?}` (Debug); collapsed the four
+>   duplicated `NonExhaustiveDestructure` error constructions into
+>   `reject_refutable_destructure`; dropped the no-op `new_mutable` rename in
+>   `declare_pattern_binding`. Behaviour unchanged (ident-form lowering and
+>   all prior fixtures green).
+
 ---
 
 ## Board B — Map mutable write + iteration (9 cards)

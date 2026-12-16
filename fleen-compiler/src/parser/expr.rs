@@ -696,10 +696,12 @@ impl Parser {
         // 0.1.0 board A (A-T16, D17): the loop-variable slot is an
         // IRREFUTABLE PATTERN (`for (k, v) in entries { … }`), the same
         // `irrefutable_pattern` production the destructuring statement
-        // accepts (SYNTAX.ebnf). The parser accepts the general pattern shape
-        // and lets typeck own the refutability / binding rules (SPEC §6: no
-        // type checking in the parser).
-        let binding = Box::new(self.parse_irrefutable_pattern()?);
+        // accepts (SYNTAX.ebnf). The parser deliberately does not decide
+        // which shapes are irrefutable (a payload-bearing enum pattern, a
+        // literal, an or-pattern, a type guard are all refutable): that is a
+        // type-level rule, so the full `parse_pattern` shape is parsed here
+        // and typeck reports `NonExhaustiveDestructure` (SPEC §6).
+        let binding = Box::new(self.parse_pattern()?);
 
         self.expect(&TokenKind::In, "`in` after the loop pattern")?;
 
@@ -784,19 +786,6 @@ impl Parser {
         }
         let end = self.prev_span_end();
         Ok(Pattern::Or(alts, self.span(start, end)))
-    }
-
-    /// `irrefutable_pattern = constructor_pattern` (SYNTAX.ebnf) — the
-    /// pattern shape the `for` loop-variable slot and the destructuring
-    /// statement accept.
-    ///
-    /// The parser deliberately does not decide which shapes are irrefutable
-    /// (a payload-bearing enum pattern, a literal, an or-pattern, a type
-    /// guard are all refutable): that is a type-level rule, so the full
-    /// `parse_pattern` shape is parsed here and typeck reports
-    /// `NonExhaustiveDestructure` (SPEC §6).
-    pub(crate) fn parse_irrefutable_pattern(&mut self) -> Result<Pattern, ParseError> {
-        self.parse_pattern()
     }
 
     pub(crate) fn pattern_start_span(&self) -> u32 {
