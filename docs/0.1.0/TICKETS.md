@@ -20,7 +20,8 @@
 > the 0.0.9 joint-coverage matrix, closing the one regression the feature
 > introduced; A-T16 landed the `for` loop-variable pattern slot, so the
 > `for (k, v)` head B-T09 needs exists). **Board A (A-T01–A-T16) is
-> complete** — B-T01 is the next card.
+> complete** — board B is through B-T02 (B-T01 and B-T02 are recap cards);
+> B-T03 is the next card.
 >
 > **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
 > `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
@@ -1198,10 +1199,59 @@
 
 ### B-T02 — Decision recap: `std.map.entries` + tuple (D17)
 
-- [ ] Confirm D17 (`entries` returns `[(K, V)]`, the ninth `std.map`
+- [x] Confirm D17 (`entries` returns `[(K, V)]`, the ninth `std.map`
       intrinsic; `for x in m` stays 0.1.1).
-- [ ] Confirm the `for` loop-variable irrefutable-pattern slot (board A
+- [x] Confirm the `for` loop-variable irrefutable-pattern slot (board A
       dependency) is the mechanism, not a `for`-over-user-type protocol.
+
+> **As-built (2026-12-17)**: both bullets confirmed **by probe**, not by
+> reading. D17 is sound; one thing the card and B-T07 leave unsaid is
+> recorded below, and three behaviors are pinned here so the downstream
+> cards do not rediscover them. **Nothing in this card changes compiler
+> behavior** — the throwaway rows used for the probes were reverted, and the
+> tree is byte-identical before and after it.
+>
+> - **D17 stands as written.** `entries` is a single-argument schematic
+>   intrinsic in exactly the shape the eight existing ones use
+>   (`fleen-compiler/src/typeck/builtins.rs`, `std.map.keys`'s `Schematic`
+>   arm), so B-T07 adds a table row plus a VM arm — the ninth entry, as
+>   decided. No opcode, no lowering change (an `Intrinsic` falls through
+>   `lower`'s arm to an ordinary `Call`).
+> - **The mechanism is the A-T16 slot, and only that — confirmed by run.**
+>   With a throwaway `entries` row + VM arm in the tree (reverted
+>   afterwards), `for (k, v) in std.map.entries(m) { … }` compiles and walks
+>   insertion order (`map { "b" -> 2, "a" -> 1 }` prints `b=2` then `a=1`),
+>   `map { true -> 1, false -> 2 }` prints `true1`/`false2`, an empty map's
+>   loop body never runs, and `es[0].0` / `es[1].1` read the tuple elements
+>   through the ordinary tuple places. No `for`-over-user-type protocol is
+>   involved: the iterable is a plain `[(K, V)]`, the 0.0.3 `for`-over-`[T]`
+>   path. `for x in m` still reports the 0.0.3 iteration error ("cannot
+>   iterate type `map[string, int]` with `for`: the iterable set is `[T]` and
+>   `Range` …") and stays 0.1.1.
+> - **A tuple-valued `V` does not reach `entries` today (an A-T11-lane gap,
+>   recorded for B-T07).** `m: map<string, (int, int)>` + `entries(m)`
+>   reports `argument 1 type mismatch: expected `string`, found `?T0``: the
+>   schematic substitution never rewrites `Type::Tuple` (`rewrite_type` in
+>   `fleen-compiler/src/typeck/typed_hir.rs` has no `Tuple` arm), so the
+>   return type keeps its type variables. Adding the missing arm makes the
+>   same program reach the VM (probed), i.e. the fix is one arm in the
+>   rewriter, not anything in `std.map`. It does not affect D17's own path —
+>   `for (k, v)` over a scalar-valued map.
+> - **`std.map.entries` must be imported, like every `std.map` name.**
+>   Probed: `import std.io;` + `std.map.entries(m)` is `undeclared variable
+>   `std``. B-T09's fixtures therefore carry `import std.map;`.
+> - **A wrong-arity pattern in the head is `ArityMismatch`.** Probed: `for
+>   (a, b, c) in std.map.entries(m)` (a `[(string, int)]` element) reports
+>   `expected 2 arguments, found 3` — the A-T16 element walk, unchanged by
+>   the tuple being an intrinsic's return type.
+> - **`[(K, V)]` is neither printable nor comparable.** `es as string` on
+>   the entry list is `unsupported cast: cannot cast `[(string, int)]` to
+>   `string`; 0.0.2 only supports scalar → string casts …` (A-T08's D8
+>   rule). B-T09's fixtures print `k` / `v` element-wise inside the loop,
+>   never the list itself.
+> - **`std/map.fln` carries no declarations** (24 lines, all comment), so
+>   B-T07's "documentation gains the `entries` entry" lands in the header
+>   block where the eight are listed.
 
 ### B-T03 — Parser: assignment LHS with an index suffix
 
