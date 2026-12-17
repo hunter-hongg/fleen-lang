@@ -723,7 +723,7 @@ Rules:
 
 - `MapSet` takes the **free slot `0xA6`** inside the `0xA5`–`0xAF` gap (§4.2)
 - One of the **four v10 content-driven triggers** (§2 / §9): a module is v10 iff its MIR contains at least one of `MapSet` / `TupleNew` / `ChanClose` / `Select`, decided structurally over the MIR, **not** by a byte scan (0.0.11 D7 concern)
-- The source form is `m[k] = v;` (D13–D15): an assignment-statement LHS with an index suffix, target a **place** (mutable local / global); the write produces no value (D15)
+- The source form is `m[k] = v;` (D13–D15): an assignment-statement LHS with an index suffix, target a **place** (a bare local — by-value parameter included — or a global; `const` is irrelevant, a write does not rebind, the §5.12/§5.13 posture). The write produces no value (D15): it is **statement-only**, and both halves of that are enforced — a *consumed* write is an error and an *unobserved* bare statement is also an error (PLAN D15's correction), unlike `ArrSet` (§5.13), which is an expression yielding `unit`.
 - Verify validates the stack shape (`pops 3, pushes 1`) and keeps the opcode out of v1–v9 modules (§8); the array case still uses `ArrSet` (§5.13, unchanged)
 
 ### 5.21 tuple construction (v0.1.0, board A)

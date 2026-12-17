@@ -244,28 +244,63 @@ Key present → overwrite the value in place.
 Key absent → append a new entry at the tail (insertion order preserved,
 0.0.11 D8). There is no "key must exist" mode.
 
+> **Confirmed by B-T01** against the code, not by reading the decision:
+> the rule already exists twice and the write re-applies it. `NewMap`'s
+> literal path (`fleen-vm/src/vm.rs`, the `if !data.contains_key(&key) {
+> order.push(k) }` guard) and `builtin_map_insert` (`std.map.insert`) both
+> give exactly present→overwrite / absent→append with one `order` entry per
+> key. `map { "a" -> 1, "a" -> 2 }` runs and prints `done` (the duplicate
+> key overwrites; no second `order` entry). B-T06's VM arm is a
+> re-application of this rule to a map popped off the stack, not a new
+> semantic.
+
 ### D14 — LHS place requirement
 
 `m` must be a **place expression** — a bare binding at the head of the
-LHS: a local (by-value parameter included) or a global. `foo()[k] = v`,
-`p.m[k] = v` and `m[k][k2] = v` are rejected (`MapIndexAssignNonPlace`,
-D14's own diagnostic).
+LHS: a local (by-value parameter included) or a global. A **non-bare
+receiver** is rejected: `foo()[k] = v` (call base), `p.m[k] = v` (field
+base), `m[k][k2] = v` (chained index), `p.q.r[k] = v` (chained field) and
+`deref_ptr p[k] = v` (pointer base). A `ref` parameter base is rejected
+separately by the read-only-borrow rule. The diagnostic is
+`MapIndexAssignNonPlace`, and it is **typeck's**: see the stage note below.
 
 > **Corrected by B-T01** (the recap card). The original text said "a
 > **mutable** local or a mutable global" and cited the struct field-write
 > rule as its precedent. That precedent says the opposite of what it was
 > quoted for: field and element writes deliberately ignore `const` —
 > `BYTECODE.md` §5.12 states it outright ("writes in place, so the
-> `StoreGlobal` `mutable` gate does not apply") and the code agrees
-> (`const a = [1, 2]; a[0] = 9` and `const p = P { x: 1 }; p.x = 9` both
-> compile). A write does not rebind its target, so immutability of the
-> target is irrelevant; only **place-ness** is. D14 as worded would have
-> made `const m = map { … }; m[k] = v` an error while the identical array
-> and struct forms stay legal — an inconsistency with no principled basis.
-> The `mutable` qualifier is therefore dropped, and `MapIndexAssignNonPlace`
-> is specified to cover the three non-bare-receiver shapes above, which the
-> resolver already rejects as `invalid assignment target` (B-T03 must
-> re-attribute that diagnostic rather than re-detect the shape).
+> `StoreGlobal` `mutable` gate does not apply") and the code agrees. Ran
+> against the committed tree: `const a = [1, 2]; a[0] = 9`, `const p =
+> P { x: 1 }; p.x = 9`, a **global** `const` array write and a **global**
+> `const` struct field write all compile and print the written value
+> (`fleen-vm` run of a four-case probe). A write does not rebind its
+> target, so immutability of the target is irrelevant; only **place-ness**
+> is. D14 as worded would have made `const m = map { … }; m[k] = v` an
+> error while the identical array and struct forms stay legal — an
+> inconsistency with no principled basis. The `mutable` qualifier is
+> dropped.
+>
+> **Where the check runs (settled here, was undefined).** The original text
+> said "rejected at typeck", but the five non-bare-receiver shapes above
+> never reach typeck: the resolver's `resolve_assign` requires a bare
+> `Expr::Ident` at the head of an index-assign and reports its own
+> `ResolveErrorKind::InvalidAssignmentTarget` ("invalid assignment target")
+> for every other shape — verified for all five, plus the `ref`-parameter
+> case which reports `AssignToRefParam`. So the place check is split by
+> stage, and the card must say so or it will be implemented twice:
+> - **resolver** owns the *shape* verdict (non-bare receiver) — it already
+>   rejects it, correctly, for arrays and maps alike. B-T03 **re-attributes**
+>   that one `InvalidAssignmentTarget` to `MapIndexAssignNonPlace` at the
+>   point where it knows the receiver is a map, rather than re-detecting the
+>   shape in typeck.
+> - **typeck** owns the *two receiver kinds the resolver lets through* —
+>   `const m` and a by-value map parameter — which today report the generic
+>   `InvalidOperand { op: "index assignment" }`. Both were verified to reach
+>   typeck and report exactly that; they are the only work typeck has here.
+>
+> This is the stage of the **existing** array index-assign path
+> (`AssignIndex` → `typeck_assign_index` → `ArrSetLocal`/`ArrSetGlobal`),
+> which the map case extends — not a new pipeline.
 
 ### D15 — No `Result` on write
 
@@ -275,14 +310,34 @@ intrinsics).
 
 > **Corrected by B-T01** (the recap card). The original text justified
 > this by "matching `ArrSet`'s posture", which is not accurate: `ArrSet`
-> is an *expression* that yields `unit`, so `x = a[0] = 7;` compiles and
-> binds `x: unit` (verified). The map write is instead specified as
-> **statement-only**. That is a deliberate **divergence** from the array
-> form, chosen because a `unit`-valued map write would have no use and
-> would widen D15's surface for nothing. Stated as a divergence, not as a
-> precedent match — and it must be *enforced* by B-T03/B-T04 (a consumed
-> map index-assign is an error), because today the form does not exist and
-> so nothing rejects it yet.
+> is an *expression* that yields `unit`. Ran against the committed tree:
+> `x: unit = a[0] = 7;` compiles and runs (prints `7`), while
+> `x: int = a[0] = 7;` is `type mismatch: expected `int`, found `unit``.
+> The map write is instead specified as **statement-only**. That is a
+> deliberate **divergence** from the array form, chosen because a
+> `unit`-valued map write would have no use and would widen D15's surface
+> for nothing. Stated as a divergence, not as a precedent match.
+>
+> **Both halves of the enforcement must be owed by a card (settled here).**
+> "Statement-only" is two rules, and the earlier text named only one:
+> 1. **A consumed write is an error** — `x = m[k] = v;` (and any other
+>    value position). Owed by **B-T03** (its "Added by B-T01" note).
+> 2. **An unobserved write is also an error** — `m[k] = v;` as a bare
+>    expression statement. Owed by **B-T04**. This half has no mechanism to
+>    inherit: the array form's `unit` is discarded by `typeck_stmt` without
+>    a look, so "statement-only" is not the same as "discardable". The
+>    `PartialApplicationDiscarded` guard (0.0.8 D10, `check_discarded_partial`)
+>    is the precedent for a discarded-value rejection, not the default
+>    statement rule. Concretely, B-T04 must reject the map index-assign
+>    **shape at every non-tail statement position**, not only where its
+>    value is consumed — otherwise the only way to write `m[k] = v` would
+>    be `x = m[k] = v`, which rule 1 forbids, leaving the feature with no
+>    legal source form.
+>
+> The narrow alternative — keep the write `unit`-valued, exactly like
+> `ArrSet`, and delete the divergence — was considered and **rejected**
+> here: it would make the write silently discardable, which is the very
+> shape the earlier text was trying to avoid.
 
 ### D16 — Value-slot ownership rule extends to the write
 
@@ -303,10 +358,35 @@ fresh value transfers naturally.
 > `check_map_value_storable` already implements exactly this split, and
 > deliberately judges D9 **before** the seal so a tuple reports
 > `MapValueNotOwned` in every case (the `Future` / `channel` / `ptr`
-> element included). The write form inherits the rule by construction:
-> a map's `V` is fixed at its type, so a write can never introduce a
-> `V` the literal form would have rejected. B-T04 therefore adds no new
-> `V`-slot check — it only has to reach the existing one.
+> element included; probed — `m: map<string, (channel<int>, int)> = map {}`
+> reports `MapValueNotOwned` and **not** `ChannelNotStorable`). B-T04
+> therefore adds no new `V`-slot check — it only has to reach the existing
+> one.
+>
+> **Correction (this review, before B-T03 lands): "the write cannot
+> introduce a `V` the literal form would have rejected" is not true of
+> today's literal form.** Probed: an **annotated empty** literal passes its
+> own site — the literal reports nothing at all — and the seal comes only
+> from the **annotation** (`convert_type`):
+> `const g: map<string, channel<int>> = map {};` and the local
+> `m: map<string, channel<int>> = map {};` each report `ChannelNotStorable`
+> **twice** and no literal-site error, while a bare `m = map {};` is
+> `CannotInferMapType`; the tuple spelling behaves the same way. So the
+> annotation is the only `V` guard on that path, and "by construction"
+> rests on the annotation, not on the literal. It still holds for the
+> write — a write's target has a type by definition, so the write site has
+> a `V` to seal — but the invariant must be stated as *"the annotation
+> seals every map type position"*, not *"the literal rejects the V"*.
+>
+> **Also recorded here (new behavior this board inherits).** A `map[K, V]`
+> type position now reports the seal **more than once**, and every caller
+> repeats it: `func mk(): map<string, channel<int>>` reports the error 3×,
+> a `map<string, channel<int>>` parameter 2×, a struct field 2×, a global
+> 2×, and a **local with an annotation 2×** — while the existing
+> `tests/e2e/invalid/map_value_channel.fln` (a non-empty literal in `main`)
+> reports it once. The write form adds a third site, so B-T04 must state
+> the expected count for its fixtures; it must not assume one diagnostic
+> per bad `V`.
 
 ### D17 — `for (k, v) in std.map.entries(m)`
 

@@ -536,3 +536,57 @@ damaging: it tells the next agent a limitation does not exist.
 
 **Closed when**: every behavioral claim in an as-built record names the probe
 or fixture that demonstrates it.
+
+---
+
+## L15 — A recap card's "verified" claim needs the probe *in the record*, and
+a review's own findings are claims too
+
+**When**: 0.1.0 B-T01 (2026-12-16), the map-write decision recap, and the
+two-axis review of it.
+
+**What happened**: The recap card's audit note opened with "Each check below
+was run against the compiler, not inferred" — and then recorded **no probe
+anywhere**. The four decision texts were factually right, so nothing was
+wrong; but the only thing a reader could check was the assertion that a run
+had happened. L14's closing condition ("every behavioral claim names the
+probe or fixture that demonstrates it") was already in the file and was
+still not met.
+
+Worse, the **review that caught this** then made two claims of its own that
+were false, both from reading rather than running:
+- it called the `const`-ignoring precedent "verified" while naming one
+  global case it had not probed (`const g = [1, 2]; g[0] = 9` — it does
+  work, but that was luck, not evidence);
+- it claimed an annotated **empty** map literal "skips all seals"
+  (`g: map<string, channel<int>> = map {}` yields no error). Probing showed
+  the opposite: it reports `ChannelNotStorable` **twice**, from
+  `convert_type`'s annotation seal. Only the *site* is skipped, not the seal.
+- it also claimed the tuple-before-seal ordering was undocumented by probe
+  when the ordering was in fact fine, and it flagged `MapCell`/`MapKey`/
+  `NewMap` as a missing "substrate" without checking that two of the three
+  are `fleen-vm` runtime types and the third is the literal's opcode.
+
+**Root cause**: "I verified this" is itself a claim of the same kind the
+lesson file keeps warning about. A review that reads code and predicts
+behavior is doing exactly what L14 forbids — and it is *more* dangerous in a
+review, because the finding gets written into the plan as a correction and
+the next card implements against it.
+
+**Rule going forward**:
+- In a recap/audit card, every bullet that says a thing was "verified" /
+  "probed" / "confirmed against the code" **names the input and the output**
+  (the `.fln` snippet and the message or value printed), or it says
+  "unverified".
+- A review finding is a claim, not a fact. Before a finding becomes a PLAN
+  correction, run it — and if the run contradicts the finding, the finding
+  is what changes, and the retraction goes in the record next to the
+  correction (this entry, and the "Correction (this review…)" notes in
+  PLAN D16 / TICKETS B-T01).
+- Before naming a type or opcode as "existing substrate", `grep` where it is
+  defined — a runtime type in `fleen-vm/src/value.rs` is not a compiler-side
+  path, and an opcode that does not exist yet is the card's own work.
+
+**Closed when**: an audit bullet without a named probe is treated as a
+defect in the card, and every review-derived PLAN correction carries either
+a probe or an explicit retraction.

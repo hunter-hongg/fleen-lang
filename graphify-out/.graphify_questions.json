@@ -1,0 +1,37 @@
+[
+ {
+  "type": "bridge_node",
+  "question": "Why does `Span` connect `Span & Struct Registry` to `Resolver Export Defs`, `Enum Table & Coverage`, `TypeckErrorKind Variants`, `TokenKind & Lexer Tokens`, `AST Declarations`, `Parser Item Nodes`, `Resolver HIR Nodes`, `Lexer Interpolation Tests`, `Resolver Assign Targets`, `TypedExprHir Variants`, `ExprHir Variants`, `Parser ASI Boundary Tests`, `Typeck Ownership State`, `Parser Core`, `AST Expr Nodes`, `Lower Assertion Helpers`, `Session & Bytecode Entry`, `Typeck Type & Errors`, `Resolver Scope & Bindings`, `Resolver Crate & Module`, `Parser Errors & Pratt`, `Codegen Tests`, `TypedHir & TypeckError`, `Lower choose_arm & Loop Edges`, `MIR Blocks & FnBuilder`, `ResolveErrorKind`, `Lexer & LexError`, `Bytecode Module Metadata`, `Codegen Encoder & ConstPool`, `Parser Feature Directives`, `Lexer String Parts`, `MIR Instr & Location`, `Lower Result Chain`, `ParseErrorKind`, `FileId & SourceMap`, `Flint Build`, `Lower For-Loop Tests`, `MIR Top Level`, `SourceMap Tests`, `Lower Inline Iteration`?",
+  "why": "High betweenness centrality (0.235) - this node is a cross-community bridge."
+ },
+ {
+  "type": "verify_inferred",
+  "question": "Are the 4 inferred relationships involving `Span` (e.g. with `.record_span()` and `unify()`) actually correct?",
+  "why": "`Span` has 4 INFERRED edges - model-reasoned connections that need verification."
+ },
+ {
+  "type": "isolated_nodes",
+  "question": "What connects `Resumable`, `Filter`, `Fold` to the rest of the system?",
+  "why": "865 weakly-connected nodes found - possible missing edges."
+ },
+ {
+  "type": "low_cohesion",
+  "question": "Should `Parser Unit Tests` be split into smaller, more focused modules?",
+  "why": "Cohesion score 0.01945716959755677 - nodes in this community are weakly interconnected."
+ },
+ {
+  "type": "bridge_node",
+  "question": "Why does `self_update()` connect `Fleenup Self-Update` to `Website npm Dependencies`, `Fleenup Install & Release Index`?",
+  "why": "High betweenness centrality (0.184) - this node is a cross-community bridge."
+ },
+ {
+  "type": "verify_inferred",
+  "question": "Are the 3 inferred relationships involving `parse_str()` (e.g. with `parse_empty_array_literal_parses()` and `parse_empty_map_literal_parses()`) actually correct?",
+  "why": "`parse_str()` has 3 INFERRED edges - model-reasoned connections that need verification."
+ },
+ {
+  "type": "low_cohesion",
+  "question": "Should `Typeck Error-Path Tests` be split into smaller, more focused modules?",
+  "why": "Cohesion score 0.02187730968218773 - nodes in this community are weakly interconnected."
+ }
+]

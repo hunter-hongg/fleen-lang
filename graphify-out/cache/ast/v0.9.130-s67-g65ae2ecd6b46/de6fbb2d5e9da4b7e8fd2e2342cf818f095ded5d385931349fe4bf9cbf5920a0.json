@@ -1,0 +1,1 @@
+{"nodes": [{"id": "pkg_fleen_compiler", "label": "fleen-compiler", "file_type": "code", "type": "package", "ecosystem": "cargo", "source_file": "fleen-compiler/Cargo.toml", "source_location": "L1"}], "edges": []}
