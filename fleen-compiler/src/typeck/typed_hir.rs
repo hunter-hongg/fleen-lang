@@ -912,6 +912,20 @@ pub enum TypedExprHir {
         hir_id: HirId,
         span: Span,
     },
+    /// `m[k] = <expr>` on a `map[K, V]` (0.1.0 board B, B-T03; D13–D16).
+    /// A **marker node**: typeck fully types it (key against `K`, value
+    /// against `V`), but it produces no value (D15 — statement-only) and
+    /// B-T05/B-T06 lower it to `MapSet`. It never reaches lower in this
+    /// state; a `MapIndexAssign` arriving there is a compiler bug.
+    MapIndexAssign {
+        name: String,
+        binding_id: BindingId,
+        index: Box<TypedExprHir>,
+        rhs: Box<TypedExprHir>,
+        ty: Type,
+        hir_id: HirId,
+        span: Span,
+    },
     /// `[e1, e2, ...]` (0.0.3 V03). Elements keep source order; `ty` is the
     /// full array type (an empty literal takes it from the annotation).
     ArrayLit {
@@ -1076,6 +1090,7 @@ impl TypedExprHir {
             TypedExprHir::AssignDerefPtr { .. } => Type::Unit,
             TypedExprHir::AssignField { .. } => Type::Unit,
             TypedExprHir::AssignIndex { .. } => Type::Unit,
+            TypedExprHir::MapIndexAssign { .. } => Type::Unit,
             TypedExprHir::DerefPtr(inner, _) => match inner.ty() {
                 // typeck guarantees the deref_ptr operand is a `ptr<T>`;
                 // the fallback keeps `ty()` total for error-recovery trees.
@@ -1144,6 +1159,7 @@ impl TypedExprHir {
             TypedExprHir::AssignDerefPtr { span, .. } => *span,
             TypedExprHir::AssignField { span, .. } => *span,
             TypedExprHir::AssignIndex { span, .. } => *span,
+            TypedExprHir::MapIndexAssign { span, .. } => *span,
             TypedExprHir::ArrayLit { span, .. } => *span,
             TypedExprHir::TupleLit { span, .. } => *span,
             TypedExprHir::MapLit { span, .. } => *span,

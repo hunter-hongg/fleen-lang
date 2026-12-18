@@ -282,7 +282,8 @@ fn collect_expr(alloc: &mut SlotAlloc, expr: &TypedExprHir) {
                 collect_expr(alloc, init);
             }
         }
-        TypedExprHir::AssignIndex { index, rhs, .. } => {
+        TypedExprHir::AssignIndex { index, rhs, .. }
+        | TypedExprHir::MapIndexAssign { index, rhs, .. } => {
             collect_expr(alloc, rhs);
             collect_expr(alloc, index);
         }

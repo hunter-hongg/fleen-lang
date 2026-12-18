@@ -1,0 +1,5 @@
+func echo(s: string) { print(s) }
+m = map { "a" -> 1 };
+func main() {
+    echo(m["b"] = 2);
+}

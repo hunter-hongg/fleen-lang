@@ -1,0 +1,5 @@
+m = map { "a" -> 1 };
+func main() {
+    x = m["b"] = 2;
+    print(x as string);
+}

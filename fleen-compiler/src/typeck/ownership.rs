@@ -573,11 +573,20 @@ impl<'a> Cx<'a> {
                 self.walk_expr(channel, false);
             }
             TypedExprHir::Block(b) => self.walk_block(b, true),
-            // Field/index assignment mirrors plain assignment: the RHS is
+            // Field/index assignment (and the 0.1.0 B-T03 map marker) mirror
+            // plain assignment: the RHS is
             // not a producing position; the binding's own move state resets
             // (globals hold the original, never moved — D5). The index
             // expression is a plain read too.
             TypedExprHir::AssignIndex {
+                name,
+                binding_id,
+                index,
+                rhs,
+                span,
+                ..
+            }
+            | TypedExprHir::MapIndexAssign {
                 name,
                 binding_id,
                 index,
@@ -1087,7 +1096,8 @@ fn scan_owned_local_uses(
                 scan_owned_local_uses(init, out, globals, global_names, entry);
             }
         }
-        TypedExprHir::AssignIndex { index, rhs, .. } => {
+        TypedExprHir::AssignIndex { index, rhs, .. }
+        | TypedExprHir::MapIndexAssign { index, rhs, .. } => {
             scan_owned_local_uses(rhs, out, globals, global_names, entry);
             scan_owned_local_uses(index, out, globals, global_names, entry);
         }

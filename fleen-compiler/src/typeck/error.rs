@@ -251,6 +251,12 @@ pub enum TypeckErrorKind {
     ArrayTypeMismatch { expected: Type, found: Type },
     /// An index expression's subscript is not an `int`.
     IndexNotInt { found: Type },
+    /// A consumed map write (`x = m[k] = v;`, a call argument, a tail
+    /// expression — 0.1.0 B-T03, D15 rule 1). A map write is
+    /// statement-only: its value cannot be consumed. The array form is an
+    /// ordinary expression and stays consumable; the divergence is
+    /// deliberate (PLAN.md D15).
+    MapWriteConsumed,
     /// `move a[i]`: arrays own their elements exclusively; copy instead.
     /// Carries the index path (`a[i]`) for the help text.
     MoveOutOfArray { path: String },
@@ -979,6 +985,14 @@ impl TypeckErrorKind {
                     found.name_with(curry)
                 )
             }
+            TypeckErrorKind::MapWriteConsumed => {
+                write!(
+                    f,
+                    "a map write is statement-only — its value cannot be \
+                     consumed; use the write as its own statement"
+                )
+            }
+
             TypeckErrorKind::MoveOutOfArray { path } => {
                 write!(
                     f,

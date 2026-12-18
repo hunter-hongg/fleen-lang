@@ -1,0 +1,1 @@
+a map write is statement-only — its value cannot be consumed; use the write as its own statement

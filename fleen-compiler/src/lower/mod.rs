@@ -1342,6 +1342,17 @@ impl<'a> FnBodyCx<'a> {
         expr: &TypedExprHir,
     ) -> Result<(), LowerError> {
         match expr {
+            // 0.1.0 B-T03: the map write is a typeck marker node with no
+            // opcode until B-T05/B-T06 encode `MapSet` — reaching lower
+            // means a pipeline bug, not a user error.
+            TypedExprHir::MapIndexAssign { .. } => {
+                return Err(LowerError::new(
+                    LowerErrorKind::UnsupportedFeature {
+                        feature: "map write lowering (MapSet)",
+                    },
+                    expr.span(),
+                ));
+            }
             // 0.0.6 T06: lower the payload arguments left-to-right, then
             // emit EnumNew with the enum/variant ids from the typed HIR.
             TypedExprHir::EnumCtor {

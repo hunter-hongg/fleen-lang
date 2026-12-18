@@ -1263,10 +1263,10 @@
 
 ### B-T03 — Parser: assignment LHS with an index suffix
 
-- [ ] The assignment LHS accepts `expr[index] = rhs;` where `expr` is a
+- [x] The assignment LHS accepts `expr[index] = rhs;` where `expr` is a
       place. Reuses the `AssignIndex` path (`fleen-compiler/src/lower/
       slots.rs`); the parser emits `AssignIndex { target, index, rhs }`.
-- [ ] The array case `a[i] = v` is unchanged (existing behavior); the map
+- [x] The array case `a[i] = v` is unchanged (existing behavior); the map
       case is dispatched by the target's type at typeck.
 
 > **Added by B-T01**: D15 makes the map write **statement-only** (no
