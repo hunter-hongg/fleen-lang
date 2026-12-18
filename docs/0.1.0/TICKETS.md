@@ -1205,41 +1205,49 @@
       dependency) is the mechanism, not a `for`-over-user-type protocol.
 
 > **As-built (2026-12-17)**: both bullets confirmed **by probe**, not by
-> reading. D17 is sound; one thing the card and B-T07 leave unsaid is
-> recorded below, and three behaviors are pinned here so the downstream
-> cards do not rediscover them. **Nothing in this card changes compiler
-> behavior** — the throwaway rows used for the probes were reverted, and the
-> tree is byte-identical before and after it.
+> reading. D17 is sound, but D17's `entries` row is not self-sufficient on
+> the compiler side: one thing the card and B-T07 leave unsaid is the
+> `rewrite_type` gap (below), and five behaviors are pinned here so the
+> downstream cards do not rediscover them. **Nothing in this card changes
+> compiler behavior** — the throwaway rows and the throwaway rewriter arm
+> used for the probes were all reverted, and the tree is byte-identical
+> before and after it.
 >
-> - **D17 stands as written.** `entries` is a single-argument schematic
->   intrinsic in exactly the shape the eight existing ones use
->   (`fleen-compiler/src/typeck/builtins.rs`, `std.map.keys`'s `Schematic`
->   arm), so B-T07 adds a table row plus a VM arm — the ninth entry, as
->   decided. No opcode, no lowering change (an `Intrinsic` falls through
->   `lower`'s arm to an ordinary `Call`).
-> - **The mechanism is the A-T16 slot, and only that — confirmed by run.**
->   With a throwaway `entries` row + VM arm in the tree (reverted
->   afterwards), `for (k, v) in std.map.entries(m) { … }` compiles and walks
->   insertion order (`map { "b" -> 2, "a" -> 1 }` prints `b=2` then `a=1`),
->   `map { true -> 1, false -> 2 }` prints `true1`/`false2`, an empty map's
->   loop body never runs, and `es[0].0` / `es[1].1` read the tuple elements
->   through the ordinary tuple places. No `for`-over-user-type protocol is
->   involved: the iterable is a plain `[(K, V)]`, the 0.0.3 `for`-over-`[T]`
->   path. `for x in m` still reports the 0.0.3 iteration error ("cannot
->   iterate type `map[string, int]` with `for`: the iterable set is `[T]` and
->   `Range` …") and stays 0.1.1.
-> - **A tuple-valued `V` does not reach `entries` today (an A-T11-lane gap,
->   recorded for B-T07).** `m: map<string, (int, int)>` + `entries(m)`
->   reports `argument 1 type mismatch: expected `string`, found `?T0``: the
->   schematic substitution never rewrites `Type::Tuple` (`rewrite_type` in
->   `fleen-compiler/src/typeck/typed_hir.rs` has no `Tuple` arm), so the
->   return type keeps its type variables. Adding the missing arm makes the
->   same program reach the VM (probed), i.e. the fix is one arm in the
->   rewriter, not anything in `std.map`. It does not affect D17's own path —
->   `for (k, v)` over a scalar-valued map.
+> - **D17 stands as written, modulo the rewriter arm below.** `entries` is a
+>   single-argument schematic intrinsic (`fleen-compiler/src/typeck/builtins.rs`,
+>   the `std.map.keys`-shaped `Schematic` arm), so B-T07 adds a table row plus
+>   a VM arm — the ninth entry, as decided. No opcode, no lowering change (an
+>   `Intrinsic` falls through `lower`'s arm to an ordinary `Call`). One
+>   subtlety the "ninth entry" gloss hides: its *return* type `[(K, V)]` puts
+>   a tuple inside an array — a composite no existing `std.map` row builds —
+>   and that is what forces the `rewrite_type` arm below.
+> - **The mechanism is the A-T16 slot, and only that.** The `for`-over-user-
+>   type protocol is *not* involved: the iterable is a plain `[(K, V)]`, the
+>   0.0.3 `for`-over-`[T]` path. `for x in m` still reports the 0.0.3
+>   iteration error ("cannot iterate type `map[string, int]` with `for`: the
+>   iterable set is `[T]` and `Range` …") and stays 0.1.1. The *runtime*
+>   behaviors (walks insertion order, an empty map's body never runs, `es[i].j`
+>   reads the tuple elements) were confirmed **by run with the rewriter arm
+>   in the tree as well** (row + VM arm + the arm, all reverted after):
+>   `map { "b" -> 2, "a" -> 1 }` prints `b=2` then `a=1`, `map { true -> 1,
+>   false -> 2 }` prints `true1`/`false2`, and an empty map's loop body runs
+>   zero times.
+> - **The D17 path needs the `rewrite_type` `Type::Tuple` arm, which B-T07 owns**
+>   (correcting the earlier "recorded for B-T07" attribution). Without it,
+>   `for (k, v) in std.map.entries(m)` over a plain `map[string, int]`
+>   fails to type-check: `argument 1 type mismatch: expected `string`, found
+>   `?T0`` — the schematic substitution never rewrites `Type::Tuple` (no
+>   `Tuple` arm in `rewrite_type`, `fleen-compiler/src/typeck/typed_hir.rs`),
+>   so the return type keeps its type variables. Adding the one arm makes the
+>   same program reach the VM (probed). This is *the* gap, not an A-T11-lane
+>   side note: it gates D17's own `for (k, v)` path, so it is a bullet of
+>   B-T07's card (next), not of the later tuple-lane cards. A tuple-valued
+>   `V` (`m: map<string, (int, int)>`) is the same root cause and is likewise
+>   closed by that arm.
 > - **`std.map.entries` must be imported, like every `std.map` name.**
 >   Probed: `import std.io;` + `std.map.entries(m)` is `undeclared variable
->   `std``. B-T09's fixtures therefore carry `import std.map;`.
+>   `std`` (two of them — the call and the `es` binding). B-T09's fixtures
+>   therefore carry `import std.map;`.
 > - **A wrong-arity pattern in the head is `ArityMismatch`.** Probed: `for
 >   (a, b, c) in std.map.entries(m)` (a `[(string, int)]` element) reports
 >   `expected 2 arguments, found 3` — the A-T16 element walk, unchanged by
@@ -1354,6 +1362,15 @@
       schematic signature.
 - [ ] The VM implementation (`fleen-vm/src/`) gains the intrinsic; no new
       opcode (it is a `Call std.map.entries`).
+- [ ] **The `rewrite_type` rewriter gains a `Type::Tuple` arm** (`fleen-
+      compiler/src/typeck/typed_hir.rs`). Without it the `[(K, V)]` return
+      type keeps its type variables and `for (k, v) in std.map.entries(m)`
+      over a plain `map[string, int]` fails to type-check
+      (`argument 1 type mismatch: expected `string`, found `?T0``). This
+      arm is D17's load-bearing compiler-side edit (per B-T02's as-built
+      correction), not an optional add-on: it is what makes B-T09's
+      `for (k, v)` fixture compile and is the same root cause that blocks a
+      tuple-valued `V` (`m: map<string, (int, int)>`).
 
 ### B-T08 — Map-write invalid + valid fixtures
 
