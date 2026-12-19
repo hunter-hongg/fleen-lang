@@ -317,11 +317,17 @@ pub enum Opcode {
     UnwrapOk = 0xA3,
     UnwrapErr = 0xA4,
     // 0xA6–0xAA the 0.1.0 v10 additions (the 0xA5–0xAF gap, §4.2):
-    // `MapSet` 0xA6 lands with board B (B-T06); the tuple group is here.
+    // `MapSet` 0xA6 landed with board B (B-T05/B-T06); the tuple group below.
     // 0xA5+ further 0.0.2 extensions
     /// Convert a scalar (int/float/bool) on the stack to a fresh owned string.
     /// 0.0.2 U13 (F8): `e as string`.
     ToStr = 0xA5,
+    // 0.1.0 B-T05/B-T06: map write `m[k] = v` (bytecode v10; §5.20).
+    /// Pop `v` (top), then `k`, then `m`; **upsert** into `m` (key present →
+    /// overwrite in place; absent → append at the tail, insertion order
+    /// preserved, 0.0.11 D8) and push the map back. Operand-less; stack
+    /// effect `m k v → m`. One of the four v10 content-driven triggers (§2).
+    MapSet = 0xA6,
     // 0xA7–0xAA tuples (0.1.0 A-T11, bytecode v10; §5.21–§5.23). The
     // element order on the stack is source order (element 0 deepest),
     // matching `StructNew`'s convention (§5.12).
@@ -591,6 +597,7 @@ impl Opcode {
             0xA3 => Opcode::UnwrapOk,
             0xA4 => Opcode::UnwrapErr,
             0xA5 => Opcode::ToStr,
+            0xA6 => Opcode::MapSet,
             0xA7 => Opcode::TupleNew,
             0xA8 => Opcode::TupleGet,
             0xA9 => Opcode::TupleIs,

@@ -906,6 +906,9 @@ fn stack_delta(
         MirInstrKind::PartialApply(k) => -(*k as i64),
         // 0.0.11 T05: `NewMap` pops 2n values and pushes one map (Δ 1-2n).
         MirInstrKind::NewMap(n) => 1 - 2 * (*n as i64),
+        // 0.1.0 B-T05/B-T06: `MapSet` pops the map, key and value and
+        // pushes the map back (m k v → m, Δ -2).
+        MirInstrKind::MapSet => -2,
         // 0.1.0 board A (A-T10): `TupleNew` pops n elements and pushes one
         // tuple (Δ 1-n); `TupleGet` pops the tuple and the index and pushes
         // the element (Δ -1); `TupleIs` is an identity and `TuplePayload`

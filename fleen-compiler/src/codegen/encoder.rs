@@ -306,7 +306,11 @@ fn mir_opcode(kind: &MirInstrKind) -> Result<Opcode, CodegenError> {
         // BYTECODE.md §4.2/§5.18). Its presence in the encoded module lifts
         // the version to 8 (content-driven, D13).
         MirInstrKind::PartialApply(_) => Opcode::PartialApply,
+        // 0.0.11 T05: the map literal encodes as `NewMap` (0xAF, u16 pair
+        // count; the 0.0.11 D7 content-driven version bump's sole trigger).
         MirInstrKind::NewMap(_) => Opcode::NewMap,
+        // 0.1.0 B-T05/B-T06: map write (0xA6, operand-less; §5.20).
+        MirInstrKind::MapSet => Opcode::MapSet,
         // 0.1.0 board A (A-T11): the four tuple instructions encode as the
         // v10 opcode group 0xA7–0xAA (BYTECODE §5.21–§5.23). `TupleNew`
         // lifts the module version to 10 (content-driven, PLAN §2).

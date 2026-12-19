@@ -1411,18 +1411,27 @@
 
 ### B-T05 — Lower: `MapSet`
 
-- [ ] `m[k] = v` lowers to: evaluate `m` (the place's address), evaluate
+- [x] `m[k] = v` lowers to: evaluate `m` (the place's address), evaluate
       `k`, evaluate `v` (with the ordinary ownership transfer rules), emit
       `MapSet`.
-- [ ] The array case still lowers to `ArrSet` (unchanged).
+      **As-built note (B-T05)**: `MapSet` pops `m k v` and pushes the
+      upserted map back (`m k v → m`). The lowering loads the map via
+      `LoadLocal` / `LoadGlobal` (a place, not a stack value), evaluates
+      the key, evaluates the RHS, emits `MapSet`, then `Dup` (maps are
+      always owned → `DupDeep`) + `StoreLocal` / `StoreGlobal` back to the
+      place so the slot holds the fresh upserted map and the stack returns
+      to its pre-write depth. The demoted-tail case (the one legal
+      statement position, D15 rule 2) Pops the stranded map so the
+      function's `Return` sees stack depth 1.
+- [x] The array case still lowers to `ArrSet` (unchanged).
 
 ### B-T06 — Bytecode v10: `MapSet` + verify + VM
 
-- [ ] `MapSet` **`0xA6`**: stack `m k v → m`. Upsert semantics in the VM
+- [x] `MapSet` **`0xA6`**: stack `m k v → m`. Upsert semantics in the VM
       (key present → overwrite in place; absent → append at tail,
       insertion order preserved).
-- [ ] Verify checks the stack shape (`pops 3, pushes 1`).
-- [ ] The v10 content-driven trigger set includes `MapSet` (PLAN §2).
+- [x] Verify checks the stack shape (`pops 3, pushes 1` → delta -2, min 3).
+- [x] The v10 content-driven trigger set includes `MapSet` (PLAN §2).
 
 ### B-T07 — std: `std.map.entries` (ninth intrinsic)
 

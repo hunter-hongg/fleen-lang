@@ -580,6 +580,9 @@ pub fn stack_effect(code: &[u8], d: &Decoded, module: &Module) -> Result<(i64, i
         // for-desugar require the pop.
         Opcode::ArrGet => (-1, 2),
         Opcode::ArrSetLocal | Opcode::ArrSetGlobal => (-2, 2), // v i →
+        // 0.1.0 B-T05/B-T06: map write (0xA6; §5.20). Pop `v` (top), `k`,
+        // `m`; upsert and push the map back — `m k v → m` (Δ−2, min 3).
+        Opcode::MapSet => (-2, 3),
         // 0.0.11 T05: map (bytecode 0xAF, v9). `NewMap` pops 2n values
         // (keys/values in source order) and pushes one map (Δ 1-2n, min 2n).
         Opcode::NewMap => {
@@ -690,12 +693,13 @@ fn walk_function(
         // inside an earlier gate's range.
         Only(&'static [Opcode]),
     }
-    // The v10 tuple block. Boards B/D own `MapSet` / `ChanClose` / `Select`:
-    // `MapSet` (0xA6) sits inside the v2 range too and joins this list with
-    // B-T05; `ChanClose` (0xCF) / `Select` (0xD0) sit above `V8_OPCODE_BASE`
-    // (0xCE), where no base byte separates them from v8's `PartialApply`, so
-    // they join the list with D-T07 instead of getting a range gate.
-    const V10_OPCODES: [Opcode; 4] = [
+    // The v10 block. Boards B/D own `MapSet` / `ChanClose` / `Select`:
+    // `MapSet` (0xA6) lands with B-T05; `ChanClose` (0xCF) / `Select`
+    // (0xD0) sit above `V8_OPCODE_BASE` (0xCE), where no base byte separates
+    // them from v8's `PartialApply`, so they join the list with D-T07
+    // instead of getting a range gate.
+    const V10_OPCODES: [Opcode; 5] = [
+        Opcode::MapSet,
         Opcode::TupleNew,
         Opcode::TupleGet,
         Opcode::TupleIs,

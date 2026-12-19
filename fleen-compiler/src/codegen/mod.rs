@@ -272,10 +272,10 @@ fn instrs_have_newmap(instrs: &[MirInstr]) -> bool {
 
 /// Whether any instruction in these blocks is a v10 content-driven
 /// trigger (0.1.0 A-T11, PLAN §2): the set is `MapSet` / `TupleNew` /
-/// `ChanClose` / `Select`, but only the tuple group exists in MIR today
-/// (`MapSet` is B-T05, `ChanClose`/`Select` are D-T06), and it contributes
-/// all four of its opcodes — the set mirrors `fleen-verify`'s `V10_OPCODES`
-/// gate (A-T15 review). Shared by the
+/// `ChanClose` / `Select`; `MapSet` landed with B-T05/B-T06 (the tuple
+/// group + `MapSet` exist in MIR today; `ChanClose`/`Select` are D-T06
+/// still pending). The set mirrors `fleen-verify`'s `V10_OPCODES` gate
+/// (A-T15 review). Shared by the
 /// function-body scan and the global-initializer scan; structural over
 /// the MIR, never a byte scan of the stream.
 fn is_v10_trigger(kind: &MirInstrKind) -> bool {
@@ -288,7 +288,8 @@ fn is_v10_trigger(kind: &MirInstrKind) -> bool {
     // is the authority, and this set mirrors it.
     matches!(
         kind,
-        MirInstrKind::TupleNew(_)
+        MirInstrKind::MapSet
+            | MirInstrKind::TupleNew(_)
             | MirInstrKind::TupleGet
             | MirInstrKind::TupleIs
             | MirInstrKind::TuplePayload(_)

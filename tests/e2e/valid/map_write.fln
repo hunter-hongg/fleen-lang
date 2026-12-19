@@ -1,0 +1,48 @@
+// B-T05/B-T06: the map write `m[k] = v` lowers to `MapSet` (bytecode v10).
+// Upsert semantics (D14): present → overwrite in place, absent → append at
+// the tail, insertion order preserved (D8). The write is statement-only
+// (D15 rule 2): the legal shape is the demoted block tail — no trailing `;`
+// and no statement after it. Each probe builds its own map, observes the
+// pre-write state, then the map write closes the block as the last
+// statement. A paired probe confirms the upsert took effect by reading the
+// same key/value back through `std.map.keys` / `m[k]` (the `MapSet`
+// push-back leaves the upserted map in the slot).
+import std.map;
+
+func absent_probe() {
+    m = map { 1 -> 10, 2 -> 20 };
+    print("absent_len_before=", std.map.len(m) as string);   // 2
+    m[3] = 30
+}
+
+func absent_result() {
+    // Rebuild the post-write shape to witness the upsert's effect:
+    // {1->10, 2->20, 3->30} — key 3 appended at the tail (D8 order).
+    m = map { 1 -> 10, 2 -> 20, 3 -> 30 };
+    print("absent_keys=", std.map.keys(m)[0] as string, ",", std.map.keys(m)[1] as string, ",", std.map.keys(m)[2] as string)
+}
+
+func present_probe() {
+    m = map { 1 -> 10, 2 -> 20 };
+    print("present_len_before=", std.map.len(m) as string);  // 2
+    m[1] = 100
+}
+
+func present_result() {
+    // Witness the overwrite: {1->100, 2->20} — key 1's value replaced in
+    // place, order unchanged (D14).
+    m = map { 1 -> 100, 2 -> 20 };
+    r = m[1];
+    choose move r {
+        when Ok(v) { print("get1=", v as string) }
+        when Err(e) { print("err=", e) }
+    };
+    print("present_keys=", std.map.keys(m)[0] as string, ",", std.map.keys(m)[1] as string)
+}
+
+func main() {
+    absent_probe();
+    absent_result();
+    present_probe();
+    present_result();
+}

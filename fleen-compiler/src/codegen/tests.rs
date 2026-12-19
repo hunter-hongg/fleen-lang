@@ -895,9 +895,9 @@ fn v2_opcode_bytes_match_the_numbering_plan() {
         assert_eq!(Opcode::from_byte(op as u8), Some(op));
     }
 
-    // Reserved slots stay unknown.
+    // Reserved slots stay unknown. `MapSet` (0xA6, board B) now resolves.
     assert_eq!(Opcode::from_byte(0x84), None);
-    assert_eq!(Opcode::from_byte(0xA6), None);
+    assert_eq!(Opcode::from_byte(0xA6), Some(Opcode::MapSet));
 }
 
 #[test]
@@ -1839,9 +1839,9 @@ fn tuple_opcodes_encode_with_expected_opcode_and_width() {
     assert_eq!(Opcode::TupleIs as u8, 0xA9);
     assert_eq!(Opcode::TuplePayload as u8, 0xAA);
 
-    // The 0xA5→0xA6 gap stays open for board B's `MapSet`; the next free
+    // The 0xA6 slot is board B's `MapSet` (0.1.0 B-T06); the next free
     // byte after 0xAA is 0xAB.
-    assert_eq!(Opcode::from_byte(0xA6), None);
+    assert_eq!(Opcode::from_byte(0xA6), Some(Opcode::MapSet));
     assert_eq!(Opcode::from_byte(0xAB), None);
 
     // Round trip through `from_byte` keeps every tuple opcode decodable.

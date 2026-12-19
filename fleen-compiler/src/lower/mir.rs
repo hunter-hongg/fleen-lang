@@ -337,6 +337,13 @@ pub enum MirInstrKind {
     /// Pop 2n values (k₁ v₁ … kₙ vₙ) and build a fresh map. u16 = pair count.
     /// Stack effect: k₁ v₁ … kₙ vₙ → m (delta 1 - 2n, min 2n).
     NewMap(u16),
+    // 0.1.0 B-T05/B-T06: map write `m[k] = v` (bytecode 0xA6, v10; §5.20).
+    /// Pop `v` (top), then `k`, then `m`; upsert into `m` (present →
+    /// overwrite in place, absent → append at the tail, insertion order
+    /// preserved) and push the map back. Operand-less; stack effect
+    /// `m k v → m` (delta -2, min 3). One of the four v10 content-driven
+    /// triggers (PLAN §2).
+    MapSet,
     // 0.1.0 board A (A-T10): tuple construction / projection / pattern
     // attempt. The bytecode opcodes (0xA7–0xAA, v10) are A-T11.
     /// Pop `n` element values (source order, element 0 deepest) and build a

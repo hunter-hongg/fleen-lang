@@ -2513,6 +2513,30 @@ impl Vm {
                 self.stack
                     .push(Value::Map(Box::new(MapCell { order, data })));
             }
+            // 0.1.0 B-T05/B-T06: map write (0xA6; §5.20). Pop `v` (top),
+            // then `k`, then `m`; upsert into `m` (key present → overwrite
+            // in place, absent → append at the tail, insertion order
+            // preserved — the D8 consistency rule `builtin_map_insert`
+            // already applies), push the map back. `m k v → m`.
+            #[allow(clippy::mutable_key_type)]
+            Opcode::MapSet => {
+                let v = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
+                let k = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
+                let m = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
+                let cell = match m {
+                    Value::Map(cell) => cell,
+                    _ => return Err(RuntimeErrorKind::StackShape),
+                };
+                let map_key = MapKey(k.clone());
+                let mut order = cell.order.clone();
+                let mut data: std::collections::HashMap<MapKey, Value> = cell.data.clone();
+                if !data.contains_key(&map_key) {
+                    order.push(k);
+                }
+                data.insert(map_key, v);
+                self.stack
+                    .push(Value::Map(Box::new(MapCell { order, data })));
+            }
             Opcode::ArrLen => {
                 // `a → a int`: peek — the array stays on the stack. Through
                 // a borrow handle (`ref [T]` read path) the target's length

@@ -1171,7 +1171,17 @@ impl<'a> FnBodyCx<'a> {
                 TypedStmtHir::Expr(e, has_semi) => {
                     self.lower_expr_into(fb, e)?;
                     let is_last_and_no_tail = i + 1 == n && block.tail_expr.is_none();
-                    if *has_semi || !is_last_and_no_tail {
+                    // 0.1.0 B-T05: a demoted-tail map write (`m[k] = v` as
+                    // the last statement with no tail expression) leaves the
+                    // upserted map on the stack — `MapSet`'s `m k v → m`
+                    // leaves a value that `Return` cannot take (the block's
+                    // tail is the `Unit` write, not the map). Pop the
+                    // stranded map; an ordinary statement (or a non-last
+                    // statement) already discards its value above.
+                    if *has_semi
+                        || !is_last_and_no_tail
+                        || matches!(&**e, TypedExprHir::MapIndexAssign { .. })
+                    {
                         fb.emit(MirInstr::new(MirInstrKind::Pop, e.span()));
                     }
                 }
@@ -1342,17 +1352,52 @@ impl<'a> FnBodyCx<'a> {
         expr: &TypedExprHir,
     ) -> Result<(), LowerError> {
         match expr {
-            // 0.1.0 B-T03: the map write is a typeck marker node with no
-            // opcode until B-T05/B-T06 encode `MapSet`. Reaching here is the
-            // not-yet-implemented stage, reported as such — a bare
-            // `m[k] = v;` statement still arrives until B-T04's rule 2 lands.
-            TypedExprHir::MapIndexAssign { .. } => {
-                return Err(LowerError::new(
-                    LowerErrorKind::UnsupportedFeature {
-                        feature: "map write lowering (MapSet)",
-                    },
-                    expr.span(),
-                ));
+            // 0.1.0 B-T05: `m[k] = v` lowers to: load the map place, evaluate
+            // the key, evaluate the value (ordinary ownership transfer rules,
+            // D16), emit `MapSet` — `m k v → m` (the upsert result stays on
+            // the stack; the surrounding statement wrapper's `Pop` discards it,
+            // since the node is statement-only, D15).
+            TypedExprHir::MapIndexAssign {
+                name,
+                binding_id,
+                index,
+                rhs,
+                span,
+                ..
+            } => {
+                // 0.1.0 B-T05: `MapSet` pops `m k v` and pushes the upserted
+                // map back (`m k v → m`). Load the map (a place, not a stack
+                // value — unlike `AssignIndex`'s `ArrayLit` operand),
+                // evaluate the key, evaluate the value (ordinary ownership
+                // transfer rules, D16), emit `MapSet`.
+                match self.loc(*binding_id, name, *span)? {
+                    Location::Local(slot) => {
+                        fb.emit(MirInstr::new(MirInstrKind::LoadLocal(slot), *span));
+                    }
+                    Location::Global(gid) => {
+                        fb.emit(MirInstr::new(MirInstrKind::LoadGlobal(gid.0 as u16), *span));
+                    }
+                }
+                self.lower_expr_into(fb, index)?;
+                self.lower_expr_into(fb, rhs)?;
+                fb.emit(MirInstr::new(MirInstrKind::MapSet, *span));
+                // The upserted map stays on the stack (`m k v → m`). The
+                // write is statement-only (D15), so the value must not leak
+                // out — `Dup` (maps are always owned, 0.0.11 D2 → `DupDeep`)
+                // then `Store`-back to the place, so the slot holds the
+                // fresh upserted map and the stack returns to its pre-write
+                // depth. The surrounding statement wrapper's `Pop` discards
+                // the stranded copy.
+                fb.emit(MirInstr::new(MirInstrKind::Dup, *span));
+                match self.loc(*binding_id, name, *span)? {
+                    Location::Local(slot) => {
+                        fb.emit(MirInstr::new(MirInstrKind::StoreLocal(slot), *span))
+                    }
+                    Location::Global(gid) => fb.emit(MirInstr::new(
+                        MirInstrKind::StoreGlobal(gid.0 as u16),
+                        *span,
+                    )),
+                }
             }
             // 0.0.6 T06: lower the payload arguments left-to-right, then
             // emit EnumNew with the enum/variant ids from the typed HIR.

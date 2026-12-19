@@ -5257,3 +5257,141 @@ fn vm_is_version_blind_below_the_v10_ceiling() {
         Value::Tuple(Box::new([Value::Int(7), Value::Int(8)]))
     );
 }
+
+// 0.1.0 B-T05/B-T06: the map write opcode (0xA6, bytecode v10; §5.20).
+// `m k v → m`: upsert into the map (present → overwrite in place, absent
+// → append at the tail, insertion order preserved — D8/D14), push the map
+// back. Hand-written v10 modules with map constants; `std.map.get` is the
+// read path used to project the result (the `std.map.get` builtin pops the
+// map, key and pushes `Result[V, string]`).
+// ---------------------------------------------------------------------------
+
+/// A v10 module whose entry returns the upsert result. Constants:
+/// 0 = "main"; 1 = key 1; 2 = key 2; 3 = "a"; 4 = "b"; 5 = "c";
+/// 6 = "std.map.get" (with a matching builtin placeholder func).
+fn mapset_module(entry_code: Box<[u8]>) -> Module {
+    Module {
+        struct_defs: Vec::new(),
+        enum_defs: Vec::new(),
+        version: fleen_compiler::codegen::MODULE_VERSION_V10,
+        constants: vec![
+            Const::Str("main".into()),
+            Const::Int(1),
+            Const::Int(2),
+            Const::Str("a".into()),
+            Const::Str("b".into()),
+            Const::Str("c".into()),
+            Const::Str("std.map.get".into()),
+        ],
+        functions: vec![
+            func(entry_code, 0, 1),
+            Func {
+                name: ConstId(6),
+                params: 2,
+                locals: 0,
+                code: Box::new([]),
+                span_map: Box::new([]),
+                is_builtin: true,
+            },
+        ],
+        globals: vec![],
+        entry: FuncId(0),
+    }
+}
+
+#[test]
+fn map_set_absent_key_appends_at_tail_preserving_order() {
+    // m = {1 -> "a"}; m[2] = "b" → two entries, 1 before 2, the new key
+    // appended at the tail (D8/D14, the D25 consistency rule).
+    let m = mapset_module(enc(&[
+        (Opcode::Const, u32b(1)),
+        (Opcode::Const, u32b(3)),
+        (Opcode::NewMap, u16b(1)), // m = {1 -> "a"}
+        (Opcode::StoreLocal, u16b(0)),
+        (Opcode::LoadLocal, u16b(0)),  // m
+        (Opcode::Const, u32b(2)),      // key 2
+        (Opcode::Const, u32b(4)),      // "b"
+        (Opcode::MapSet, vec![]),      // m' = m upserted
+        (Opcode::StoreLocal, u16b(0)), // m'
+        (Opcode::Return, vec![]),
+    ]));
+    let out = Vm::new(m).run().unwrap();
+    let Value::Map(cell) = out else {
+        panic!("expected a map, got {out:?}");
+    };
+    let borrowed = &*cell;
+    assert_eq!(
+        borrowed.order,
+        vec![Value::Int(1), Value::Int(2)],
+        "insertion order: the new key appends at the tail"
+    );
+    assert_eq!(
+        borrowed.data.get(&MapKey(Value::Int(1))),
+        Some(&Value::Str("a".into()))
+    );
+    assert_eq!(
+        borrowed.data.get(&MapKey(Value::Int(2))),
+        Some(&Value::Str("b".into()))
+    );
+}
+
+#[test]
+fn map_set_present_key_overwrites_in_place_preserving_order() {
+    // m = {1 -> "a"}; m[1] = "c" → one entry, value "c", position kept
+    // (the overwrite in place, D14).
+    let m = mapset_module(enc(&[
+        (Opcode::Const, u32b(1)),
+        (Opcode::Const, u32b(3)),
+        (Opcode::NewMap, u16b(1)), // m = {1 -> "a"}
+        (Opcode::StoreLocal, u16b(0)),
+        (Opcode::LoadLocal, u16b(0)),
+        (Opcode::Const, u32b(1)), // key 1 (present)
+        (Opcode::Const, u32b(5)), // "c"
+        (Opcode::MapSet, vec![]),
+        (Opcode::StoreLocal, u16b(0)),
+        (Opcode::Return, vec![]),
+    ]));
+    let out = Vm::new(m).run().unwrap();
+    let Value::Map(cell) = out else {
+        panic!("expected a map, got {out:?}");
+    };
+    let borrowed = &*cell;
+    assert_eq!(
+        borrowed.order,
+        vec![Value::Int(1)],
+        "overwriting a present key keeps its position (append is absent-only)"
+    );
+    assert_eq!(
+        borrowed.data.get(&MapKey(Value::Int(1))),
+        Some(&Value::Str("c".into()))
+    );
+}
+
+#[test]
+fn map_set_result_is_usable_via_std_map_get() {
+    // m = {1 -> "a"}; m[2] = "b"; std.map.get(m, 2) → Ok("b") — the upsert
+    // result is a normal map value (loadable, queryable). `std.map.get`
+    // returns `Result[V, string]`; unwrap the Ok payload.
+    let m = mapset_module(enc(&[
+        (Opcode::Const, u32b(1)),
+        (Opcode::Const, u32b(3)),
+        (Opcode::NewMap, u16b(1)),
+        (Opcode::StoreLocal, u16b(0)),
+        (Opcode::LoadLocal, u16b(0)),
+        (Opcode::Const, u32b(2)),
+        (Opcode::Const, u32b(4)),
+        (Opcode::MapSet, vec![]),
+        (Opcode::StoreLocal, u16b(0)),
+        (Opcode::LoadLocal, u16b(0)),
+        (Opcode::Const, u32b(6)),     // "std.map.get"
+        (Opcode::LoadLocal, u16b(0)), // arg0: the map
+        (Opcode::Const, u32b(2)),     // arg1: key 2
+        (Opcode::Call, u16b(1)),      // get(m, 2) → Ok("b")
+        (Opcode::UnwrapOk, vec![]),
+        (Opcode::Return, vec![]),
+    ]));
+    let out = Vm::new(m).run().unwrap();
+    // `std.map.get` returns `Result[V, string]`; the `UnwrapOk` leaves the
+    // Ok payload — the upserted value.
+    assert_eq!(out, Value::Str("b".into()));
+}
