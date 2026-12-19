@@ -16,7 +16,7 @@
 //! module stays byte-identical to 0.0.10 output apart from the pool
 //! growth that the 0.0.9 precedent already owns). B-T07 adds the ninth
 //! `std.map.*` intrinsic (`std.map.entries`), growing the stream by 39
-//! bytes (21-byte name constant + 18-byte builtin function record).
+//! bytes (20-byte name constant + 19-byte builtin function record).
 //!
 //! Mechanism: register a root file `import std.io` + `func main(): int =
 //! 0`, run `Session::compile_project`, hex-encode the module stream (the

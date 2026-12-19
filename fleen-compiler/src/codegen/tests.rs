@@ -1748,8 +1748,8 @@ main() {{ add(1, 2) }}\n"
 /// The 0.0.11 T05 growth (1708 → 2005 bytes) adds the eight `std.map.*`
 /// intrinsics to the constant pool; the delta account is recorded here.
 /// B-T07's ninth intrinsic `std.map.entries` grew it again (2005 → 2044
-/// bytes): a 21-byte name constant (`02` tag + 4-byte length + 16-byte
-/// name) and an 18-byte builtin function record.
+/// bytes): a 20-byte name constant (`02` tag + 4-byte length + 15-byte
+/// name) and a 19-byte builtin function record.
 /// The snapshot now guards HEAD's own flag-off encoding — any future
 /// change to the encoder (opcode numbering, const-pool layout, span map,
 /// version field) still breaks this test loudly instead of silently

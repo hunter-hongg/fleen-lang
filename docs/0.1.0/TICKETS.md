@@ -1480,7 +1480,11 @@ full-pipeline tests (`schematic_map_entries_resolves_tuple_element_type`,
 `std_map_entries_for_destructuring_compiles`,
 `std_map_entries_supports_tuple_valued_v`) and VM tests
 (`std_map_entries_returns_ordered_pairs_as_tuples`,
-`std_map_entries_of_empty_map_is_empty_array`). B-T09 owns the e2e fixtures.
+`std_map_entries_of_empty_map_is_empty_array`). Bookkeeping re-pins
+(each +39 bytes: a 20-byte name constant + a 19-byte builtin function
+record): the `fleen-compiler/src/codegen/tests.rs` v7 golden, the
+`fleen-vm/tests/std_byte_identity.rs` std probe, and the regenerated
+`tests/fixtures/v3/aggregate.flnc`. B-T09 owns the e2e fixtures.
 
 ### B-T08 — Map-write invalid + valid fixtures
 

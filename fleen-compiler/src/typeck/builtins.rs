@@ -101,6 +101,13 @@ pub struct BuiltinSig {
 ///   `foldr` (0.0.6 T07, D5 — `fold` renamed) / `take` — two type
 ///   variables where needed; each call is expanded inline by `lower`
 ///   (see `InlineIter`), so there is no runtime call.
+/// - `std.map.*` (0.0.11 T05, D3): `get` (`map[K,V], K -> Result<V,
+///   string>`) / `insert` / `remove` (`map[K,V], K[, V] -> map[K,V]`) /
+///   `contains` (`map[K,V], K -> bool`) / `keys` (`map[K,V] -> [K]`) /
+///   `values` (`map[K,V] -> [V]`) / `len` (`map[K,V] -> int`) /
+///   `clone` (`map[K,V] -> map[K,V]`) — two type variables (K, V);
+///   `entries` (0.1.0 B-T07, D17) returns `map[K,V] -> [(K, V)]` in
+///   insertion order.
 ///
 /// `print`: `(string...) -> unit` — 0.0.2 strict string check (PLAN §6).
 /// Non-string arguments report `ArgTypeMismatch` with help `x as string`
