@@ -280,38 +280,36 @@ separately by the read-only-borrow rule. The diagnostic is
 > inconsistency with no principled basis. The `mutable` qualifier is
 > dropped.
 >
-> **Where the check runs (settled here, was undefined).** The original text
-> said "rejected at typeck", but the five non-bare-receiver shapes above
-> never reach typeck: the resolver's `resolve_assign` requires a bare
-> `Expr::Ident` at the head of an index-assign and reports its own
-> `ResolveErrorKind::InvalidAssignmentTarget` ("invalid assignment target")
-> for every other shape — verified for all five, plus the `ref`-parameter
-> case which reports `AssignToRefParam`. So the place check is split by
-> stage, and the card must say so or it will be implemented twice:
-> - **resolver** owns the *shape* verdict (non-bare receiver) — it already
->   rejects it, correctly, for arrays and maps alike, with the generic
->   `InvalidAssignmentTarget`.
-> - **typeck** owns the *two receiver kinds the resolver lets through* —
->   `const m` and a by-value map parameter — which today report the generic
->   `InvalidOperand { op: "index assignment" }`. Both were verified to reach
->   typeck and report exactly that; they are the only work typeck has here.
+> **Where the check runs (settled here, was undefined).** The place check
+> is split by stage, so the card must say so or it will be implemented twice:
+> - **resolver** owns the *shape* verdict. Every non-bare receiver
+>   (`foo()[k]`, `p.m[k]`, `m[k][k2]`, `p.q.r[k]`, `deref_ptr p[k]`,
+>   `deref b[k]`) is resolved into `ExprHir::AssignIndexNonPlace` (receiver
+>   / index / rhs resolved; box and pointer bases included, since
+>   `deref b[k] = v` parses as `deref (b[k])` and arrives as
+>   `Deref(Index(..))`); it never type-checks Ok. A bare binding receiver
+>   stays `AssignIndex` and is a place by construction (`const m` and a
+>   by-value map parameter write normally — immutability is irrelevant,
+>   only place-ness matters). The `ref` parameter base still reports
+>   `AssignToRefParam` here.
+> - **typeck** owns the *map-vs-array verdict* for the receivers the
+>   resolver hands over as `AssignIndexNonPlace`. It types the receiver and
+>   reports `MapIndexAssignNonPlace` when it is a map (or the chained map
+>   read's `Result[map, string]` base), `InvalidAssignmentTarget` otherwise
+>   — all five D14 shapes plus the box base give the map message for a map
+>   receiver and `invalid assignment target` for an array one. Naming the
+>   map rule needs the receiver's type, so this verdict cannot live in the
+>   resolver: a shape test there cannot tell a non-bare **array** base from
+>   a map one (B-T03's attempt mislabelled `a[0][0] = 9` on `[[int]]`,
+>   `deref b[0] = 9`, `deref_ptr p[0] = 9` with the map message while still
+>   missing `p.m[k]` and `mk()[k]`).
 >
-> **Corrected by the B-T03 review.** The bullet above originally had B-T03
-> re-attribute that one `InvalidAssignmentTarget` to
-> `MapIndexAssignNonPlace` *in the resolver*. That cannot work: the resolver
-> has no types, so a shape test cannot tell a non-bare **array** base from a
-> map one. Built that way, it mislabelled three array shapes
-> (`a[0][0] = 9` on `[[int]]`, `deref b[0] = 9`, `deref_ptr p[0] = 9` all
-> reported the map message) while still missing two of the five map shapes
-> (`p.m[k]`, `mk()[k]`). The re-attribution is therefore **withdrawn from
-> B-T03 and returned to typeck** (B-T04): naming the map rule needs the
-> receiver's type. The resolver keeps the generic verdict for every
-> non-bare base, and the split above holds as a *stage* split, not as a
-> diagnostic split.
->
-> This is the stage of the **existing** array index-assign path
-> (`AssignIndex` → `typeck_assign_index` → `ArrSetLocal`/`ArrSetGlobal`),
-> which the map case extends — not a new pipeline.
+> **Corrected by B-T04.** The original text said "rejected at typeck", but
+> the five non-bare-receiver shapes never reach typeck as `AssignIndex`;
+> they arrive as `AssignIndexNonPlace` and are decided by typeck where the
+> receiver's type is known. This extends the existing array index-assign
+> stage (`AssignIndex` → `typeck_assign_index` → `ArrSetLocal`/`ArrSetGlobal`)
+> rather than adding a new pipeline.
 
 ### D15 — No `Result` on write
 

@@ -1332,8 +1332,8 @@
 > note after the bullets; the corrected obligations are those. The card's
 > title also drops `MapValueNotOwned` (it is board A's tuple kind).
 
-- [x] The map-case write checks the target is a **place** (mutable local /
-      mutable global); otherwise `MapIndexAssignNonPlace` (D14).
+- [x] The map-case write checks the target is a **place** (bare local /
+      global binding); otherwise `MapIndexAssignNonPlace` (D14).
       **As-built note (B-T04)**: the place check is the resolver's shape
       rule plus a typeck verdict. The resolver hands every non-bare index
       receiver to typeck as `ExprHir::AssignIndexNonPlace` (receiver /

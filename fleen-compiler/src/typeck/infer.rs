@@ -2104,7 +2104,7 @@ impl TypeChecker {
                 let typed = self.typeck_stmt_expr(expr, None)?;
                 // A top-level expression is never a block tail, so a map
                 // write here is always unobserved (0.1.0 B-T04, D15 rule 2).
-                self.check_map_write_discarded(&typed)?;
+                self.check_map_write_discarded(&typed, true)?;
                 // D10 (0.0.8 T05) applies at the top level too — a
                 // discarded partial is the same typo there.
                 self.check_discarded_partial(&typed)?;
@@ -2477,9 +2477,7 @@ impl TypeChecker {
                 // 0.1.0 B-T04 (D15 rule 2): an unobserved map write is an
                 // error. `has_semi == false` is the demoted block tail —
                 // the one legal map-write statement position.
-                if *has_semi {
-                    self.check_map_write_discarded(&typed_expr)?;
-                }
+                self.check_map_write_discarded(&typed_expr, *has_semi)?;
                 Ok(TypedStmtHir::Expr(Box::new(typed_expr), *has_semi))
             }
             // 0.0.9 T03 (D4): `break` / `continue` — legal only inside a
@@ -2658,10 +2656,17 @@ impl TypeChecker {
     }
 
     /// 0.1.0 B-T04 (D15 rule 2): an unobserved map write — `m[k] = v;` as
-    /// a non-tail statement — is an error. The block-tail statement
-    /// position (no trailing `;`, so `has_semi == false`) is the one legal
-    /// source form left by rules 1 and 2 together.
-    fn check_map_write_discarded(&mut self, typed: &TypedExprHir) -> Result<(), ()> {
+    /// a non-tail statement — is an error. `has_semi == false` is the
+    /// demoted block tail (the one legal map-write statement position left
+    /// by rules 1 and 2 together); `has_semi == true` is a discarded write.
+    fn check_map_write_discarded(
+        &mut self,
+        typed: &TypedExprHir,
+        has_semi: bool,
+    ) -> Result<(), ()> {
+        if !has_semi {
+            return Ok(());
+        }
         if matches!(typed, TypedExprHir::MapIndexAssign { .. }) {
             self.add_error(TypeckErrorKind::MapWriteDiscarded, typed.span());
             return Err(());
