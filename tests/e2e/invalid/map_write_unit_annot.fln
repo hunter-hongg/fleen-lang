@@ -1,0 +1,4 @@
+func main() {
+    m = map { "a" -> 1 };
+    x: unit = m["b"] = 2;
+}

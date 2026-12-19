@@ -1,0 +1,4 @@
+func main() {
+    m = map { "a" -> 1 };
+    n = map { "k" -> m["b"] = 2 };
+}

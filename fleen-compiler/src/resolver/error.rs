@@ -25,11 +25,6 @@ pub enum ResolveErrorKind {
     AssignToImmutable { name: String },
     /// Assignment target is not a simple identifier (e.g., `f() = 1`).
     InvalidAssignmentTarget,
-    /// 0.1.0 B-T03 (D14): a map index-assign whose base is not a place —
-    /// the non-bare-receiver shapes (`mk()[k] = v`, `m[k][k2] = v`, …).
-    /// Same shape verdict as `InvalidAssignmentTarget`, re-attributed at
-    /// the point the receiver is known to be a map access.
-    MapIndexAssignNonPlace,
     /// 0.0.3 V05: a qualified path reached a private item in another module.
     PrivateAccess { item: String, module: String },
     /// 0.0.3 V05: an `import` path named a module with no matching file.
@@ -139,13 +134,6 @@ impl fmt::Display for ResolveErrorKind {
             }
             ResolveErrorKind::InvalidAssignmentTarget => {
                 write!(f, "invalid assignment target")
-            }
-            ResolveErrorKind::MapIndexAssignNonPlace => {
-                write!(
-                    f,
-                    "a map index assignment target must be a place (a bare \
-                     binding); this base is not"
-                )
             }
             ResolveErrorKind::PrivateAccess { item, module } => {
                 write!(

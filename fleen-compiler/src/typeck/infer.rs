@@ -2099,7 +2099,9 @@ impl TypeChecker {
             HirItem::Import(import) => Ok(TypedHirItem::Import(import)),
             HirItem::Decl(decl) => Ok(TypedHirItem::Decl(self.typeck_decl(decl)?)),
             HirItem::Expr(expr) => {
-                let typed = self.typeck_expr(expr, None)?;
+                // A top-level expression is a statement position too, so it
+                // skips the D15 rule-1 guard (see `typeck_stmt_expr`).
+                let typed = self.typeck_stmt_expr(expr, None)?;
                 // D10 (0.0.8 T05) applies at the top level too — a
                 // discarded partial is the same typo there.
                 self.check_discarded_partial(&typed)?;
@@ -2308,16 +2310,6 @@ impl TypeChecker {
 
         // Check if this is an assignment (binding_id already in binding_types)
         if let Some(existing_type) = self.binding_types.get(&var.binding_id) {
-            // 0.1.0 B-T03 (D15 rule 1): a consumed write into an existing
-            // binding — `x = m[k] = v;` — is an error; the write is
-            // statement-only, so its `unit` cannot be stored. The
-            // argument/tail halves are rejected at the call site (the
-            // write's own `None` context cannot see an argument position);
-            // the bare statement is B-T04's rule 2.
-            if matches!(typed_init, TypedExprHir::MapIndexAssign { .. }) {
-                self.add_error(TypeckErrorKind::MapWriteConsumed, typed_init.span());
-                return Err(());
-            }
             // This is an assignment, not a new binding. `ref T` is a
             // distinct type (PLAN §3.3.3): a borrow does not assign to a
             // value binding — write `x = clone s` instead.
@@ -2337,16 +2329,6 @@ impl TypeChecker {
         }
 
         // New binding: add to scope
-        // 0.1.0 B-T03 (D15 rule 1): a consumed map write — `x = m[k] = v;`
-        // where `x` is a *new* binding — is a `MapWriteConsumed`. The write
-        // is statement-only: it produces no value, so binding its (nonexistent)
-        // result is a consumption regardless of whether the binding is new or
-        // existing. The argument/tail halves are rejected at the call site;
-        // the bare statement (`m[k] = v;`) is B-T04's rule 2.
-        if matches!(typed_init, TypedExprHir::MapIndexAssign { .. }) {
-            self.add_error(TypeckErrorKind::MapWriteConsumed, typed_init.span());
-            return Err(());
-        }
         let binding_id = var.binding_id;
         let hir_id = var.hir_id;
         let _ = self.scopes.declare(
@@ -2474,13 +2456,7 @@ impl TypeChecker {
         match stmt {
             StmtHir::Decl(decl) => Ok(TypedStmtHir::Decl(self.typeck_decl(decl.clone())?)),
             StmtHir::Expr(expr, has_semi) => {
-                let typed_expr = self.typeck_expr((**expr).clone(), None)?;
-                // 0.1.0 B-T03 (D15 rule 1): a consumed map write is
-                // rejected where its `unit` flows into a value position —
-                // a declared binding (`x = m[k] = v;` with a non-unit
-                // annotation), a tail expression, or a call argument. The
-                // bare statement (D15 rule 2) stays B-T04's. `None` here
-                // is the statement position itself, so no check fires.
+                let typed_expr = self.typeck_stmt_expr((**expr).clone(), None)?;
                 // A statement's value is discarded; a `Result` may not be
                 // silently dropped (0.0.2's only must-handle rule).
                 if let Type::Result(_, _) = typed_expr.ty() {
@@ -2628,13 +2604,55 @@ impl TypeChecker {
         result
     }
 
-    /// Type check an expression.
+    /// Type check an expression in a **value position**.
     ///
     /// `expected` is a *hint*, not a constraint: it flows only into value
     /// positions where a `Result` constructor can infer from it (function
     /// bodies / branch tails / block tails, annotated binding initializers).
     /// It never replaces the "branches must agree" and operand checks.
+    ///
+    /// Every value position routes through here, so this is where the
+    /// statement-only rule is enforced (0.1.0 B-T03, D15 rule 1): a map
+    /// write has no value to consume, so a `MapIndexAssign` returned from
+    /// any value position is `MapWriteConsumed`. The two *statement*
+    /// positions (a block statement and a top-level item) call
+    /// [`Self::typeck_stmt_expr`] instead, which skips the guard — the bare
+    /// `m[k] = v;` statement is D15 rule 2, owned by B-T04.
     fn typeck_expr(&mut self, expr: ExprHir, expected: Option<&Type>) -> Result<TypedExprHir, ()> {
+        let typed = self.typeck_expr_inner(expr, expected)?;
+        self.check_map_write_consumed(&typed)?;
+        Ok(typed)
+    }
+
+    /// Type check an expression in a **statement position** — the value is
+    /// discarded rather than consumed, so the D15 rule-1 guard does not
+    /// apply (0.1.0 B-T03). Only [`Self::typeck_stmt`] and
+    /// [`Self::typeck_item`] may call this.
+    fn typeck_stmt_expr(
+        &mut self,
+        expr: ExprHir,
+        expected: Option<&Type>,
+    ) -> Result<TypedExprHir, ()> {
+        self.typeck_expr_inner(expr, expected)
+    }
+
+    /// 0.1.0 B-T03 (D15 rule 1): a map write is statement-only, so its
+    /// `unit` value cannot be consumed. The array form is an ordinary
+    /// `unit` expression and stays consumable — the divergence is
+    /// deliberate (PLAN.md D15).
+    fn check_map_write_consumed(&mut self, typed: &TypedExprHir) -> Result<(), ()> {
+        if matches!(typed, TypedExprHir::MapIndexAssign { .. }) {
+            self.add_error(TypeckErrorKind::MapWriteConsumed, typed.span());
+            return Err(());
+        }
+        Ok(())
+    }
+
+    fn typeck_expr_inner(
+        &mut self,
+        expr: ExprHir,
+        expected: Option<&Type>,
+    ) -> Result<TypedExprHir, ()> {
         match expr {
             ExprHir::Int(n, span) => Ok(TypedExprHir::Int(n, span)),
             ExprHir::Float(f, span) => Ok(TypedExprHir::Float(f, span)),
@@ -2922,7 +2940,7 @@ impl TypeChecker {
                 rhs,
                 hir_id,
                 span,
-            } => self.typeck_assign_index(name, binding_id, *index, *rhs, hir_id, span, expected),
+            } => self.typeck_assign_index(name, binding_id, *index, *rhs, hir_id, span),
             ExprHir::StructLit {
                 name,
                 inits,
@@ -4118,16 +4136,6 @@ impl TypeChecker {
         let applied = args.len();
         for (i, arg) in args.into_iter().enumerate() {
             let typed_arg = self.typeck_expr(arg, None)?;
-            // 0.1.0 B-T03 (D15 rule 1): a map write as a call argument is a
-            // consumed write — the call site is the only position that sees
-            // both the write and the consuming context (args typeck with
-            // `None`, so the write's own check cannot tell argument from
-            // bare statement). The array form is an ordinary `unit`
-            // expression and stays legal here.
-            if matches!(typed_arg, TypedExprHir::MapIndexAssign { .. }) {
-                self.add_error(TypeckErrorKind::MapWriteConsumed, typed_arg.span());
-                return Err(());
-            }
             if let Err(e) =
                 Self::unify_arg_ref_aware(&param_types[i], &typed_arg.ty(), i, typed_arg.span())
             {
@@ -4246,12 +4254,6 @@ impl TypeChecker {
         let mut typed_args = Vec::new();
         for (i, arg) in args.into_iter().enumerate() {
             let typed_arg = self.typeck_expr(arg, None)?;
-            // 0.1.0 B-T03 (D15 rule 1): a map write as a call argument is a
-            // consumed write (same check as the user-function call loop).
-            if matches!(typed_arg, TypedExprHir::MapIndexAssign { .. }) {
-                self.add_error(TypeckErrorKind::MapWriteConsumed, typed_arg.span());
-                return Err(());
-            }
             // Fixed: the expected type is the i-th parameter. Variadic: any
             // of the element types — report the mismatch against the first
             // (single-element sets cover the only builtin today).
@@ -4339,12 +4341,6 @@ impl TypeChecker {
         let mut arg_types = Vec::with_capacity(args.len());
         for arg in args {
             let typed_arg = self.typeck_expr(arg, None)?;
-            // 0.1.0 B-T03 (D15 rule 1): same consumed-write check as the
-            // fixed-builtin and user-function call loops.
-            if matches!(typed_arg, TypedExprHir::MapIndexAssign { .. }) {
-                self.add_error(TypeckErrorKind::MapWriteConsumed, typed_arg.span());
-                return Err(());
-            }
             arg_types.push(typed_arg.ty().clone());
             typed_args.push(typed_arg);
         }
@@ -4761,15 +4757,6 @@ impl TypeChecker {
             // re-checks every argument.
             let arg_expected = skeleton_expected(sk, &params);
             let typed = self.typeck_expr(arg, arg_expected.as_ref())?;
-            // 0.1.0 B-T03 (D15 rule 1): a map write as a call argument is
-            // a consumed write — the call site is the only position that
-            // sees both the write and the consuming context (args are
-            // typed with `None`, so the write's own check cannot tell
-            // argument from bare statement).
-            if matches!(typed, TypedExprHir::MapIndexAssign { .. }) {
-                self.add_error(TypeckErrorKind::MapWriteConsumed, typed.span());
-                return Err(());
-            }
             if let Err(e) = bind_ctor_params(sk, &typed.ty(), &mut params, typed.span()) {
                 self.add_error(e.kind, e.span);
                 return Err(());
@@ -5757,7 +5744,6 @@ impl TypeChecker {
         rhs: ExprHir,
         hir_id: HirId,
         span: Span,
-        expected: Option<&Type>,
     ) -> Result<TypedExprHir, ()> {
         let obj_ty = self.lookup_type(&name, span)?;
 
@@ -5796,16 +5782,12 @@ impl TypeChecker {
                 return Err(());
             }
             self.reject_bare_owned_arg(&typed_rhs, typed_rhs.span())?;
-            // 0.1.0 B-T03 (D15 rule 1): the write is statement-only. A
-            // declared non-unit annotation on the consuming binding
-            // (`x: int = m[k] = v;`) is a consumption — the bare
-            // statement position (`None`) and a `unit` annotation stay
-            // legal. The argument/tail cases are rejected at the call site
-            // by the `MapIndexAssign` marker check; B-T04 owns rule 2.
-            if !matches!(expected, None | Some(Type::Unit)) {
-                self.add_error(TypeckErrorKind::MapWriteConsumed, span);
-                return Err(());
-            }
+            // The node is produced unconditionally; whether the write's
+            // `unit` value may be consumed is decided by position, in
+            // `typeck_expr`'s guard (0.1.0 B-T03, D15 rule 1). Deciding it
+            // here from `expected` would only see the *annotation* of a
+            // value position, never an argument, a literal element or a
+            // tail — the leaks this guard closes.
             return Ok(TypedExprHir::MapIndexAssign {
                 name,
                 binding_id,

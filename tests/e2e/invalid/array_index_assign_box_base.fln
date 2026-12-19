@@ -1,0 +1,4 @@
+func main() {
+    b = box [1, 2];
+    deref b[0] = 9;
+}

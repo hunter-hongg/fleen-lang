@@ -1281,6 +1281,50 @@
 > B-T04's** (see D15's correction in PLAN.md); it is not inherited, because
 > `typeck_stmt` discards a statement's `unit` without a look.
 
+> **As-built (2026-02-14)** — the rule-1 guard landed as a *positional*
+> check, not a per-site one. The first cut repeated a
+> `matches!(… MapIndexAssign …)` test at six call sites (two binding
+> paths, three call-argument loops, the enum-constructor loop) and still
+> missed every value position those sites do not own. It now lives in one
+> place: `typeck_expr` wraps the checker and rejects a `MapIndexAssign`
+> result, while `typeck_stmt_expr` (used only by `typeck_stmt` and
+> `typeck_item`) is the statement position that skips the guard. Any new
+> value position is covered by construction.
+>
+> **The resolver re-attribution was withdrawn.** The first cut moved
+> `InvalidAssignmentTarget` → `MapIndexAssignNonPlace` in `resolve_assign`
+> via a shape test (`map_access_kind`). The resolver has no types, so that
+> test also fired on non-bare **array** bases: `a = [[1, 2]]; a[0][0] = 9;`,
+> `deref b[0] = 9;` and `deref_ptr p[0] = 9;` all reported the map message
+> instead of `invalid assignment target` — a regression pinned by no
+> fixture. It was also incomplete in the other direction (2 of 5 D14
+> shapes: `p.m["b"]` and `mk()["b"]` still fell through to the generic
+> message). The resolver now keeps the generic verdict for every non-bare
+> base, and the three array shapes have fixtures
+> (`array_index_assign_{nested,box_base,ptr_base}`). The map-specific
+> diagnostic is left to a stage that knows the receiver's type — see
+> B-T04.
+>
+> **D15 rule-1 fixtures** (`tests/e2e/invalid/`): `map_write_consumed`,
+> `map_write_call_arg`, `map_write_tuple_elem`, `map_write_array_elem`,
+> `map_write_map_value`, `map_write_struct_init`, `map_write_box`,
+> `map_write_unit_annot` (all `MapWriteConsumed`), plus
+> `map_write_tail_int` (a declared `int` return — `type mismatch`).
+> `map_write_unit_annot` records the corrected rule: `x: unit = m[k] = v;`
+> is a consumption too, so the old `expected`-based test (which let a
+> `unit` annotation through) was wrong and is gone.
+>
+> **Still open for B-T04**: the bare `m[k] = v;` statement. Three shapes
+> reach lower and report `unsupported feature: map write lowering
+> (MapSet)` today — the bare statement, an assignment-shaped block tail
+> (`{ m[k] = v }`, which the parser demotes to a statement), and an
+> `if`-arm tail. That is rule 2, not a rule-1 leak.
+>
+> **`AsyncGlobalWrite` in the map branch is parity, not creep**: the array
+> path already rejects a global element write inside an async body
+> (`in_async_context` + `global_ids`), and 0.0.4 D5's borrow-free async
+> rule applies to a global map identically.
+
 ### B-T04 — Typeck: place check + the statement-only rule
 
 > **Superseded wording (B-T01)**: two bullets below were written against
@@ -1290,6 +1334,11 @@
 
 - [ ] The map-case write checks the target is a **place** (mutable local /
       mutable global); otherwise `MapIndexAssignNonPlace` (D14).
+      **As-built note (B-T03)**: the diagnostic currently lives *only* in
+      the resolver as the generic `InvalidAssignmentTarget`, for arrays and
+      maps alike — B-T03's attempt to split it there was withdrawn (no
+      types at that stage; it mislabelled three array shapes). Re-attributing
+      it needs the receiver's type, i.e. this card.
 - [ ] The value-slot rule extends to the write: `Future` / `channel` /
       `ptr` values are `MapValueNotOwned` (D16).
 - [ ] The key type is re-checked against the whitelist (the write cannot
@@ -1306,12 +1355,17 @@
 >   The non-bare-receiver shapes (`foo()[k]`, `p.m[k]`, `m[k][k2]`,
 >   `p.q.r[k]`, `deref_ptr p[k]`) never reach typeck — the resolver's
 >   `resolve_assign` requires a bare `Expr::Ident` and reports
->   `InvalidAssignmentTarget` first (all five probed); B-T03 re-attributes
->   that one diagnostic to `MapIndexAssignNonPlace`. What is genuinely
->   typeck's here is the **two receiver kinds the resolver lets through**
->   (`const m` and a by-value map parameter), which report the generic
+>   `InvalidAssignmentTarget` first (all five probed). **Corrected by the
+>   B-T03 review**: B-T03 was to re-attribute that one diagnostic to
+>   `MapIndexAssignNonPlace` in the resolver, but the resolver has no types,
+>   so it cannot tell a non-bare *array* base from a map one — built that
+>   way it mislabelled three array shapes and still missed two of the five
+>   map shapes. The re-attribution is **this card's** work and needs the
+>   receiver's type. What is genuinely typeck's here is those five shapes
+>   plus the **two receiver kinds the resolver lets through** (`const m`
+>   and a by-value map parameter), which report the generic
 >   `InvalidOperand { op: "index assignment" }` today — both probed. Do not
->   re-derive place-ness in typeck; reuse the resolver's verdict.
+>   re-derive place-ness in typeck; reuse the resolver's shape verdict.
 > - **Bullet 2, `MapValueNotOwned`** — wrong diagnostic for the non-tuple
 >   case. `MapValueNotOwned` is the **tuple** rule (board A D9). A bare
 >   `Future` / `channel` / `ptr` in `V` reports `FutureNotStorable` /

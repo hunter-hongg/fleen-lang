@@ -1782,7 +1782,7 @@ impl Resolver {
             Expr::Deref(inner, span) => match *inner {
                 Expr::Ident(name, _) => (AssignTarget::Deref(name), span),
                 other => {
-                    self.add_error(self.invalid_target_kind(&other), other.span());
+                    self.add_error(ResolveErrorKind::InvalidAssignmentTarget, other.span());
                     return Err(());
                 }
             },
@@ -1793,7 +1793,7 @@ impl Resolver {
             Expr::DerefPtr(inner, span) => match *inner {
                 Expr::Ident(name, _) => (AssignTarget::DerefPtr(name), span),
                 other => {
-                    self.add_error(self.invalid_target_kind(&other), other.span());
+                    self.add_error(ResolveErrorKind::InvalidAssignmentTarget, other.span());
                     return Err(());
                 }
             },
@@ -1806,7 +1806,7 @@ impl Resolver {
                 match *obj {
                     Expr::Ident(name, _) => (AssignTarget::Field { obj: name, field }, span),
                     other => {
-                        self.add_error(self.invalid_target_kind(&other), other.span());
+                        self.add_error(ResolveErrorKind::InvalidAssignmentTarget, other.span());
                         return Err(());
                     }
                 }
@@ -1817,29 +1817,25 @@ impl Resolver {
             // the invalid-target case below. Bounds are a runtime concern;
             // the parser only checked the shape.
             //
-            // 0.1.0 board B (B-T03, D14): when the base is a *map access*
-            // (`mk()[k]`, `p.m[k]`, `m[k][k2]`, `p.q.r[k]`, `deref_ptr p[k]`),
-            // the same shape verdict is re-attributed to
-            // `MapIndexAssignNonPlace` — a bare map-binding base is legal
-            // (D14: place-ness, not mutability), so the generic message
-            // would misdescribe the rule the user hit.
+            // The verdict is deliberately the *generic* one, arrays and
+            // maps alike: the resolver has no types, so it cannot tell
+            // `a[0][0] = v` from `m[k][k2] = v` (`Deref`/`DerefPtr`/`Field`
+            // chains are equally type-blind). Naming the map rule here
+            // would mislabel every non-bare *array* base — see PLAN.md D14's
+            // correction; the map-specific diagnostic belongs to a stage
+            // that knows the receiver's type (B-T04's typeck place check).
             Expr::Index(obj, idx, span) => match *obj {
                 Expr::Ident(name, _) => {
                     let index = Box::new(self.resolve_expr(*idx)?);
                     (AssignTarget::Index { obj: name, index }, span)
                 }
                 other => {
-                    let kind = if self.map_access_kind(&other).is_some() {
-                        ResolveErrorKind::MapIndexAssignNonPlace
-                    } else {
-                        ResolveErrorKind::InvalidAssignmentTarget
-                    };
-                    self.add_error(kind, other.span());
+                    self.add_error(ResolveErrorKind::InvalidAssignmentTarget, other.span());
                     return Err(());
                 }
             },
             other => {
-                self.add_error(self.invalid_target_kind(&other), other.span());
+                self.add_error(ResolveErrorKind::InvalidAssignmentTarget, other.span());
                 return Err(());
             }
         };
@@ -1928,34 +1924,6 @@ impl Resolver {
                 hir_id: self.next_hir_id(),
                 span: Span::new(span.file, span.start, rhs_span.end),
             }),
-        }
-    }
-
-    /// The invalid-target diagnostic for a non-bare assignment LHS base
-    /// (0.1.0 B-T03): when the base is a map access, the shape verdict is
-    /// re-attributed to `MapIndexAssignNonPlace` (D14) — the user hit the
-    /// map place rule, not the generic one-level rule.
-    fn invalid_target_kind(&self, base: &Expr) -> ResolveErrorKind {
-        if self.map_access_kind(base).is_some() {
-            ResolveErrorKind::MapIndexAssignNonPlace
-        } else {
-            ResolveErrorKind::InvalidAssignmentTarget
-        }
-    }
-
-    /// Whether `e` is an expression whose value is a map access — either a
-    /// direct `m[k]` (the map form of `index_suffix`, 0.0.11 D4) or a chain
-    /// of them (`deref_ptr m[k]`, `m[k].f`, …). The receiver of a non-bare
-    /// index-assign is checked against this so the diagnostic names the
-    /// map place rule (B-T03); a non-map base keeps the generic
-    /// `InvalidAssignmentTarget`. The receiver's *type* is typeck's
-    /// business — this is a shape test only.
-    fn map_access_kind(&self, e: &Expr) -> Option<()> {
-        match e {
-            Expr::Index(..) => Some(()),
-            Expr::Field(obj, _) => self.map_access_kind(obj),
-            Expr::Deref(inner, _) | Expr::DerefPtr(inner, _) => self.map_access_kind(inner),
-            _ => None,
         }
     }
 

@@ -1,0 +1,5 @@
+struct S { x: int }
+func main() {
+    m = map { "a" -> 1 };
+    s = S { x: m["b"] = 2 };
+}

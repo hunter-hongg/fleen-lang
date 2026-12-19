@@ -915,8 +915,12 @@ pub enum TypedExprHir {
     /// `m[k] = <expr>` on a `map[K, V]` (0.1.0 board B, B-T03; D13–D16).
     /// A **marker node**: typeck fully types it (key against `K`, value
     /// against `V`), but it produces no value (D15 — statement-only) and
-    /// B-T05/B-T06 lower it to `MapSet`. It never reaches lower in this
-    /// state; a `MapIndexAssign` arriving there is a compiler bug.
+    /// B-T05/B-T06 lower it to `MapSet`. Until that lowering exists a
+    /// `MapIndexAssign` reaching lower is reported as
+    /// `UnsupportedFeature { feature: "map write lowering (MapSet)" }` —
+    /// a not-yet-implemented stage, not a pipeline bug. The D15 rule-1
+    /// guard in `typeck_expr` keeps every *value* position from reaching
+    /// here; the bare statement (rule 2) still does, until B-T04.
     MapIndexAssign {
         name: String,
         binding_id: BindingId,

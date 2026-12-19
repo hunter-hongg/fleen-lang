@@ -1343,8 +1343,9 @@ impl<'a> FnBodyCx<'a> {
     ) -> Result<(), LowerError> {
         match expr {
             // 0.1.0 B-T03: the map write is a typeck marker node with no
-            // opcode until B-T05/B-T06 encode `MapSet` — reaching lower
-            // means a pipeline bug, not a user error.
+            // opcode until B-T05/B-T06 encode `MapSet`. Reaching here is the
+            // not-yet-implemented stage, reported as such — a bare
+            // `m[k] = v;` statement still arrives until B-T04's rule 2 lands.
             TypedExprHir::MapIndexAssign { .. } => {
                 return Err(LowerError::new(
                     LowerErrorKind::UnsupportedFeature {

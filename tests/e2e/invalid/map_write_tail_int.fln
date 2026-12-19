@@ -1,0 +1,5 @@
+func f(): int {
+    m = map { "a" -> 1 };
+    m["b"] = 2
+}
+func main() { }

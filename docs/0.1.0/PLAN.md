@@ -289,14 +289,25 @@ separately by the read-only-borrow rule. The diagnostic is
 > case which reports `AssignToRefParam`. So the place check is split by
 > stage, and the card must say so or it will be implemented twice:
 > - **resolver** owns the *shape* verdict (non-bare receiver) — it already
->   rejects it, correctly, for arrays and maps alike. B-T03 **re-attributes**
->   that one `InvalidAssignmentTarget` to `MapIndexAssignNonPlace` at the
->   point where it knows the receiver is a map, rather than re-detecting the
->   shape in typeck.
+>   rejects it, correctly, for arrays and maps alike, with the generic
+>   `InvalidAssignmentTarget`.
 > - **typeck** owns the *two receiver kinds the resolver lets through* —
 >   `const m` and a by-value map parameter — which today report the generic
 >   `InvalidOperand { op: "index assignment" }`. Both were verified to reach
 >   typeck and report exactly that; they are the only work typeck has here.
+>
+> **Corrected by the B-T03 review.** The bullet above originally had B-T03
+> re-attribute that one `InvalidAssignmentTarget` to
+> `MapIndexAssignNonPlace` *in the resolver*. That cannot work: the resolver
+> has no types, so a shape test cannot tell a non-bare **array** base from a
+> map one. Built that way, it mislabelled three array shapes
+> (`a[0][0] = 9` on `[[int]]`, `deref b[0] = 9`, `deref_ptr p[0] = 9` all
+> reported the map message) while still missing two of the five map shapes
+> (`p.m[k]`, `mk()[k]`). The re-attribution is therefore **withdrawn from
+> B-T03 and returned to typeck** (B-T04): naming the map rule needs the
+> receiver's type. The resolver keeps the generic verdict for every
+> non-bare base, and the split above holds as a *stage* split, not as a
+> diagnostic split.
 >
 > This is the stage of the **existing** array index-assign path
 > (`AssignIndex` → `typeck_assign_index` → `ArrSetLocal`/`ArrSetGlobal`),

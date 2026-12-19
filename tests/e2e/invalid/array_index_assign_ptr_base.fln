@@ -1,0 +1,5 @@
+func main() {
+    a = [1, 2];
+    p = addr a;
+    deref_ptr p[0] = 9;
+}
