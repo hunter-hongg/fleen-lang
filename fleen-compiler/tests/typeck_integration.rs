@@ -64,11 +64,15 @@ fn typeck_invalid_files() {
                 ),
                 Err(errs) => errs,
             };
-            if let Some(expected) = expected_error_kind(&source) {
+            for expected in expected_errors(&source, &path) {
+                let found = errs
+                    .iter()
+                    .filter(|e| format!("{:?}", e.kind).starts_with(expected.kind))
+                    .count();
                 assert!(
-                    errs.iter()
-                        .any(|e| format!("{:?}", e.kind).starts_with(expected)),
-                    "Expected {expected} for {} but got {errs:?}",
+                    expected.satisfied_by(found),
+                    "Expected {} for {} but got {errs:?}",
+                    expected.describe(),
                     path.display()
                 );
             }
@@ -78,16 +82,68 @@ fn typeck_invalid_files() {
     assert!(checked > 0, "no invalid test files found");
 }
 
-/// Optional `// expect-typeck: <Kind>` directive; when present, at least one
-/// reported error must be that `TypeckErrorKind` variant (matched by its
-/// `Debug` name). Fixtures without the directive only assert failure.
-fn expected_error_kind(source: &str) -> Option<&str> {
-    source.lines().find_map(|line| {
-        line.trim()
-            .strip_prefix("// expect-typeck:")
-            .map(str::trim)
-            .filter(|kind| !kind.is_empty())
-    })
+/// How many errors one `// expect-typeck:` directive requires.
+enum ExpectedCount {
+    /// The bare form: at least one error of that kind.
+    AtLeastOne,
+    /// The `x <N>` form: exactly `N` errors of that kind.
+    Exactly(usize),
+}
+
+/// One `// expect-typeck:` directive, in source order.
+///
+/// `// expect-typeck: <Kind>` asserts **at least one** reported error is that
+/// `TypeckErrorKind` variant (matched by its `Debug` name, so a kind with
+/// fields matches on its prefix). `// expect-typeck: <Kind> x <N>` asserts
+/// **exactly N** — for the fixtures that pin a diagnostic count (D16's
+/// "more than once per bad `V`"). Every directive must hold; a fixture
+/// without one only asserts that typeck fails.
+struct ExpectedError<'a> {
+    kind: &'a str,
+    count: ExpectedCount,
+}
+
+impl ExpectedError<'_> {
+    fn satisfied_by(&self, found: usize) -> bool {
+        match self.count {
+            ExpectedCount::AtLeastOne => found > 0,
+            ExpectedCount::Exactly(n) => found == n,
+        }
+    }
+
+    fn describe(&self) -> String {
+        match self.count {
+            ExpectedCount::AtLeastOne => self.kind.to_string(),
+            ExpectedCount::Exactly(n) => format!("{n}× {}", self.kind),
+        }
+    }
+}
+
+fn expected_errors<'a>(source: &'a str, path: &Path) -> Vec<ExpectedError<'a>> {
+    source
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("// expect-typeck:")
+                .map(str::trim)
+                .filter(|directive| !directive.is_empty())
+        })
+        .map(|directive| match directive.rsplit_once(" x ") {
+            Some((kind, count)) => ExpectedError {
+                kind,
+                count: ExpectedCount::Exactly(count.parse().unwrap_or_else(|_| {
+                    panic!(
+                        "bad count in `// expect-typeck: {directive}` at {}",
+                        path.display()
+                    )
+                })),
+            },
+            None => ExpectedError {
+                kind: directive,
+                count: ExpectedCount::AtLeastOne,
+            },
+        })
+        .collect()
 }
 
 #[test]

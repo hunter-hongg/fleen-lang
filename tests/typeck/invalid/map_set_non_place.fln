@@ -1,0 +1,36 @@
+// 0.1.0 board B (B-T08, D14): a map write needs a **place** receiver — a
+// bare local or global binding. Every non-bare receiver shape is rejected
+// with `MapIndexAssignNonPlace`: the resolver hands each one to typeck as
+// `AssignIndexNonPlace`, and typeck reports the map-specific verdict once
+// it knows the receiver's type (B-T04's as-built note). An array receiver
+// on the same shapes keeps the generic `invalid assignment target`
+// (`tests/e2e/invalid/array_index_assign_*`).
+//
+// D14's rule — and its correction, that a write does not rebind so
+// immutability is irrelevant — is stated once in
+// `tests/typeck/valid/map_set_place_receivers.fln`; the legal receivers are
+// pinned there.
+struct Inner { r: map<string, int> }
+struct Outer { q: Inner }
+
+struct P { m: map<string, int> }
+
+func mk(): map<string, int> = map { "a" -> 1 }
+
+// `main` is `unsafe` so the pointer-base shape can call `ptr_base` without
+// adding an unrelated `UnsafeCallOutsideUnsafe` to the count.
+unsafe func main() {
+    mm = map { "a" -> map { "b" -> 1 } };
+    mm["a"]["b"] = 2;
+    p = P { m: map { "a" -> 1 } };
+    p.m["a"] = 2;
+    o = Outer { q: Inner { r: map { "a" -> 1 } } };
+    o.q.r["a"] = 2;
+    mk()["a"] = 2;
+    b = box map { "a" -> 1 };
+    deref b["a"] = 2;
+    m = map { "a" -> 1 };
+    raw = addr m;
+    deref_ptr raw["a"] = 2;
+}
+// expect-typeck: MapIndexAssignNonPlace x 6

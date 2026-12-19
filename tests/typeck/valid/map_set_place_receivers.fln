@@ -1,0 +1,29 @@
+// 0.1.0 board B (B-T08, D14): the receivers a map write accepts are
+// **places** — a bare local, a global, and a by-value parameter. A write
+// does not rebind its target, so immutability is irrelevant: `const m`
+// writes exactly like the array and struct element/field forms do (D14's
+// correction; the array precedent is pinned by
+// `tests/e2e/invalid/array_index_assign_*`'s legal counterpart).
+//
+// The non-bare shapes are `tests/typeck/invalid/map_set_non_place.fln`.
+// The legal source form is the demoted block tail (`{ m[k] = v }`); the `;`
+// statement and every value position are the invalid pair in
+// `map_set_value_discarded.fln`.
+const g = map { "g" -> 1 };
+
+func write_global() {
+    { g["h"] = 2 }
+}
+
+func by_value_param(m: map<string, int>) {
+    { m["b"] = 2 }
+}
+
+func main() {
+    const m = map { "a" -> 1 };
+    { m["b"] = 2 };
+    // A fresh map transfers naturally (the owned-argument rule); `m` above
+    // stays readable because a write does not consume its target.
+    by_value_param(map { "a" -> 1 });
+    write_global();
+}

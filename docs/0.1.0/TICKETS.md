@@ -20,8 +20,9 @@
 > the 0.0.9 joint-coverage matrix, closing the one regression the feature
 > introduced; A-T16 landed the `for` loop-variable pattern slot, so the
 > `for (k, v)` head B-T09 needs exists). **Board A (A-T01–A-T16) is
-> complete** — board B is through B-T07 (B-T01 and B-T02 are recap cards);
-> B-T08 is the next card.
+> complete** — board B is through B-T08 (B-T01 and B-T02 are recap cards;
+> B-T08 is the fixture pin for the write feature B-T03–B-T07 implemented);
+> B-T09 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1488,22 +1489,71 @@ record): the `fleen-compiler/src/codegen/tests.rs` v7 golden, the
 
 ### B-T08 — Map-write invalid + valid fixtures
 
-- [ ] `tests/typeck/invalid/map_set_non_place.fln`
+- [x] `tests/typeck/invalid/map_set_non_place.fln`
       (`MapIndexAssignNonPlace` — the two typeck-visible receivers only:
       `const m` and a by-value map parameter; the resolver-stage shapes
       belong to B-T03's resolver fixture).
-- [ ] `tests/typeck/invalid/map_set_value_discarded.fln`
+      **Corrected by the as-built note**: the pre-correction D14 that this
+      bullet quotes has it inverted. `const m` and a by-value map parameter
+      are **places** and write legally (pinned by
+      `tests/typeck/valid/map_set_place_receivers.fln`); the fixture pins
+      D14's six non-bare shapes instead.
+- [x] `tests/typeck/invalid/map_set_value_discarded.fln`
       (`MapIndexAssignValueDiscarded`-style: the bare `m[k] = v;`
       statement, D15 rule 2 / B-T04) **and** the consumed
       `x = m[k] = v;` form (D15 rule 1 / B-T03) — the pair is what pins
       "statement-only" as exactly one legal source form.
-- [ ] The `V`-slot fixture must **not** expect `MapValueNotOwned` for a
+- [x] The `V`-slot fixture must **not** expect `MapValueNotOwned` for a
       bare `channel` value — that is board A's tuple kind. Use the
       existing storable set (`ChannelNotStorable`), and state the
       expected **count** (2× at an annotated local, per B-T01's probe).
-- [ ] `tests/e2e/valid/map_mutable.fln` + `.expected`: upsert overwrite,
+- [x] `tests/e2e/valid/map_mutable.fln` + `.expected`: upsert overwrite,
       upsert insert, insertion-order preservation observable through
       `std.map.keys`.
+
+**As-built (2026-12-20)**: five fixtures plus one harness extension; no
+compiler or VM change (B-T01–B-T07 already implemented the feature, so
+this card is the pin, not the work).
+
+- **Bullet 1's receiver list is the pre-correction D14 and is inverted by
+  it.** `const m` and a by-value map parameter are **places** — a write
+  does not rebind, so immutability is irrelevant — and they write legally
+  (probed; pinned by `tests/typeck/valid/map_set_place_receivers.fln`,
+  which also covers a global place). The receivers that *are*
+  `MapIndexAssignNonPlace` are the **six** non-bare shapes D14 names
+  (`PLAN.md` D14, and its `Corrected by B-T04` note): `m[k][k2]`,
+  `p.m[k]`, `p.q.r[k]`, `mk()[k]`, `deref b[k]`, `deref_ptr p[k]`. The
+  fixture pins all six (`x 6`, probed: six map diagnostics and nothing
+  else), so the resolver-stage re-attribution B-T03 withdrew is not
+  re-attempted here.
+- **Harness**: `fleen-compiler/tests/typeck_integration.rs` read only the
+  *first* `// expect-typeck:` directive and only "at least one". It now
+  collects every directive and supports an exact count
+  (`// expect-typeck: <Kind> x <N>`), which is what makes the
+  `map_set_value_discarded` pair (both kinds in one file) and D16's count
+  assertable at all. Verified live: flipping the channel fixture's count
+  to 3 fails with "Expected 3× ChannelNotStorable …".
+- **D16 kind and count**: the `V`-slot fixture reports
+  `ChannelNotStorable` (never `MapValueNotOwned` — that is board A's tuple
+  kind, judged before the seal). It pins **both** shapes B-T01 probed, each
+  at 2×: a `map<int, channel<int>>` parameter and an annotated local, four
+  in total. The local is not written — a failed annotation drops the
+  binding, so a write there adds the `undefined variable` cascade that
+  `x: int = "s"` produces too (probed) — and the total being exactly four
+  is what makes "the write site adds no check of its own" checkable.
+- **`map_set_value_discarded`** carries the pair: `m["b"] = 2;` as a
+  statement (`MapWriteDiscarded`, D15 rule 2) and `x = m["c"] = 3;`
+  (`MapWriteConsumed`, D15 rule 1) — one directive each, so relaxing
+  either rule breaks the fixture.
+- **`map_mutable.fln`** observes the write through `std.map.len` /
+  `std.map.keys` / a keyed read. The literal is seeded out of sorted order
+  (`map { "c" -> 1, "a" -> 2 }`) so `keys=c,a,b` pins insertion order
+  rather than agreeing with a sorted `keys` by luck; the present-key
+  overwrite keeps its position, the absent-key insert appends, a `const`
+  local and a by-value parameter write too, and the global path
+  (`MapSetGlobal`) is exercised alongside `map_write.fln`'s deeper cover.
+  The legal source form is the demoted block tail throughout — the `;`
+  statement is the invalid pair's shape.
 
 ### B-T09 — `for (k, v)` valid e2e (depends on A-T12, A-T16)
 

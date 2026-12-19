@@ -1,0 +1,54 @@
+// 0.1.0 board B (B-T08, D13/D14): the legal map write — a demoted block
+// tail (`{ m[k] = v }`, no value consumed, no trailing `;` discarded).
+//
+// Upsert (D13): a present key overwrites in place, an absent key appends at
+// the tail, so `std.map.keys` shows the insertion order (0.0.11 D8) with the
+// overwritten key still in its original position. A write does not consume
+// its target, so the same binding stays readable afterwards. D14's place
+// rule and its `const` correction are stated once in
+// `tests/typeck/valid/map_set_place_receivers.fln`.
+import std.map;
+
+const g = map { "g1" -> 1 };
+
+func show(r: Result[int, string], k: string) {
+    choose move r {
+        when Ok(v) { print("get ", k, "=", v as string) }
+        when Err(e) { print("err ", k, "=", e) }
+    };
+}
+
+// A by-value map parameter is a place: the write reaches the map the caller
+// transferred, and the parameter stays readable.
+func write_param(m: map<string, int>) {
+    { m["p"] = 7 }
+    show(m["p"], "p");
+}
+
+func main() {
+    // The literal is deliberately NOT in sorted order: `keys=c,a,b` is
+    // insertion order only (a sorted `keys` would print `a,b,c`).
+    m = map { "c" -> 1, "a" -> 2 };
+    { m["a"] = 20 };        // present  -> overwrite, position kept
+    { m["b"] = 3 };         // absent   -> append at the tail
+    { m["a"] = 200 };       // overwrite again, still position 1
+    print("len=", std.map.len(m) as string);
+    ks = std.map.keys(m);
+    print("keys=", ks[0], ",", ks[1], ",", ks[2]);
+    show(m["a"], "a");
+    show(m["b"], "b");
+    show(m["c"], "c");
+
+    // The same write through a `const` binding: a write does not rebind, so
+    // immutability is irrelevant (D14's correction).
+    const c = map { "x" -> 1 };
+    { c["y"] = 2 };
+    print("clen=", std.map.len(c) as string);
+
+    // A global place lowers to `MapSetGlobal` — covered in depth by
+    // `map_write.fln`; here it shows the same upsert on the same map.
+    { g["g2"] = 2 };
+    print("glen=", std.map.len(g) as string);
+
+    write_param(map { "q" -> 1 });
+}

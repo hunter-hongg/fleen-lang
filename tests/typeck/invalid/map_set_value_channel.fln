@@ -1,0 +1,29 @@
+// 0.1.0 board B (B-T08, D16): the `V`-slot ownership rule extends to the
+// write — but the write site adds **no new check**, because a write's
+// target has a type by definition and the annotation already seals every
+// map type position (D16's correction).
+//
+// The diagnostic is the existing storable set, not `MapValueNotOwned`:
+// that kind is board A's tuple rule (a tuple in `V` must have every
+// element Copy) and is judged *before* the seal, so a tuple spelling would
+// report it instead (`tests/typeck/invalid/tuple_owned_in_map.fln`). A
+// bare `channel` reports `ChannelNotStorable`.
+//
+// The count is the point (B-T01's probe): each `map[K, V]` type position
+// reports the seal **twice** — never once per bad `V`. Two positions
+// appear here, so the fixture pins **2× parameter + 2× annotated local =
+// 4×**, which is what makes "the write adds nothing" checkable: a
+// write-site check would push the total past four.
+func write_into_param(m: map<int, channel<int>>) {
+    { m[1] = channel<int>(0) }
+}
+
+func main() {
+    // The annotated-local position (2×) is pinned here, the parameter
+    // position (2×) above. The local is deliberately not written: a failed
+    // annotation drops the binding, so writing into it would add the
+    // unrelated `undefined variable` cascade that `x: int = "s"` also
+    // produces.
+    local: map<int, channel<int>> = map {};
+}
+// expect-typeck: ChannelNotStorable x 4
