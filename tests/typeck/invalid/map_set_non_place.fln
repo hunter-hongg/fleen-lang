@@ -17,8 +17,9 @@ struct P { m: map<string, int> }
 
 func mk(): map<string, int> = map { "a" -> 1 }
 
-// `main` is `unsafe` so the pointer-base shape can call `ptr_base` without
-// adding an unrelated `UnsafeCallOutsideUnsafe` to the count.
+// `main` is `unsafe` so the pointer-base shape (`addr m` / `deref_ptr
+// raw["a"] = 2`) can run without adding an unrelated `UnsafeCallOutsideUnsafe`
+// to the count.
 unsafe func main() {
     mm = map { "a" -> map { "b" -> 1 } };
     mm["a"]["b"] = 2;

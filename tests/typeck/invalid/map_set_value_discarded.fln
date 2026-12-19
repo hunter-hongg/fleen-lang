@@ -1,12 +1,12 @@
 // 0.1.0 board B (B-T08, D15): the map write is statement-only, and
 // "statement-only" is two rules that leave exactly one legal source form —
-// the demoted block tail (`{ m[k] = v }`, no trailing `;`).
+// the demoted block tail (a bare `{ m[k] = v }` with no outer `;`).
 //
 // 1. A **consumed** write is an error (`MapWriteConsumed`, B-T03): the
 //    write has no value, so no value position may take one. Here the
 //    binding initializer is the consumer.
 // 2. An **unobserved** write is also an error (`MapWriteDiscarded`,
-//    B-T04): `m[k] = v;` as a statement drops the write itself.
+//    B-T04): bare `m[k] = v;` as a statement drops the write itself.
 //
 // Both shapes appear in one file so the pair is pinned together; neither
 // may be relaxed into the other.

@@ -105,17 +105,11 @@ struct ExpectedError<'a> {
 
 impl ExpectedError<'_> {
     fn satisfied_by(&self, found: usize) -> bool {
-        match self.count {
-            ExpectedCount::AtLeastOne => found > 0,
-            ExpectedCount::Exactly(n) => found == n,
-        }
+        self.count.satisfied(found)
     }
 
     fn describe(&self) -> String {
-        match self.count {
-            ExpectedCount::AtLeastOne => self.kind.to_string(),
-            ExpectedCount::Exactly(n) => format!("{n}× {}", self.kind),
-        }
+        format!("{} {}", self.count.describe(), self.kind)
     }
 }
 
@@ -144,6 +138,22 @@ fn expected_errors<'a>(source: &'a str, path: &Path) -> Vec<ExpectedError<'a>> {
             },
         })
         .collect()
+}
+
+impl ExpectedCount {
+    fn satisfied(&self, found: usize) -> bool {
+        match self {
+            ExpectedCount::AtLeastOne => found > 0,
+            ExpectedCount::Exactly(n) => found == *n,
+        }
+    }
+
+    fn describe(&self) -> String {
+        match self {
+            ExpectedCount::AtLeastOne => String::new(),
+            ExpectedCount::Exactly(n) => format!("{n}× "),
+        }
+    }
 }
 
 #[test]

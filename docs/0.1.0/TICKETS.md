@@ -21,7 +21,7 @@
 > introduced; A-T16 landed the `for` loop-variable pattern slot, so the
 > `for (k, v)` head B-T09 needs exists). **Board A (A-T01–A-T16) is
 > complete** — board B is through B-T08 (B-T01 and B-T02 are recap cards;
-> B-T08 is the fixture pin for the write feature B-T03–B-T07 implemented);
+> B-T08 is the fixture pin for the write feature B-T03–B-T06 implemented);
 > B-T09 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,

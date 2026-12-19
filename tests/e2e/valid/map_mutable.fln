@@ -1,5 +1,5 @@
 // 0.1.0 board B (B-T08, D13/D14): the legal map write — a demoted block
-// tail (`{ m[k] = v }`, no value consumed, no trailing `;` discarded).
+// tail (`{ m[k] = v }`, no value consumed, no bare `;` statement form).
 //
 // Upsert (D13): a present key overwrites in place, an absent key appends at
 // the tail, so `std.map.keys` shows the insertion order (0.0.11 D8) with the

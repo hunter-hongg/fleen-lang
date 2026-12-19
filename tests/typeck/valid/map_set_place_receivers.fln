@@ -2,13 +2,14 @@
 // **places** — a bare local, a global, and a by-value parameter. A write
 // does not rebind its target, so immutability is irrelevant: `const m`
 // writes exactly like the array and struct element/field forms do (D14's
-// correction; the array precedent is pinned by
-// `tests/e2e/invalid/array_index_assign_*`'s legal counterpart).
+// correction; the array precedent is pinned by `tests/e2e/valid/array_demo.fln`).
 //
 // The non-bare shapes are `tests/typeck/invalid/map_set_non_place.fln`.
-// The legal source form is the demoted block tail (`{ m[k] = v }`); the `;`
-// statement and every value position are the invalid pair in
-// `map_set_value_discarded.fln`.
+// The legal source form is the demoted block tail (`{ m[k] = v }`); the
+// `;` statement and every value position are the invalid pair in
+// `map_set_value_discarded.fln`. (An outer `;` on the block itself,
+// `{ m[k] = v };`, is the ordinary block-statement terminator, not part of
+// the write.)
 const g = map { "g" -> 1 };
 
 func write_global() {
