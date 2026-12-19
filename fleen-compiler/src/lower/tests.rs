@@ -909,6 +909,8 @@ fn stack_delta(
         // 0.1.0 B-T05/B-T06: `MapSet` pops the map, key and value and
         // pushes the map back (m k v → m, Δ -2).
         MirInstrKind::MapSet => -2,
+        // The global in-place upsert pops the key and the value (k v →).
+        MirInstrKind::MapSetGlobal(_) => -2,
         // 0.1.0 board A (A-T10): `TupleNew` pops n elements and pushes one
         // tuple (Δ 1-n); `TupleGet` pops the tuple and the index and pushes
         // the element (Δ -1); `TupleIs` is an identity and `TuplePayload`

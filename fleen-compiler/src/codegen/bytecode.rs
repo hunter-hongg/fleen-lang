@@ -316,9 +316,9 @@ pub enum Opcode {
     IsErr = 0xA2,
     UnwrapOk = 0xA3,
     UnwrapErr = 0xA4,
-    // 0xA6–0xAA the 0.1.0 v10 additions (the 0xA5–0xAF gap, §4.2):
-    // `MapSet` 0xA6 landed with board B (B-T05/B-T06); the tuple group below.
-    // 0xA5+ further 0.0.2 extensions
+    // 0xA6–0xAB the 0.1.0 v10 additions (the 0xA5–0xAF gap, §4.2):
+    // `MapSet` 0xA6 / `MapSetGlobal` 0xAB landed with board B (B-T05/B-T06);
+    // the tuple group 0xA7–0xAA below with board A (A-T11).
     /// Convert a scalar (int/float/bool) on the stack to a fresh owned string.
     /// 0.0.2 U13 (F8): `e as string`.
     ToStr = 0xA5,
@@ -340,6 +340,12 @@ pub enum Opcode {
     TupleIs = 0xA9,
     /// Pop the tuple, push element `index` (the u16 operand).
     TuplePayload = 0xAA,
+    // 0xAB the free slot after the tuple group (0.1.0 B-T05/B-T06; §5.20).
+    /// Pop `v` (top), then `k`; **upsert** `k → v` into the map held by
+    /// global `gid`, in place — no rebind, so the global's `mutable` flag
+    /// does not gate it (the `ArrSetGlobal` rule, §5.13). Operand: u16 gid;
+    /// stack effect `k v →`, nothing is pushed.
+    MapSetGlobal = 0xAB,
     // 0xB0–0xB3 structs (0.0.3 V02, bytecode v3)
     /// Pop n field values (n = struct table entry) into struct `struct_id`.
     StructNew = 0xB0,
@@ -535,6 +541,8 @@ impl Opcode {
             // `TupleGet`/`TupleIs` are operand-less — `TupleGet`'s index is a
             // runtime stack value, not an operand (the A-T10 as-built).
             Opcode::TupleNew | Opcode::TuplePayload => 2,
+            // 0.1.0 board B: `MapSetGlobal` carries the global id.
+            Opcode::MapSetGlobal => 2,
             _ => 0,
         }
     }
@@ -602,6 +610,7 @@ impl Opcode {
             0xA8 => Opcode::TupleGet,
             0xA9 => Opcode::TupleIs,
             0xAA => Opcode::TuplePayload,
+            0xAB => Opcode::MapSetGlobal,
             0xB0 => Opcode::StructNew,
             0xB1 => Opcode::GetField,
             0xB2 => Opcode::SetFieldLocal,

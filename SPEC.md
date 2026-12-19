@@ -667,8 +667,9 @@ D13–D16) + `std.map.entries(m) -> [(K, V)]` for `for (k, v)` (D17); (C) the fo
 escapes `\0`/`\b`/`\f`/`\uXXXX` (`\xHH` dropped, D20) + `std.str.substring`/`slice`/`chars`
 (D21–D25); (D) channel `close` (`recv` EOF returns `unit`, D26–D28) + `select`
 (`select` a reserved word, D29–D32). Bytecode **v10** by the **generalized** content-driven
-rule: a module is v10 iff its MIR contains at least one of `MapSet` 0xA6 / `TupleNew` 0xA7 /
-`ChanClose` 0xCF / `Select` 0xD0; seven new opcodes, `FieldTypeTag::Tuple = 14`, no new table.
+rule: a module is v10 iff its MIR contains at least one opcode of the v10 set (`MapSet` 0xA6 /
+`MapSetGlobal` 0xAB / `TupleNew` 0xA7 / `TupleGet` 0xA8 / `TupleIs` 0xA9 / `TuplePayload` 0xAA /
+`ChanClose` 0xCF / `Select` 0xD0); eight new opcodes, `FieldTypeTag::Tuple = 14`, no new table.
 Two source breaks: `select` reserved; the four escapes now valid. **0.1.x is not a semver
 stability promise — 1.0.0 is** (see `docs/0.1.0/PLAN.md §0.2`). Status: **in progress: board A
 complete (A-T01–A-T16)** — `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (59 cards).

@@ -164,6 +164,7 @@ impl Encoder {
             MirInstrKind::AddrOf(place) => self.emit_u16(*place),
             MirInstrKind::TupleNew(n) => self.emit_u16(*n),
             MirInstrKind::TuplePayload(idx) => self.emit_u16(*idx),
+            MirInstrKind::MapSetGlobal(gid) => self.emit_u16(*gid),
             _ => {}
         }
         let written = self.code.len() - before;
@@ -311,6 +312,8 @@ fn mir_opcode(kind: &MirInstrKind) -> Result<Opcode, CodegenError> {
         MirInstrKind::NewMap(_) => Opcode::NewMap,
         // 0.1.0 B-T05/B-T06: map write (0xA6, operand-less; §5.20).
         MirInstrKind::MapSet => Opcode::MapSet,
+        // 0.1.0 board B review: the global in-place upsert (0xAB, u16 gid).
+        MirInstrKind::MapSetGlobal(..) => Opcode::MapSetGlobal,
         // 0.1.0 board A (A-T11): the four tuple instructions encode as the
         // v10 opcode group 0xA7–0xAA (BYTECODE §5.21–§5.23). `TupleNew`
         // lifts the module version to 10 (content-driven, PLAN §2).

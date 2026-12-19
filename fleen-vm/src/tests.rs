@@ -5395,3 +5395,112 @@ fn map_set_result_is_usable_via_std_map_get() {
     // Ok payload — the upserted value.
     assert_eq!(out, Value::Str("b".into()));
 }
+
+/// A v10 module whose `__init__` builds `{1 -> "a"}` into global 0 and then
+/// calls `main`, which runs `main_code`. Global 0 is `mutable: false` — the
+/// const-global shape PLAN D14 requires `g[k] = v` to accept. Constants:
+/// 0 = "__init__"; 1 = "main"; 2 = key 1; 3 = key 2; 4 = "a"; 5 = "b";
+/// 6 = "c".
+fn mapset_global_module(main_code: Box<[u8]>) -> Module {
+    let init = enc(&[
+        (Opcode::Const, u32b(2)),
+        (Opcode::Const, u32b(4)),
+        (Opcode::NewMap, u16b(1)), // g = {1 -> "a"}
+        (Opcode::StoreGlobal, u16b(0)),
+        (Opcode::Call, u16b(1)),
+        // `main`'s value is `__init__`'s return value, exactly as the
+        // codegen glue emits it (no `Unit` in between).
+        (Opcode::Return, vec![]),
+    ]);
+    Module {
+        struct_defs: Vec::new(),
+        enum_defs: Vec::new(),
+        version: MODULE_VERSION_V10,
+        constants: vec![
+            Const::Str("__init__".into()),
+            Const::Str("main".into()),
+            Const::Int(1),
+            Const::Int(2),
+            Const::Str("a".into()),
+            Const::Str("b".into()),
+            Const::Str("c".into()),
+        ],
+        functions: vec![
+            func(init, 0, 0),
+            Func {
+                name: ConstId(1),
+                params: 0,
+                locals: 0,
+                code: main_code,
+                span_map: Box::new([]),
+                is_builtin: false,
+            },
+        ],
+        globals: vec![fleen_compiler::codegen::Global {
+            name: ConstId(1),
+            mutable: false,
+        }],
+        entry: FuncId(0),
+    }
+}
+
+#[test]
+fn map_set_global_absent_key_appends_on_a_const_global() {
+    // g = {1 -> "a"}; g[2] = "b" → two entries, 1 before 2, through a
+    // `mutable: false` global (a write does not rebind, so no
+    // `StoreToConstGlobal`; PLAN D14).
+    let m = mapset_global_module(enc(&[
+        (Opcode::Const, u32b(3)), // key 2
+        (Opcode::Const, u32b(5)), // "b"
+        (Opcode::MapSetGlobal, u16b(0)),
+        (Opcode::LoadGlobal, u16b(0)),
+        (Opcode::Return, vec![]),
+    ]));
+    let out = Vm::new(m).run().unwrap();
+    let Value::Map(cell) = out else {
+        panic!("expected a map, got {out:?}");
+    };
+    let borrowed = &*cell;
+    assert_eq!(borrowed.order, vec![Value::Int(1), Value::Int(2)]);
+    assert_eq!(
+        borrowed.data.get(&MapKey(Value::Int(2))),
+        Some(&Value::Str("b".into()))
+    );
+}
+
+#[test]
+fn map_set_global_present_key_overwrites_in_place() {
+    // g = {1 -> "a"}; g[1] = "c" → one entry, value "c", position kept.
+    let m = mapset_global_module(enc(&[
+        (Opcode::Const, u32b(2)), // key 1 (present)
+        (Opcode::Const, u32b(6)), // "c"
+        (Opcode::MapSetGlobal, u16b(0)),
+        (Opcode::LoadGlobal, u16b(0)),
+        (Opcode::Return, vec![]),
+    ]));
+    let out = Vm::new(m).run().unwrap();
+    let Value::Map(cell) = out else {
+        panic!("expected a map, got {out:?}");
+    };
+    let borrowed = &*cell;
+    assert_eq!(borrowed.order, vec![Value::Int(1)]);
+    assert_eq!(
+        borrowed.data.get(&MapKey(Value::Int(1))),
+        Some(&Value::Str("c".into()))
+    );
+}
+
+#[test]
+fn map_set_global_pushes_nothing() {
+    // `k v →`: with nothing after it, `Return` has no value to pop.
+    let m = mapset_global_module(enc(&[
+        (Opcode::Const, u32b(3)),
+        (Opcode::Const, u32b(5)),
+        (Opcode::MapSetGlobal, u16b(0)),
+        (Opcode::Return, vec![]),
+    ]));
+    assert_eq!(
+        Vm::new(m).run().unwrap_err().kind,
+        RuntimeErrorKind::StackUnderflow
+    );
+}

@@ -344,6 +344,14 @@ pub enum MirInstrKind {
     /// `m k v → m` (delta -2, min 3). One of the four v10 content-driven
     /// triggers (PLAN §2).
     MapSet,
+    // 0.1.0 B-T05 review: the global form of `MapSet`. A global map write
+    // must not go through `LoadGlobal` (a deep copy of an owned map) or
+    // `StoreGlobal` (rejected on a `const` global by verify), so the upsert
+    // happens in place, like `ArrSetGlobal`.
+    /// Upsert into the map held by global `gid` (in place, no rebind — the
+    /// `mutable` gate does not apply, the `ArrSetGlobal` posture). The key
+    /// and value are popped. Stack effect: k v →.
+    MapSetGlobal(u16),
     // 0.1.0 board A (A-T10): tuple construction / projection / pattern
     // attempt. The bytecode opcodes (0xA7–0xAA, v10) are A-T11.
     /// Pop `n` element values (source order, element 0 deepest) and build a

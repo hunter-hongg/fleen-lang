@@ -135,10 +135,10 @@ pub enum VerifyError {
         byte: u8,
     },
     /// A v10 instruction (the tuple group 0xA7–0xAA and — with boards B/D —
-    /// `MapSet` 0xA6 / `ChanClose` 0xCF / `Select` 0xD0) appears in a
-    /// v1–v9 module (0.1.0 A-T11; the explicit set gate — the 0xA6–0xAA
-    /// block sits inside the v2 range, so the range rule cannot catch it,
-    /// BYTECODE §8).
+    /// `MapSet` 0xA6 / `MapSetGlobal` 0xAB / `ChanClose` 0xCF / `Select`
+    /// 0xD0) appears in a v1–v9 module (0.1.0 A-T11; the explicit set gate —
+    /// the 0xA6–0xAB block sits inside the v2 range, so the range rule
+    /// cannot catch it, BYTECODE §8).
     V10OpcodeInV1V2V3V4V5V6V7V8V9Module {
         pc: usize,
         byte: u8,
@@ -583,6 +583,9 @@ pub fn stack_effect(code: &[u8], d: &Decoded, module: &Module) -> Result<(i64, i
         // 0.1.0 B-T05/B-T06: map write (0xA6; §5.20). Pop `v` (top), `k`,
         // `m`; upsert and push the map back — `m k v → m` (Δ−2, min 3).
         Opcode::MapSet => (-2, 3),
+        // 0.1.0 board B: the global in-place upsert (0xAB). Pop `v`, `k`;
+        // no map is pushed back — `k v →` (Δ−2, min 2).
+        Opcode::MapSetGlobal => (-2, 2),
         // 0.0.11 T05: map (bytecode 0xAF, v9). `NewMap` pops 2n values
         // (keys/values in source order) and pushes one map (Δ 1-2n, min 2n).
         Opcode::NewMap => {
@@ -693,13 +696,14 @@ fn walk_function(
         // inside an earlier gate's range.
         Only(&'static [Opcode]),
     }
-    // The v10 block. Boards B/D own `MapSet` / `ChanClose` / `Select`:
-    // `MapSet` (0xA6) lands with B-T05; `ChanClose` (0xCF) / `Select`
-    // (0xD0) sit above `V8_OPCODE_BASE` (0xCE), where no base byte separates
-    // them from v8's `PartialApply`, so they join the list with D-T07
-    // instead of getting a range gate.
-    const V10_OPCODES: [Opcode; 5] = [
+    // The v10 block. Boards B/D own `MapSet` / `MapSetGlobal` / `ChanClose` /
+    // `Select`: `MapSet` (0xA6) and `MapSetGlobal` (0xAB) land with B-T05;
+    // `ChanClose` (0xCF) / `Select` (0xD0) sit above `V8_OPCODE_BASE` (0xCE),
+    // where no base byte separates them from v8's `PartialApply`, so they join
+    // the list with D-T07 instead of getting a range gate.
+    const V10_OPCODES: [Opcode; 6] = [
         Opcode::MapSet,
+        Opcode::MapSetGlobal,
         Opcode::TupleNew,
         Opcode::TupleGet,
         Opcode::TupleIs,
@@ -822,11 +826,11 @@ fn walk_function(
                 }
             }
             // 0.0.2 U07: `CloneGlobal` is a read, so only the index range is
-            // checked (BYTECODE.md §5.10). `ArrSetGlobal` (0.0.3 V03) writes
-            // an *element*, which does not rebind the global — so like
-            // `SetFieldGlobal` it skips the `mutable` gate and only the
-            // index range is checked.
-            Opcode::CloneGlobal | Opcode::ArrSetGlobal => {
+            // checked (BYTECODE.md §5.10). `ArrSetGlobal` (0.0.3 V03) and
+            // `MapSetGlobal` (0.1.0 B-T05) write into the global's container,
+            // which does not rebind it — so like `SetFieldGlobal` they skip the
+            // `mutable` gate and only the index range is checked.
+            Opcode::CloneGlobal | Opcode::ArrSetGlobal | Opcode::MapSetGlobal => {
                 let idx = global_index(code, d)?;
                 if idx as usize >= module.globals.len() {
                     return Err(VerifyError::GlobalIndexOutOfRange {

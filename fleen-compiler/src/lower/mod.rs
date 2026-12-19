@@ -1170,18 +1170,13 @@ impl<'a> FnBodyCx<'a> {
                 }
                 TypedStmtHir::Expr(e, has_semi) => {
                     self.lower_expr_into(fb, e)?;
-                    let is_last_and_no_tail = i + 1 == n && block.tail_expr.is_none();
-                    // 0.1.0 B-T05: a demoted-tail map write (`m[k] = v` as
-                    // the last statement with no tail expression) leaves the
-                    // upserted map on the stack — `MapSet`'s `m k v → m`
-                    // leaves a value that `Return` cannot take (the block's
-                    // tail is the `Unit` write, not the map). Pop the
-                    // stranded map; an ordinary statement (or a non-last
-                    // statement) already discards its value above.
-                    if *has_semi
-                        || !is_last_and_no_tail
-                        || matches!(&**e, TypedExprHir::MapIndexAssign { .. })
-                    {
+                    // A statement's value is discarded, except when it is the
+                    // block's tail (the last statement with no tail
+                    // expression) — that value is the block's result.
+                    // `MapIndexAssign` is statement-only (D15 rule 2) and its
+                    // lowering leaves the stack at its pre-write depth, so it
+                    // is an ordinary expression here.
+                    if *has_semi || !(i + 1 == n && block.tail_expr.is_none()) {
                         fb.emit(MirInstr::new(MirInstrKind::Pop, e.span()));
                     }
                 }
@@ -1354,9 +1349,9 @@ impl<'a> FnBodyCx<'a> {
         match expr {
             // 0.1.0 B-T05: `m[k] = v` lowers to: load the map place, evaluate
             // the key, evaluate the value (ordinary ownership transfer rules,
-            // D16), emit `MapSet` — `m k v → m` (the upsert result stays on
-            // the stack; the surrounding statement wrapper's `Pop` discards it,
-            // since the node is statement-only, D15).
+            // D16), then upsert. The node is statement-only (D15) and lowers
+            // to a stack-neutral shape — no value is left for the statement
+            // wrapper to `Pop`.
             TypedExprHir::MapIndexAssign {
                 name,
                 binding_id,
@@ -1364,41 +1359,32 @@ impl<'a> FnBodyCx<'a> {
                 rhs,
                 span,
                 ..
-            } => {
-                // 0.1.0 B-T05: `MapSet` pops `m k v` and pushes the upserted
-                // map back (`m k v → m`). Load the map (a place, not a stack
-                // value — unlike `AssignIndex`'s `ArrayLit` operand),
-                // evaluate the key, evaluate the value (ordinary ownership
-                // transfer rules, D16), emit `MapSet`.
-                match self.loc(*binding_id, name, *span)? {
-                    Location::Local(slot) => {
-                        fb.emit(MirInstr::new(MirInstrKind::LoadLocal(slot), *span));
-                    }
-                    Location::Global(gid) => {
-                        fb.emit(MirInstr::new(MirInstrKind::LoadGlobal(gid.0 as u16), *span));
-                    }
+            } => match self.loc(*binding_id, name, *span)? {
+                // Local: `LoadLocal` reads a copy of the map, `MapSet` upserts
+                // it in place (`m k v → m`), and `StoreLocal` writes the
+                // upserted map back. `StoreLocal` has no `mutable` gate, so a
+                // `const m` local accepts the write (D14: only place-ness
+                // matters, a write does not rebind).
+                Location::Local(slot) => {
+                    fb.emit(MirInstr::new(MirInstrKind::LoadLocal(slot), *span));
+                    self.lower_expr_into(fb, index)?;
+                    self.lower_expr_into(fb, rhs)?;
+                    fb.emit(MirInstr::new(MirInstrKind::MapSet, *span));
+                    fb.emit(MirInstr::new(MirInstrKind::StoreLocal(slot), *span));
                 }
-                self.lower_expr_into(fb, index)?;
-                self.lower_expr_into(fb, rhs)?;
-                fb.emit(MirInstr::new(MirInstrKind::MapSet, *span));
-                // The upserted map stays on the stack (`m k v → m`). The
-                // write is statement-only (D15), so the value must not leak
-                // out — `Dup` (maps are always owned, 0.0.11 D2 → `DupDeep`)
-                // then `Store`-back to the place, so the slot holds the
-                // fresh upserted map and the stack returns to its pre-write
-                // depth. The surrounding statement wrapper's `Pop` discards
-                // the stranded copy.
-                fb.emit(MirInstr::new(MirInstrKind::Dup, *span));
-                match self.loc(*binding_id, name, *span)? {
-                    Location::Local(slot) => {
-                        fb.emit(MirInstr::new(MirInstrKind::StoreLocal(slot), *span))
-                    }
-                    Location::Global(gid) => fb.emit(MirInstr::new(
-                        MirInstrKind::StoreGlobal(gid.0 as u16),
+                // Global: `LoadGlobal` would deep-copy the owned map and
+                // `StoreGlobal` is rejected on a `const` global (verify's
+                // `StoreToConstGlobal`), so the upsert is done in place by
+                // `MapSetGlobal` — the `ArrSetGlobal` posture, no rebind.
+                Location::Global(gid) => {
+                    self.lower_expr_into(fb, index)?;
+                    self.lower_expr_into(fb, rhs)?;
+                    fb.emit(MirInstr::new(
+                        MirInstrKind::MapSetGlobal(gid.0 as u16),
                         *span,
-                    )),
+                    ));
                 }
-            }
+            },
             // 0.0.6 T06: lower the payload arguments left-to-right, then
             // emit EnumNew with the enum/variant ids from the typed HIR.
             TypedExprHir::EnumCtor {

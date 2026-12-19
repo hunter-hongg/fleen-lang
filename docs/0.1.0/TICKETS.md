@@ -23,12 +23,14 @@
 > complete** — board B is through B-T02 (B-T01 and B-T02 are recap cards);
 > B-T03 is the next card.
 >
-> **Posture reminder**: seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7,
-> `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
-> `Select` 0xD0), one new `FieldTypeTag` (`Tuple = 14`), no new table.
-> Version **v10 by the generalized content-driven rule** (PLAN §2): a module
-> is v10 iff its MIR contains at least one of `MapSet` / `TupleNew` /
-> `ChanClose` / `Select`; every other module stays at its 0.0.11 version and
+> **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
+> `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
+> `ChanClose` 0xCF, `Select` 0xD0), one new `FieldTypeTag` (`Tuple = 14`), no
+> new table. Version **v10 by the generalized content-driven rule** (PLAN §2):
+> a module is v10 iff its MIR contains at least one opcode of the v10 set
+> (`MapSet` / `MapSetGlobal` / `TupleNew` / `TupleGet` / `TupleIs` /
+> `TuplePayload` / `ChanClose` / `Select`); every other module stays at its
+> 0.0.11 version and
 > is byte-identical. Every card that touches a shared path keeps
 > non-feature behavior byte-identical; the full e2e suite is the standing
 > regression net and must stay green with unchanged output throughout.
@@ -1414,15 +1416,19 @@
 - [x] `m[k] = v` lowers to: evaluate `m` (the place's address), evaluate
       `k`, evaluate `v` (with the ordinary ownership transfer rules), emit
       `MapSet`.
-      **As-built note (B-T05)**: `MapSet` pops `m k v` and pushes the
-      upserted map back (`m k v → m`). The lowering loads the map via
-      `LoadLocal` / `LoadGlobal` (a place, not a stack value), evaluates
-      the key, evaluates the RHS, emits `MapSet`, then `Dup` (maps are
-      always owned → `DupDeep`) + `StoreLocal` / `StoreGlobal` back to the
-      place so the slot holds the fresh upserted map and the stack returns
-      to its pre-write depth. The demoted-tail case (the one legal
-      statement position, D15 rule 2) Pops the stranded map so the
-      function's `Return` sees stack depth 1.
+      **As-built note (B-T05, corrected after review)**: `MapSet` pops
+      `m k v` and pushes the upserted map back (`m k v → m`); no `Dup` /
+      `DupDeep` is emitted. A **local** place lowers to `LoadLocal` / key /
+      value / `MapSet` / `StoreLocal` — `StoreLocal` consumes the map that
+      `MapSet` hands back, and it has no `mutable` gate (a write does not
+      rebind). A **global** place lowers to key / value / `MapSetGlobal`
+      (0xAB), which upserts in place: `LoadGlobal` would deep-copy the owned
+      map and `StoreGlobal` is rejected on a `const` global
+      (`StoreToConstGlobal`), so the copy-and-store-back shape cannot serve
+      a global. The write lowers to a stack-neutral shape (`MapSetGlobal`
+      pushes nothing; the local path's `StoreLocal` pops the map), so the
+      demoted-tail statement wrapper's ordinary `Pop` rule needs no
+      map-write special case.
 - [x] The array case still lowers to `ArrSet` (unchanged).
 
 ### B-T06 — Bytecode v10: `MapSet` + verify + VM
@@ -1431,7 +1437,18 @@
       (key present → overwrite in place; absent → append at tail,
       insertion order preserved).
 - [x] Verify checks the stack shape (`pops 3, pushes 1` → delta -2, min 3).
-- [x] The v10 content-driven trigger set includes `MapSet` (PLAN §2).
+- [x] `MapSetGlobal` **`0xAB`** (`u16 gid`): stack `k v →`. Upserts into
+      the global's map in place (no rebind, so the `mutable` gate does not
+      apply — the `ArrSetGlobal` rule); verify checks `pops 2, pushes 0`
+      and the global index range.
+- [x] The v10 content-driven trigger set includes `MapSet` and
+      `MapSetGlobal`, mirroring verify's `V10_OPCODES` exactly (PLAN §2,
+      the A-T15 rule). A module encoding only a map write is emitted v10 —
+      covered by `map_write_opcodes_alone_lift_the_module_to_v10`.
+- [x] Fixture `tests/e2e/valid/map_write.fln` observes the written map
+      itself (a `const` global written by two functions, plus a local
+      written from inside an `if` body) — deleting the writes changes the
+      output.
 
 ### B-T07 — std: `std.map.entries` (ninth intrinsic)
 
@@ -1702,13 +1719,14 @@
 ### E-T07 — `docs/BYTECODE.md`
 
 - [ ] §2: `FieldTypeTag::Tuple = 14` in the tag table.
-- [ ] §4.2: the seven new opcode slots are removed from the reserved groups
-      (`0xA6–0xAA` and `0xCF–0xD0`).
-- [ ] §5.20 `MapSet`, §5.21 `TupleNew`, §5.22 `TupleGet`, §5.23 `TupleIs` /
+- [ ] §4.2: the eight new opcode slots are removed from the reserved groups
+      (`0xA6–0xAB` and `0xCF–0xD0`).
+- [ ] §5.20 `MapSet` / `MapSetGlobal`, §5.21 `TupleNew`, §5.22 `TupleGet`,
+      §5.23 `TupleIs` /
       `TuplePayload`, §5.24 `ChanClose`, §5.25 `Select`.
 - [ ] §8 verify: the v10 opcode range checks.
 - [ ] §9: the v10 row in the version-evolution table, with the
-      **generalized** content-driven rule (four triggers).
+      **generalized** content-driven rule (the v10 opcode set as the trigger set).
 - [ ] The header "v0.1.0 additions" note.
 
 ### E-T08 — `docs/SYNTAX.ebnf`
@@ -1726,7 +1744,7 @@
 
 ### E-T09 — `CHANGELOG.md [0.1.0]` + version bump
 
-- [ ] `CHANGELOG.md` gains a `[0.1.0]` section: the four boards, the seven
+- [ ] `CHANGELOG.md` gains a `[0.1.0]` section: the four boards, the eight
       opcodes, `FieldTypeTag::Tuple`, the two breaking changes (`select`
       reserved; four escapes now valid), and the version-semantics note
       (PLAN §0.2) at the top of the section.

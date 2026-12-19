@@ -12,8 +12,8 @@
 > item the historical 0.0.x roadmaps parked under the label "0.1.0" **that
 > does not depend on generics / traits / closures**. Bytecode moves to **v10**
 > via the content-driven rule: a module is v10 iff it encodes at least one of
-> `TupleNew` / `MapSet` / `ChanClose` / `Select`; every module that touches
-> none of the four stays v8/v9 and byte-identical to 0.0.11.
+> `TupleNew` / `MapSet` / `MapSetGlobal` / `ChanClose` / `Select`; every module
+> that touches none of them stays v8/v9 and byte-identical to 0.0.11.
 >
 > **Theme**: fill the remaining structural gaps the language feels in daily
 > use — composite destructuring (`(a, b) = expr`), an in-place map write, a
@@ -621,13 +621,14 @@ disambiguator, mirroring value position. Pinned by the parser unit tests
 
 ## 2. Bytecode v10
 
-Four new opcodes, two new `FieldTypeTag` values, **no new table**. The
+Eight new opcodes, one new `FieldTypeTag` value, **no new table**. The
 content-driven rule of 0.0.8 D13/0.0.11 D7 generalizes from one trigger to
-four.
+the whole v10 opcode set.
 
 | Opcode | Hex | Stack | Introduced by | § |
 |--------|-----|-------|---------------|---|
 | `MapSet` | **`0xA6`** | `m k v → m` | Board B | §5.20 |
+| `MapSetGlobal` | **`0xAB`** | `k v →` (`u16 gid`) | Board B | §5.20 |
 | `TupleNew` | **`0xA7`** | `−n+1` (`u16 n`) | Board A | §5.21 |
 | `TupleGet` | **`0xA8`** | `t i → v` | Board A | §5.22 |
 | `TupleIs` | **`0xA9`** | `t → t` | Board A | §5.23 |
@@ -635,7 +636,7 @@ four.
 | `ChanClose` | **`0xCF`** | `ch → unit` | Board D | §5.24 |
 | `Select` | **`0xD0`** | `−n+1` (`u16 n`, then `n` channels) | Board D | §5.25 |
 
-All seven slots were **reserved and unused** before 0.1.0 (verified against
+All eight slots were **reserved and unused** before 0.1.0 (verified against
 BYTECODE.md §4.2: `0xA6–0xAE` sit inside the v2-block gap between `0xA5 ToStr`
 and `0xAF NewMap`; `0xCF` is the first slot of the reserved `0xCF–0xDF` group
 below `0xE0–0xFF`). No previously-assigned opcode is reassigned.
@@ -651,9 +652,13 @@ below `0xE0–0xFF`). No previously-assigned opcode is reassigned.
 unchanged and never carry `14`.
 
 **Content-driven v10 (generalized)**. A module is v10 iff its MIR contains
-at least one of `MapSet`, `TupleNew`, `ChanClose`, `Select`. The decision is
+at least one v10 opcode — `MapSet`, `MapSetGlobal`, `TupleNew`, `TupleGet`,
+`TupleIs`, `TuplePayload`, `ChanClose`, `Select`. The decision is
 **structural over the MIR** (not a byte scan — operand bytes can alias
-opcode bytes, 0.0.8 D16 / 0.0.11 D7). A module that encodes none of the four
+opcode bytes, 0.0.8 D16 / 0.0.11 D7). The trigger set must equal verify's
+gate set exactly (the A-T15 rule: an opcode the verifier rejects below v10
+that the writer does not trigger on is unverifiable bytecode). A module that
+encodes none of the eight
 stays v8 (if it encodes a `PartialApply`) or v9 (if it encodes a `NewMap`)
 or lower, and is **byte-identical** to its 0.0.11 output. In particular:
 
@@ -670,8 +675,10 @@ or lower, and is **byte-identical** to its 0.0.11 output. In particular:
 **Verify** (§8 extension). v10 opcodes are rejected in v1–v9 modules with
 the existing range-comparison pattern (0.0.11 §8 precedent):
 
-- `MapSet` / `TupleNew` / `TupleGet` / `TupleIs` / `TuplePayload` in a
-  v1–v9 module → `OpcodeNotAllowedInVersion` (existing diagnostic).
+- `MapSet` / `MapSetGlobal` / `TupleNew` / `TupleGet` / `TupleIs` /
+  `TuplePayload` in a v1–v9 module → `V10OpcodeInV1V2V3V4V5V6V7V8V9Module`
+  (the `0xA6–0xAB` block sits inside the v2 range, so a range gate cannot
+  express it — the membership set is explicit).
 - `ChanClose` / `Select` in a v1–v9 module → same.
 
 `Select` verify additionally checks the arm count operand `n ≥ 1` and the
@@ -760,9 +767,9 @@ changes:
 2. **`\0` etc. become valid** — pin today's `InvalidEscape` for the four
    sequences, then flip to the expected acceptance in the same commit.
 
-The **v10 content-driven** rule is pinned three ways: a v10-only module (all
-four triggers), a v9-only module (map, no tuple/close/select), and a v8-only
-module (partial, none of the four). Each `.flnc` output is byte-pinned.
+The **v10 content-driven** rule is pinned three ways: a v10-only module (a
+trigger of the v10 set), a v9-only module (map literal, no v10 opcode), and a
+v8-only module (partial, none of the v10 set). Each `.flnc` output is byte-pinned.
 
 ---
 

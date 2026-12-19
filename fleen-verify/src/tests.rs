@@ -2476,3 +2476,83 @@ fn v10_module_is_accepted_by_the_reader() {
     // writer side).
     assert!(verify::verify(&v10_tuple_module(10)).is_ok());
 }
+
+/// `MapSetGlobal` module: constants 0 = "main", 1 = 1, 2 = 2; global 0 is
+/// a `mutable: false` map slot. `main` upserts `1 -> 2` then returns unit.
+fn mapset_global_module(version: u16) -> Module {
+    let mut m = module(
+        vec![Const::Str("main".into()), Const::Int(1), Const::Int(2)],
+        vec![func(
+            ConstId(0),
+            0,
+            0,
+            vec![
+                CONST_INT,
+                1,
+                0,
+                0,
+                0,
+                CONST_INT,
+                2,
+                0,
+                0,
+                0,
+                Opcode::MapSetGlobal as u8,
+                0,
+                0,
+                UNIT,
+                RETURN,
+            ],
+        )],
+        vec![Global {
+            name: ConstId(0),
+            mutable: false,
+        }],
+        0,
+    );
+    m.version = version;
+    m
+}
+
+#[test]
+fn map_set_global_verifies_in_a_v10_module_on_a_const_global() {
+    // The write does not rebind the global, so the `mutable` gate must not
+    // fire (the `ArrSetGlobal` rule) — PLAN D14's `const g = map {…};
+    // g[k] = v`.
+    assert!(verify::verify(&mapset_global_module(10)).is_ok());
+}
+
+#[test]
+fn map_set_global_rejected_below_v10() {
+    // `MapSetGlobal` alone lifts a module to v10; a v9 header is rejected
+    // by the explicit set gate (the byte sits inside the v2 range).
+    match verify::verify(&mapset_global_module(9)) {
+        Err(VerifyError::V10OpcodeInV1V2V3V4V5V6V7V8V9Module { pc, byte }) => {
+            assert_eq!(pc, 10);
+            assert_eq!(byte, Opcode::MapSetGlobal as u8);
+        }
+        other => panic!("v9: expected the V10 gate, got {other:?}"),
+    }
+}
+
+#[test]
+fn map_set_global_index_is_range_checked() {
+    let mut m = mapset_global_module(10);
+    let mut code = m.functions[0].code.to_vec();
+    code[11] = 7; // gid 7 with a one-global table
+    m.functions[0].code = code.into_boxed_slice();
+    match verify::verify(&m) {
+        Err(VerifyError::GlobalIndexOutOfRange { index: 7, .. }) => {}
+        other => panic!("expected GlobalIndexOutOfRange, got {other:?}"),
+    }
+}
+
+#[test]
+fn map_set_global_underflows_on_an_empty_stack() {
+    let mut m = mapset_global_module(10);
+    m.functions[0].code = vec![Opcode::MapSetGlobal as u8, 0, 0, UNIT, RETURN].into_boxed_slice();
+    match verify::verify(&m) {
+        Err(VerifyError::StackUnderflow { .. }) => {}
+        other => panic!("expected StackUnderflow for bare MapSetGlobal, got {other:?}"),
+    }
+}

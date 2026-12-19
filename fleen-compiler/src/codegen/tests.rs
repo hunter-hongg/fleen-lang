@@ -1839,10 +1839,11 @@ fn tuple_opcodes_encode_with_expected_opcode_and_width() {
     assert_eq!(Opcode::TupleIs as u8, 0xA9);
     assert_eq!(Opcode::TuplePayload as u8, 0xAA);
 
-    // The 0xA6 slot is board B's `MapSet` (0.1.0 B-T06); the next free
-    // byte after 0xAA is 0xAB.
+    // The 0xA6 / 0xAB slots are board B's `MapSet` / `MapSetGlobal`
+    // (0.1.0 B-T06); the next free byte after 0xAB is 0xAC.
     assert_eq!(Opcode::from_byte(0xA6), Some(Opcode::MapSet));
-    assert_eq!(Opcode::from_byte(0xAB), None);
+    assert_eq!(Opcode::from_byte(0xAB), Some(Opcode::MapSetGlobal));
+    assert_eq!(Opcode::from_byte(0xAC), None);
 
     // Round trip through `from_byte` keeps every tuple opcode decodable.
     for op in [
@@ -1860,6 +1861,8 @@ fn tuple_opcodes_encode_with_expected_opcode_and_width() {
     assert_eq!(Opcode::TupleGet.instr_len(), 1);
     assert_eq!(Opcode::TupleIs.instr_len(), 1);
     assert_eq!(Opcode::TuplePayload.instr_len(), 3);
+    assert_eq!(Opcode::MapSet.instr_len(), 1);
+    assert_eq!(Opcode::MapSetGlobal.instr_len(), 3);
 }
 
 #[test]
@@ -1943,6 +1946,33 @@ fn tuple_projection_opcodes_alone_lift_the_module_to_v10() {
     };
     let module = codegen(mir).expect("codegen");
     assert_eq!(module.version, MODULE_VERSION_V10);
+}
+
+#[test]
+fn map_write_opcodes_alone_lift_the_module_to_v10() {
+    // B-T05 review: `is_v10_trigger` must mirror the verifier's
+    // `V10_OPCODES` gate. A map write lowers to `LoadLocal` / key / value /
+    // `MapSet` / `StoreLocal` (local) or key / value / `MapSetGlobal`
+    // (global), so each opcode alone must lift a module that encodes it —
+    // otherwise verify rejects the module as `v1–v9` (the A-T15 shape).
+    for kind in [MirInstrKind::MapSet, MirInstrKind::MapSetGlobal(0)] {
+        let f = main_func(vec![MirBlock {
+            id: BlockId(0),
+            instrs: vec![instr(kind.clone())],
+            terminator: Terminator::Return,
+        }]);
+        let mir = Mir {
+            structs: Vec::new(),
+            enums: Vec::new(),
+            funcs: vec![f],
+            globals: vec![],
+        };
+        let module = codegen(mir).expect("codegen");
+        assert_eq!(
+            module.version, MODULE_VERSION_V10,
+            "{kind:?} alone must lift the module to v10"
+        );
+    }
 }
 
 #[test]

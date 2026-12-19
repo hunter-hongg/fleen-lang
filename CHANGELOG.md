@@ -64,7 +64,7 @@
 - `std.map.entries(m) -> [(K, V)]` — the ninth `std.map` intrinsic — so
   `for (k, v) in std.map.entries(m)` walks a map in insertion order (D17).
   `for x in m` stays 0.1.1 (needs the `for`-over-user-type protocol).
-- Bytecode: `MapSet` 0xA6.
+- Bytecode: `MapSet` 0xA6 / `MapSetGlobal` 0xAB.
 
 #### Planned — Board C: string escapes + intrinsics (D18–D25)
 - Four new scalar escapes `\0` `\b` `\f` `\uXXXX` (exactly four hex digits,
@@ -89,14 +89,15 @@
 - Bytecode: `ChanClose` 0xCF / `Select` 0xD0.
 
 #### Planned — Bytecode v10
-- Seven new opcodes (`MapSet` 0xA6, `TupleNew` 0xA7, `TupleGet` 0xA8,
-  `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF, `Select` 0xD0),
-  `FieldTypeTag::Tuple = 14`, **no new table** — the v1–v9 layout stays
-  byte-identical.
+- Eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB, `TupleNew` 0xA7,
+  `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA, `ChanClose` 0xCF,
+  `Select` 0xD0), `FieldTypeTag::Tuple = 14`, **no new table** — the v1–v9
+  layout stays byte-identical.
 - **Generalized content-driven rule**: a module is v10 iff its MIR contains
-  at least one of `MapSet` / `TupleNew` / `ChanClose` / `Select`; every other
-  module stays at its 0.0.11 version and is byte-identical.
-- Verify: the `0xA6–0xAA` block sits inside the v2 opcode range, so the
+  at least one opcode of the v10 set (`MapSet` / `MapSetGlobal` / `TupleNew`
+  / `TupleGet` / `TupleIs` / `TuplePayload` / `ChanClose` / `Select`); every
+  other module stays at its 0.0.11 version and is byte-identical.
+- Verify: the `0xA6–0xAB` block sits inside the v2 opcode range, so the
   version check needs an explicit set-membership test (not a range
   comparison).
 

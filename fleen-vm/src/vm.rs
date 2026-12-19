@@ -1652,11 +1652,7 @@ impl Vm {
         map_cell_arg!(self, args, binding, cell);
         let mut order = cell.order.clone();
         let mut data = cell.data.clone();
-        let map_key = MapKey(args[1].clone());
-        if !data.contains_key(&map_key) {
-            order.push(args[1].clone());
-        }
-        data.insert(map_key, args[2].clone());
+        map_upsert_entry(&mut order, &mut data, args[1].clone(), args[2].clone());
         Ok(Value::Map(Box::new(MapCell { order, data })))
     }
 
@@ -2498,26 +2494,14 @@ impl Vm {
                 // directly iterable — keep `chunks_exact` with explicit indexing.
                 #[allow(clippy::chunks_exact_to_as_chunks)]
                 for pair in pairs.chunks_exact(2) {
-                    let k = pair[0].clone();
-                    let v = pair[1].clone();
-                    // D8 consistency: a duplicate literal key overwrites in
-                    // place — it must not append a second order entry, or
-                    // `len` / `keys` / `values` would disagree with each
-                    // other (the same rule `builtin_map_insert` follows).
-                    let key = MapKey(k.clone());
-                    if !data.contains_key(&key) {
-                        order.push(k);
-                    }
-                    data.insert(key, v);
+                    map_upsert_entry(&mut order, &mut data, pair[0].clone(), pair[1].clone());
                 }
                 self.stack
                     .push(Value::Map(Box::new(MapCell { order, data })));
             }
             // 0.1.0 B-T05/B-T06: map write (0xA6; §5.20). Pop `v` (top),
-            // then `k`, then `m`; upsert into `m` (key present → overwrite
-            // in place, absent → append at the tail, insertion order
-            // preserved — the D8 consistency rule `builtin_map_insert`
-            // already applies), push the map back. `m k v → m`.
+            // then `k`, then `m`; upsert into `m` and push the map back.
+            // `m k v → m`.
             #[allow(clippy::mutable_key_type)]
             Opcode::MapSet => {
                 let v = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
@@ -2527,15 +2511,39 @@ impl Vm {
                     Value::Map(cell) => cell,
                     _ => return Err(RuntimeErrorKind::StackShape),
                 };
-                let map_key = MapKey(k.clone());
-                let mut order = cell.order.clone();
-                let mut data: std::collections::HashMap<MapKey, Value> = cell.data.clone();
-                if !data.contains_key(&map_key) {
-                    order.push(k);
-                }
-                data.insert(map_key, v);
+                let MapCell {
+                    mut order,
+                    mut data,
+                } = *cell;
+                map_upsert_entry(&mut order, &mut data, k, v);
                 self.stack
                     .push(Value::Map(Box::new(MapCell { order, data })));
+            }
+            // 0.1.0 board B review: the global in-place upsert (0xAB; §5.20).
+            // Pop `v`, then `k`, and upsert into the map held by global
+            // `gid` — the copy-and-store-back of the local path would need a
+            // `LoadGlobal` deep copy and a `StoreGlobal`, which verify rejects
+            // on a `const` global. Writing into the map does not rebind the
+            // global, so the `mutable` gate does not apply (the
+            // `ArrSetGlobal` rule).
+            #[allow(clippy::mutable_key_type)]
+            Opcode::MapSetGlobal => {
+                let s = take!(2);
+                let gid = u16::from_le_bytes([s[0], s[1]]) as usize;
+                let v = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
+                let k = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
+                if gid >= self.globals.len() {
+                    return Err(RuntimeErrorKind::GlobalOutOfRange(
+                        fleen_compiler::codegen::GlobalId(gid as u32),
+                    ));
+                }
+                with_slot_mut(&mut self.globals[gid], |inner| match inner {
+                    Value::Map(cell) => {
+                        map_upsert_entry(&mut cell.order, &mut cell.data, k, v);
+                        Ok(())
+                    }
+                    _ => Err(RuntimeErrorKind::StackShape),
+                })?;
             }
             Opcode::ArrLen => {
                 // `a → a int`: peek — the array stays on the stack. Through
@@ -3477,6 +3485,23 @@ fn with_slot_mut<T>(
         Value::Cell(cell) => f(&mut cell.borrow_mut()),
         _ => f(slot),
     }
+}
+/// Upsert `k → v` into a map's ordered storage: a present key overwrites in
+/// place (its `order` slot is kept), an absent key appends at the tail (the
+/// D8 consistency rule — `len` / `keys` / `values` must agree). Shared by the
+/// map literal, `std.map.insert`, `MapSet` and `MapSetGlobal`.
+#[allow(clippy::mutable_key_type)]
+fn map_upsert_entry(
+    order: &mut Vec<Value>,
+    data: &mut std::collections::HashMap<MapKey, Value>,
+    k: Value,
+    v: Value,
+) {
+    let key = MapKey(k.clone());
+    if !data.contains_key(&key) {
+        order.push(k);
+    }
+    data.insert(key, v);
 }
 
 /// Write `v` into a local/global slot, transparently through a promoted cell
