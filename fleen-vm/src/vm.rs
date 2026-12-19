@@ -123,6 +123,15 @@ macro_rules! map_cell_arg {
     };
 }
 
+/// Iterate a map's `(key, value)` pairs in insertion order — shared by
+/// `std.map.values` and `std.map.entries`.
+fn map_ordered_entries(cell: &MapCell) -> impl Iterator<Item = (&Value, &Value)> {
+    cell.order.iter().filter_map(|k| {
+        let map_key = MapKey(k.clone());
+        cell.data.get(&map_key).map(|v| (k, v))
+    })
+}
+
 /// merged): a fork kind at any depth is refused outright.
 fn reject_deep_fork_unconditional(v: &Value) -> Result<(), RuntimeErrorKind> {
     match deep_fork_kind(v) {
@@ -1342,7 +1351,8 @@ impl Vm {
             }
             // 0.0.11 T05: std.map intrinsics.
             "std.map.get" | "std.map.insert" | "std.map.remove" | "std.map.contains"
-            | "std.map.keys" | "std.map.values" | "std.map.len" | "std.map.clone" => {
+            | "std.map.keys" | "std.map.values" | "std.map.len" | "std.map.clone"
+            | "std.map.entries" => {
                 // All args are copied (whole-map clone or element clone).
                 // Deep-fork backstop for any Future/channel/ptr buried in
                 // map values (D6).
@@ -1357,6 +1367,7 @@ impl Vm {
                     "std.map.keys" => self.builtin_map_keys(&args),
                     "std.map.values" => self.builtin_map_values(&args),
                     "std.map.len" => self.builtin_map_len(&args),
+                    "std.map.entries" => self.builtin_map_entries(&args),
                     _ => self.builtin_map_clone(&args),
                 }
             }
@@ -1698,13 +1709,20 @@ impl Vm {
     fn builtin_map_values(&self, args: &[Value]) -> Result<Value, RuntimeErrorKind> {
         map_cell_arg!(self, args, binding, cell);
         let mut values = Vec::with_capacity(cell.order.len());
-        for k in &cell.order {
-            let map_key = MapKey(k.clone());
-            if let Some(v) = cell.data.get(&map_key) {
-                values.push(v.clone());
-            }
+        for (_, v) in map_ordered_entries(cell) {
+            values.push(v.clone());
         }
         Ok(Value::Arr(values.into_boxed_slice()))
+    }
+
+    /// `std.map.entries(m)` → [(K, V)] in insertion order (D17).
+    fn builtin_map_entries(&self, args: &[Value]) -> Result<Value, RuntimeErrorKind> {
+        map_cell_arg!(self, args, binding, cell);
+        let mut entries = Vec::with_capacity(cell.order.len());
+        for (k, v) in map_ordered_entries(cell) {
+            entries.push(Value::Tuple(Box::new([k.clone(), v.clone()])));
+        }
+        Ok(Value::Arr(entries.into_boxed_slice()))
     }
 
     /// `std.map.len(m)` → int.

@@ -564,6 +564,11 @@ pub(crate) fn rewrite_type(
             Box::new(rewrite_type(k, on_param, on_var)),
             Box::new(rewrite_type(v, on_param, on_var)),
         ),
+        Type::Tuple(ts) => Type::Tuple(
+            ts.iter()
+                .map(|t| rewrite_type(t, on_param, on_var))
+                .collect(),
+        ),
         Type::Box(e) => Type::Box(Box::new(rewrite_type(e, on_param, on_var))),
         Type::Ref(e) => Type::Ref(Box::new(rewrite_type(e, on_param, on_var))),
         Type::Future(e) => Type::Future(Box::new(rewrite_type(e, on_param, on_var))),

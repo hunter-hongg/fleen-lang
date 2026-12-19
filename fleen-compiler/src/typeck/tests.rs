@@ -4839,6 +4839,54 @@ fn chained_index_without_question_outside_result_fn_is_rejected() {
     );
 }
 
+// ========== 0.1.0 B-T07 (D17): std.map.entries ==========
+
+#[test]
+fn schematic_map_entries_resolves_tuple_element_type() {
+    // D17: `entries` returns `[(K, V)]` — the schematic substitution must
+    // recurse through both the array and the tuple, or the return type keeps
+    // `?T0` / `?T1`.
+    use crate::typeck::builtins::{find_builtin, resolve_schematic_call};
+    use crate::typeck::typed_hir::Type;
+
+    let sig = find_builtin("std.map.entries").expect("std.map.entries must be a builtin");
+    let resolved = resolve_schematic_call(
+        &sig,
+        &[Type::Map(Box::new(Type::String), Box::new(Type::Int))],
+    )
+    .expect("arity match");
+    assert_eq!(
+        resolved.ret_type,
+        Type::Array(Box::new(Type::Tuple(vec![Type::String, Type::Int])))
+    );
+}
+
+#[test]
+fn std_map_entries_for_destructuring_compiles() {
+    // D17: `for (k, v) in std.map.entries(m)` over a plain map must reach
+    // the backend (the A-T16 loop-pattern slot consumes the `[(K, V)]`).
+    assert!(
+        crate::compile(
+            "import std.map;\nfunc main() {\n    m = map { \"b\" -> 2, \"a\" -> 1 };\n    for (k, v) in std.map.entries(m) {\n        print(k, v as string);\n    };\n}\n",
+        )
+        .is_ok(),
+        "for (k, v) over std.map.entries must typecheck"
+    );
+}
+
+#[test]
+fn std_map_entries_supports_tuple_valued_v() {
+    // Same root cause as above: a tuple-valued `V` is rewritten through the
+    // tuple arm too (`map[string, (int, int)]` → `[((int, int))]`).
+    assert!(
+        crate::compile(
+            "import std.map;\nfunc main() {\n    m: map[string, (int, int)] = map { \"a\" -> (1, 2) };\n    for (k, pair) in std.map.entries(m) {\n        (x, y) = pair;\n        print(k, (x + y) as string);\n    };\n}\n",
+        )
+        .is_ok(),
+        "tuple-valued map entries must typecheck"
+    );
+}
+
 // ========== 0.1.0 board A / A-T08: destructuring statements & tuple patterns
 
 #[test]

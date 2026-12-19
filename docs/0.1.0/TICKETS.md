@@ -20,8 +20,8 @@
 > the 0.0.9 joint-coverage matrix, closing the one regression the feature
 > introduced; A-T16 landed the `for` loop-variable pattern slot, so the
 > `for (k, v)` head B-T09 needs exists). **Board A (A-T01–A-T16) is
-> complete** — board B is through B-T02 (B-T01 and B-T02 are recap cards);
-> B-T03 is the next card.
+> complete** — board B is through B-T07 (B-T01 and B-T02 are recap cards);
+> B-T08 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1452,15 +1452,15 @@
 
 ### B-T07 — std: `std.map.entries` (ninth intrinsic)
 
-- [ ] `std.map.entries(m) -> [(K, V)]` VM intrinsic; returns the entries in
+- [x] `std.map.entries(m) -> [(K, V)]` VM intrinsic; returns the entries in
       insertion order as an array of 2-tuples.
-- [ ] `std/map.fln` documentation gains the `entries` entry (and the `for
+- [x] `std/map.fln` documentation gains the `entries` entry (and the `for
       (k, v)` example).
-- [ ] The builtins table (`fleen-compiler/src/typeck/builtins.rs`) gains the
+- [x] The builtins table (`fleen-compiler/src/typeck/builtins.rs`) gains the
       schematic signature.
-- [ ] The VM implementation (`fleen-vm/src/`) gains the intrinsic; no new
+- [x] The VM implementation (`fleen-vm/src/`) gains the intrinsic; no new
       opcode (it is a `Call std.map.entries`).
-- [ ] **The `rewrite_type` rewriter gains a `Type::Tuple` arm** (`fleen-
+- [x] **The `rewrite_type` rewriter gains a `Type::Tuple` arm** (`fleen-
       compiler/src/typeck/typed_hir.rs`). Without it the `[(K, V)]` return
       type keeps its type variables and `for (k, v) in std.map.entries(m)`
       over a plain `map[string, int]` fails to type-check
@@ -1469,6 +1469,18 @@
       correction), not an optional add-on: it is what makes B-T09's
       `for (k, v)` fixture compile and is the same root cause that blocks a
       tuple-valued `V` (`m: map<string, (int, int)>`).
+
+**As-built (2026-12-19)**: `std.map.entries` is the ninth `std.map`
+intrinsic (`fleen-compiler/src/typeck/builtins.rs`), returning
+`Type::Array(Type::Tuple([T0, T1]))`; `rewrite_type` now recurses through
+`Type::Tuple`. The VM dispatch includes the name and
+`builtin_map_entries` walks `MapCell.order`, cloning each key/value into a
+2-tuple (no new opcode, no lowering change). Verified by typeck schematic and
+full-pipeline tests (`schematic_map_entries_resolves_tuple_element_type`,
+`std_map_entries_for_destructuring_compiles`,
+`std_map_entries_supports_tuple_valued_v`) and VM tests
+(`std_map_entries_returns_ordered_pairs_as_tuples`,
+`std_map_entries_of_empty_map_is_empty_array`). B-T09 owns the e2e fixtures.
 
 ### B-T08 — Map-write invalid + valid fixtures
 

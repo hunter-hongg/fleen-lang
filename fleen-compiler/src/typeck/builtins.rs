@@ -508,6 +508,16 @@ pub fn builtins() -> Vec<BuiltinSig> {
             ret: Type::Map(Box::new(t0()), Box::new(t1())),
             lowering: BuiltinLowering::Intrinsic,
         },
+        // 0.1.0 B-T07 (D17): entries in insertion order as [(K, V)].
+        BuiltinSig {
+            name: "std.map.entries",
+            param: BuiltinParam::Schematic {
+                params: vec![Type::Map(Box::new(t0()), Box::new(t1()))],
+                ret: Type::Array(Box::new(Type::Tuple(vec![t0(), t1()]))),
+            },
+            ret: Type::Array(Box::new(Type::Tuple(vec![t0(), t1()]))),
+            lowering: BuiltinLowering::Intrinsic,
+        },
     ]
 }
 

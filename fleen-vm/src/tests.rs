@@ -5043,6 +5043,93 @@ fn std_map_remove_removes_key_from_fresh_map() {
     assert_eq!(Vm::new(m).run().unwrap(), Value::Bool(true));
 }
 
+#[test]
+fn std_map_entries_returns_ordered_pairs_as_tuples() {
+    // std.map.entries({1 -> "a", 2 -> "b"}) → [(1, "a"), (2, "b")].
+    let m = Module {
+        struct_defs: Vec::new(),
+        enum_defs: Vec::new(),
+        version: 9,
+        constants: vec![
+            Const::Str("std.map.entries".into()),
+            Const::Int(1),
+            Const::Str("a".into()),
+            Const::Int(2),
+            Const::Str("b".into()),
+        ],
+        functions: vec![
+            func(
+                enc(&[
+                    (Opcode::Const, u32b(1)),
+                    (Opcode::Const, u32b(2)),
+                    (Opcode::Const, u32b(3)),
+                    (Opcode::Const, u32b(4)),
+                    (Opcode::NewMap, u16b(2)),
+                    (Opcode::Call, u16b(1)),
+                    (Opcode::Return, vec![]),
+                ]),
+                0,
+                0,
+            ),
+            Func {
+                name: ConstId(0),
+                params: 1,
+                locals: 0,
+                code: Box::new([]),
+                span_map: Box::new([]),
+                is_builtin: true,
+            },
+        ],
+        globals: vec![],
+        entry: FuncId(0),
+    };
+    assert_eq!(
+        Vm::new(m).run().unwrap(),
+        Value::Arr(
+            vec![
+                Value::Tuple(Box::new([Value::Int(1), Value::Str("a".into())])),
+                Value::Tuple(Box::new([Value::Int(2), Value::Str("b".into())])),
+            ]
+            .into_boxed_slice()
+        )
+    );
+}
+
+#[test]
+fn std_map_entries_of_empty_map_is_empty_array() {
+    let m = Module {
+        struct_defs: Vec::new(),
+        enum_defs: Vec::new(),
+        version: 9,
+        constants: vec![Const::Str("std.map.entries".into())],
+        functions: vec![
+            func(
+                enc(&[
+                    (Opcode::NewMap, u16b(0)),
+                    (Opcode::Call, u16b(1)),
+                    (Opcode::Return, vec![]),
+                ]),
+                0,
+                0,
+            ),
+            Func {
+                name: ConstId(0),
+                params: 1,
+                locals: 0,
+                code: Box::new([]),
+                span_map: Box::new([]),
+                is_builtin: true,
+            },
+        ],
+        globals: vec![],
+        entry: FuncId(0),
+    };
+    assert_eq!(
+        Vm::new(m).run().unwrap(),
+        Value::Arr(Vec::new().into_boxed_slice())
+    );
+}
+
 // ---------------------------------------------------------------------------
 // 0.1.0 A-T11: the tuple opcodes (0xA7–0xAA, bytecode v10). `Value::Tuple`
 // is a runtime-only value (not serialized, the Map posture): `TupleNew`
