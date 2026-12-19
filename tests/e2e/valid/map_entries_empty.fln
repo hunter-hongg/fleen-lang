@@ -1,0 +1,16 @@
+// 0.1.0 board B (B-T09, D17): `entries` of an empty map is `[]` and the
+// `for (k, v)` loop body does not run.
+import std.map;
+import std.arr;
+
+func main() {
+    m: map<string, int> = map {};
+    es = std.map.entries(m);
+    print("entries=", std.arr.len(es) as string);
+    count = 0;
+    for (k, v) in std.map.entries(m) {
+        count = count + 1;
+        print("never ", k, "=", v as string);
+    };
+    print("count=", count as string);
+}

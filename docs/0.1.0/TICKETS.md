@@ -20,9 +20,10 @@
 > the 0.0.9 joint-coverage matrix, closing the one regression the feature
 > introduced; A-T16 landed the `for` loop-variable pattern slot, so the
 > `for (k, v)` head B-T09 needs exists). **Board A (A-T01–A-T16) is
-> complete** — board B is through B-T08 (B-T01 and B-T02 are recap cards;
-> B-T08 is the fixture pin for the write feature B-T03–B-T06 implemented);
-> B-T09 is the next card.
+> complete** — board B is through B-T09 (B-T01 and B-T02 are recap cards;
+> B-T08 is the fixture pin for the write feature B-T03–B-T06 implemented;
+> B-T09 is the `for (k, v)` over `std.map.entries` fixture pin);
+> B-T10 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1557,10 +1558,10 @@ this card is the pin, not the work).
 
 ### B-T09 — `for (k, v)` valid e2e (depends on A-T12, A-T16)
 
-- [ ] `tests/e2e/valid/map_entries_for.fln` + `.expected`:
+- [x] `tests/e2e/valid/map_entries_for.fln` + `.expected`:
       `for (k, v) in std.map.entries(m) { … }` walks the map in insertion
       order; the loop body uses both `k` and `v`.
-- [ ] `tests/e2e/valid/map_entries_empty.fln` + `.expected`: `entries` of
+- [x] `tests/e2e/valid/map_entries_empty.fln` + `.expected`: `entries` of
       an empty map is `[]`; the loop body does not run.
 
 ---

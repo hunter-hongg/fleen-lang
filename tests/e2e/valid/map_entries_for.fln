@@ -1,0 +1,19 @@
+// 0.1.0 board B (B-T09, D17): `for (k, v) in std.map.entries(m)` walks the
+// map in insertion order with both bindings usable in the body.
+//
+// `entries` (B-T07) returns `[(K, V)]` in insertion order (0.0.11 D8), and
+// the `for` head destructures the pair through the board-A pattern slot
+// (A-T16). The literal is deliberately unsorted, and the overwrite keeps the
+// key's original position, so `c, a, b` is insertion order only.
+import std.map;
+
+func main() {
+    m = map { "c" -> 3, "a" -> 1, "b" -> 20 };
+    { m["a"] = 10 };        // overwrite in place: position of "a" is kept
+    total = 0;
+    for (k, v) in std.map.entries(m) {
+        print(k, "=", v as string);
+        total = total + v;
+    };
+    print("total=", total as string);
+}
