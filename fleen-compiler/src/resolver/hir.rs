@@ -295,14 +295,28 @@ pub enum ExprHir {
         span: Span,
     },
     /// Index assignment: `a[i] = expr` (0.0.3 V03, one level — `a` must be
-    /// a bare binding; `m[i][j] = v` is rejected by the resolver). Writing
-    /// an element does not rebind `a` itself. Bounds are a runtime concern.
+    /// a bare binding; any other receiver is [`ExprHir::AssignIndexNonPlace`],
+    /// 0.1.0 B-T04). Writing an element does not rebind `a` itself. Bounds
+    /// are a runtime concern.
     AssignIndex {
         name: String,
         binding_id: BindingId,
         index: Box<ExprHir>,
         rhs: Box<ExprHir>,
         hir_id: HirId,
+        span: Span,
+    },
+    /// A non-bare index assignment `recv[i] = expr` (0.1.0 B-T04, D14):
+    /// `foo()[k]`, `p.m[k]`, `m[k][k2]`, `p.q.r[k]`, `deref_ptr p[k]`,
+    /// `deref b[k]`. The resolver resolves the receiver, index and RHS but
+    /// has no types, so it cannot tell a map receiver from an array one;
+    /// the verdict — `MapIndexAssignNonPlace` for a map, the generic
+    /// `InvalidAssignmentTarget` otherwise — is typeck's. Typeck rejects
+    /// every instance, so no typed node or lowering arm exists.
+    AssignIndexNonPlace {
+        receiver: Box<ExprHir>,
+        index: Box<ExprHir>,
+        rhs: Box<ExprHir>,
         span: Span,
     },
     /// Array literal: `[e1, e2, ...]` (0.0.3 V03). Elements keep source
@@ -448,6 +462,7 @@ impl ExprHir {
             ExprHir::AssignDerefPtr { span, .. } => *span,
             ExprHir::AssignField { span, .. } => *span,
             ExprHir::AssignIndex { span, .. } => *span,
+            ExprHir::AssignIndexNonPlace { span, .. } => *span,
             ExprHir::ArrayLit(_, s) => *s,
             ExprHir::TupleLit(_, s) => *s,
             ExprHir::MapLit(_, s) => *s,

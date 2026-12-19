@@ -366,6 +366,20 @@ pub enum TypeckErrorKind {
     /// ordinary expression and stays consumable; the divergence is
     /// deliberate (PLAN.md D15).
     MapWriteConsumed,
+    /// An unobserved map write — `m[k] = v;` as a non-tail statement
+    /// (0.1.0 B-T04, D15 rule 2). Together with `MapWriteConsumed` this
+    /// leaves the block-tail statement position (`{ m[k] = v }`, no `;`)
+    /// as the one legal source form.
+    MapWriteDiscarded,
+    /// A map index write whose receiver is not a place (0.1.0 B-T04,
+    /// D14): `foo()[k] = v`, `p.m[k] = v`, `m[k][k2] = v`, `p.q.r[k] = v`,
+    /// `deref_ptr p[k] = v`, `deref b[k] = v`. The same shapes on an array
+    /// receiver keep `InvalidAssignmentTarget`.
+    MapIndexAssignNonPlace,
+    /// Assignment target is not a place and not a map — the resolver's
+    /// generic verdict for a non-bare index receiver (0.1.0 B-T04 moves
+    /// its emission to typeck, where the receiver's type is known).
+    InvalidAssignmentTarget,
 }
 
 impl TypeckErrorKind {
@@ -975,6 +989,24 @@ impl TypeckErrorKind {
                     "a map write is statement-only — its value cannot be \
                      consumed; use the write as its own statement"
                 )
+            }
+            TypeckErrorKind::MapWriteDiscarded => {
+                write!(
+                    f,
+                    "a map write is statement-only — an unobserved write is an \
+                     error; make the write the last statement of its block \
+                     (drop the trailing `;`)"
+                )
+            }
+            TypeckErrorKind::MapIndexAssignNonPlace => {
+                write!(
+                    f,
+                    "map index assignment requires a place receiver — target \
+                     a bare local or global binding"
+                )
+            }
+            TypeckErrorKind::InvalidAssignmentTarget => {
+                write!(f, "invalid assignment target")
             }
             TypeckErrorKind::ArrayTypeMismatch { expected, found } => {
                 write!(

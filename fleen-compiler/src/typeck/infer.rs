@@ -2102,6 +2102,9 @@ impl TypeChecker {
                 // A top-level expression is a statement position too, so it
                 // skips the D15 rule-1 guard (see `typeck_stmt_expr`).
                 let typed = self.typeck_stmt_expr(expr, None)?;
+                // A top-level expression is never a block tail, so a map
+                // write here is always unobserved (0.1.0 B-T04, D15 rule 2).
+                self.check_map_write_discarded(&typed)?;
                 // D10 (0.0.8 T05) applies at the top level too — a
                 // discarded partial is the same typo there.
                 self.check_discarded_partial(&typed)?;
@@ -2471,6 +2474,12 @@ impl TypeChecker {
                 // 0.0.8 T05 (D10): the anti-typo guard — a discarded
                 // partial application is always a bug by construction.
                 self.check_discarded_partial(&typed_expr)?;
+                // 0.1.0 B-T04 (D15 rule 2): an unobserved map write is an
+                // error. `has_semi == false` is the demoted block tail —
+                // the one legal map-write statement position.
+                if *has_semi {
+                    self.check_map_write_discarded(&typed_expr)?;
+                }
                 Ok(TypedStmtHir::Expr(Box::new(typed_expr), *has_semi))
             }
             // 0.0.9 T03 (D4): `break` / `continue` — legal only inside a
@@ -2616,8 +2625,8 @@ impl TypeChecker {
     /// write has no value to consume, so a `MapIndexAssign` returned from
     /// any value position is `MapWriteConsumed`. The two *statement*
     /// positions (a block statement and a top-level item) call
-    /// [`Self::typeck_stmt_expr`] instead, which skips the guard — the bare
-    /// `m[k] = v;` statement is D15 rule 2, owned by B-T04.
+    /// [`Self::typeck_stmt_expr`] instead, which skips the guard; D15 rule
+    /// 2 (B-T04) then rejects the non-tail statement shape.
     fn typeck_expr(&mut self, expr: ExprHir, expected: Option<&Type>) -> Result<TypedExprHir, ()> {
         let typed = self.typeck_expr_inner(expr, expected)?;
         self.check_map_write_consumed(&typed)?;
@@ -2643,6 +2652,18 @@ impl TypeChecker {
     fn check_map_write_consumed(&mut self, typed: &TypedExprHir) -> Result<(), ()> {
         if matches!(typed, TypedExprHir::MapIndexAssign { .. }) {
             self.add_error(TypeckErrorKind::MapWriteConsumed, typed.span());
+            return Err(());
+        }
+        Ok(())
+    }
+
+    /// 0.1.0 B-T04 (D15 rule 2): an unobserved map write — `m[k] = v;` as
+    /// a non-tail statement — is an error. The block-tail statement
+    /// position (no trailing `;`, so `has_semi == false`) is the one legal
+    /// source form left by rules 1 and 2 together.
+    fn check_map_write_discarded(&mut self, typed: &TypedExprHir) -> Result<(), ()> {
+        if matches!(typed, TypedExprHir::MapIndexAssign { .. }) {
+            self.add_error(TypeckErrorKind::MapWriteDiscarded, typed.span());
             return Err(());
         }
         Ok(())
@@ -2941,6 +2962,9 @@ impl TypeChecker {
                 hir_id,
                 span,
             } => self.typeck_assign_index(name, binding_id, *index, *rhs, hir_id, span),
+            ExprHir::AssignIndexNonPlace { receiver, .. } => {
+                self.typeck_assign_index_non_place(*receiver)
+            }
             ExprHir::StructLit {
                 name,
                 inits,
@@ -5852,6 +5876,41 @@ impl TypeChecker {
             hir_id,
             span,
         })
+    }
+
+    /// 0.1.0 B-T04 (D14): the map-vs-array verdict for a non-bare index
+    /// receiver. The resolver's shape rule lets only a bare binding through
+    /// as `AssignIndex`; every other receiver (`foo()[k]`, `p.m[k]`,
+    /// `m[k][k2]`, `p.q.r[k]`, `deref_ptr p[k]`, `deref b[k]`) reaches here
+    /// with its receiver resolved, because naming the map rule needs the
+    /// receiver's type. A map receiver — including the chained map read
+    /// `m[k]`, whose `Result[map, string]` the read path indexes through
+    /// (`typeck_index`'s chain base) — is `MapIndexAssignNonPlace`;
+    /// everything else keeps the resolver's generic
+    /// `InvalidAssignmentTarget`. The target is invalid either way, so the
+    /// index and RHS are not typed (the resolver's old shape bail did not
+    /// reach them either).
+    fn typeck_assign_index_non_place(&mut self, receiver: ExprHir) -> Result<TypedExprHir, ()> {
+        let recv_span = receiver.span();
+        let is_map = match self.typeck_expr(receiver, None) {
+            Ok(typed) => match typed.ty() {
+                Type::Map(..) => true,
+                Type::Result(ok, err) => {
+                    matches!(*ok, Type::Map(_, _)) && matches!(*err, Type::String)
+                }
+                _ => false,
+            },
+            Err(()) => false,
+        };
+        self.add_error(
+            if is_map {
+                TypeckErrorKind::MapIndexAssignNonPlace
+            } else {
+                TypeckErrorKind::InvalidAssignmentTarget
+            },
+            recv_span,
+        );
+        Err(())
     }
 
     /// Type check a field access `obj.field` (0.0.3 V02).

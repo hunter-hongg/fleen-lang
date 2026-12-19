@@ -1332,19 +1332,37 @@
 > note after the bullets; the corrected obligations are those. The card's
 > title also drops `MapValueNotOwned` (it is board A's tuple kind).
 
-- [ ] The map-case write checks the target is a **place** (mutable local /
+- [x] The map-case write checks the target is a **place** (mutable local /
       mutable global); otherwise `MapIndexAssignNonPlace` (D14).
-      **As-built note (B-T03)**: the diagnostic currently lives *only* in
-      the resolver as the generic `InvalidAssignmentTarget`, for arrays and
-      maps alike — B-T03's attempt to split it there was withdrawn (no
-      types at that stage; it mislabelled three array shapes). Re-attributing
-      it needs the receiver's type, i.e. this card.
-- [ ] The value-slot rule extends to the write: `Future` / `channel` /
+      **As-built note (B-T04)**: the place check is the resolver's shape
+      rule plus a typeck verdict. The resolver hands every non-bare index
+      receiver to typeck as `ExprHir::AssignIndexNonPlace` (receiver /
+      index / rhs resolved; box and pointer bases too, since
+      `deref b[k] = v` parses as `deref (b[k])` and arrives as
+      `Deref(Index(..))`); typeck types the receiver and reports
+      `MapIndexAssignNonPlace` when it is a map (or the chained map read's
+      `Result[map, string]` base), `InvalidAssignmentTarget` otherwise —
+      `const m` and a by-value map parameter are places (D14's corrected
+      reading), so they write normally. The `ref` parameter base stays
+      `AssignToRefParam` (resolver). Probed: all five D14 shapes plus the
+      box base give the map message for a map receiver and
+      `invalid assignment target` for an array one.
+- [x] The value-slot rule extends to the write: `Future` / `channel` /
       `ptr` values are `MapValueNotOwned` (D16).
-- [ ] The key type is re-checked against the whitelist (the write cannot
+      **As-built note (B-T04)**: inherited by construction (see the bullet
+      2 note below); no new `V`-slot check.
+- [x] The key type is re-checked against the whitelist (the write cannot
       introduce a non-whitelist key).
-- [ ] A map index-assign that is **not** consumed by anything is rejected
+      **As-built note (B-T04)**: already owned by B-T03's
+      `typeck_assign_index` map branch — the index is unified against the
+      declared `K` (`map_write_map_key_index` fixture).
+- [x] A map index-assign that is **not** consumed by anything is rejected
       (D15's statement-only rule 2 — the bare `m[k] = v;` statement).
+      **As-built note (B-T04)**: `TypeckErrorKind::MapWriteDiscarded`,
+      raised by `typeck_stmt` when the statement has a trailing `;` and by
+      `typeck_item` for a top-level write. The demoted block-tail statement
+      (`{ m[k] = v }`, `if`-arm tail, no `;`) stays legal — the one source
+      form rules 1 and 2 leave; it is what reaches lower (B-T05).
 
 > **Corrected by B-T01** (after the bullets above were written):
 >

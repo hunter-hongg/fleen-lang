@@ -1723,6 +1723,28 @@ impl Resolver {
     /// box variable `b`, resolved by name. Writing the pointee does not
     /// rebind `b`, so mutability of `b` is not required here; whether `b`
     /// actually holds a box is typeck's business (U04/U05).
+    /// 0.1.0 B-T04 (D14): resolve the pieces of a non-bare index write
+    /// into [`ExprHir::AssignIndexNonPlace`] — the resolver's shape verdict
+    /// for every receiver that is not a bare binding. The map-vs-array
+    /// diagnostic split is typeck's (it knows the receiver's type); this
+    /// node never type-checks Ok.
+    fn non_place_index_assign(
+        &mut self,
+        receiver: ExprHir,
+        idx: Expr,
+        rhs: Expr,
+    ) -> Result<ExprHir, ()> {
+        let span = receiver.span();
+        let index = Box::new(self.resolve_expr(idx)?);
+        let rhs_hir = Box::new(self.resolve_expr(rhs)?);
+        Ok(ExprHir::AssignIndexNonPlace {
+            receiver: Box::new(receiver),
+            index,
+            rhs: rhs_hir,
+            span,
+        })
+    }
+
     fn resolve_assign(&mut self, lhs: Expr, rhs: Expr) -> Result<ExprHir, ()> {
         let rhs_span = rhs.span();
 
@@ -1781,6 +1803,16 @@ impl Resolver {
             Expr::Ident(name, span) => (AssignTarget::Ident(name), span),
             Expr::Deref(inner, span) => match *inner {
                 Expr::Ident(name, _) => (AssignTarget::Deref(name), span),
+                // 0.1.0 B-T04 (D14): `deref b[k] = v` parses as
+                // `deref (b[k])` (postfix binds tighter), so a box-base
+                // index write arrives here. An index receiver on a bare
+                // binding is handed to typeck (receiver `deref b`), which
+                // alone can tell a map from an array (D14's box shape).
+                Expr::Index(obj, idx, _) if matches!(&*obj, Expr::Ident(_, _)) => {
+                    let base = self.resolve_expr(*obj)?;
+                    let receiver = ExprHir::Deref(Box::new(base), span);
+                    return self.non_place_index_assign(receiver, *idx, rhs);
+                }
                 other => {
                     self.add_error(ResolveErrorKind::InvalidAssignmentTarget, other.span());
                     return Err(());
@@ -1792,6 +1824,14 @@ impl Resolver {
             // the invalid-target case below (same shape rule as `deref b`).
             Expr::DerefPtr(inner, span) => match *inner {
                 Expr::Ident(name, _) => (AssignTarget::DerefPtr(name), span),
+                // 0.1.0 B-T04 (D14): the pointer-base index write
+                // `deref_ptr p[k] = v` (parsed `deref_ptr (p[k])`) — the
+                // same deferral to typeck (receiver `deref_ptr p`).
+                Expr::Index(obj, idx, _) if matches!(&*obj, Expr::Ident(_, _)) => {
+                    let base = self.resolve_expr(*obj)?;
+                    let receiver = ExprHir::DerefPtr(Box::new(base), span);
+                    return self.non_place_index_assign(receiver, *idx, rhs);
+                }
                 other => {
                     self.add_error(ResolveErrorKind::InvalidAssignmentTarget, other.span());
                     return Err(());
@@ -1811,27 +1851,26 @@ impl Resolver {
                     }
                 }
             }
-            // 0.0.3 V03: one-level index write `a[i] = e`. The one-level
-            // rule is enforced here at the cheapest stage: the receiver
-            // must be a bare binding, so `m[i][j]` and `p.f[i]` fall into
-            // the invalid-target case below. Bounds are a runtime concern;
-            // the parser only checked the shape.
+            // 0.0.3 V03: one-level index write `a[i] = e`. A bare
+            // binding receiver is a place by construction; bounds are a
+            // runtime concern.
             //
-            // The verdict is deliberately the *generic* one, arrays and
-            // maps alike: the resolver has no types, so it cannot tell
-            // `a[0][0] = v` from `m[k][k2] = v` (`Deref`/`DerefPtr`/`Field`
-            // chains are equally type-blind). Naming the map rule here
-            // would mislabel every non-bare *array* base — see PLAN.md D14's
-            // correction; the map-specific diagnostic belongs to a stage
-            // that knows the receiver's type (B-T04's typeck place check).
+            // 0.1.0 B-T04 (D14): every other receiver (`m[i][j]`,
+            // `p.f[i]`, `foo()[i]`, `p.q.r[i]`, `deref_ptr p[i]`,
+            // `deref b[i]`) is resolved into `AssignIndexNonPlace` and
+            // decided by typeck, which alone knows whether the receiver is
+            // a map (`MapIndexAssignNonPlace`) or not (the generic
+            // `InvalidAssignmentTarget` this arm used to raise). The
+            // resolver has no types, so a shape test here cannot split
+            // the two.
             Expr::Index(obj, idx, span) => match *obj {
                 Expr::Ident(name, _) => {
                     let index = Box::new(self.resolve_expr(*idx)?);
                     (AssignTarget::Index { obj: name, index }, span)
                 }
                 other => {
-                    self.add_error(ResolveErrorKind::InvalidAssignmentTarget, other.span());
-                    return Err(());
+                    let receiver = self.resolve_expr(other)?;
+                    return self.non_place_index_assign(receiver, *idx, rhs);
                 }
             },
             other => {

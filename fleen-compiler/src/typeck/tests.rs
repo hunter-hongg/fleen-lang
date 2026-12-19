@@ -5012,3 +5012,72 @@ fn struct_with_all_copy_tuple_field_is_copy() {
          func go() {\n    p = P { t: (1, \"x\") };\n    q = move p;\n}",
     );
 }
+
+// ========== 0.1.0 B-T04: map-write place check + D15 rule 2 ==========
+
+#[test]
+fn map_write_map_receivers_are_map_index_assign_non_place() {
+    // D14: a map-typed non-bare receiver is `MapIndexAssignNonPlace` — the
+    // verdict needs the receiver's type, so it lives in typeck (B-T04).
+    let cases = [
+        // chained index (the chain unwraps the map read's Result)
+        "func main() {\n    m = map { \"a\" -> map { \"b\" -> 1 } };\n    m[\"a\"][\"b\"] = 2;\n}",
+        // field base
+        "struct P { m: map<string, int> }\n\
+         func main() {\n    p = P { m: map { \"a\" -> 1 } };\n    p.m[\"a\"] = 2;\n}",
+        // call base
+        "func mk(): map<string, int> = map { \"a\" -> 1 }\n\
+         func main() {\n    mk()[\"a\"] = 2;\n}",
+        // box base (`deref b[k] = v` parses as `deref (b[k])`)
+        "func main() {\n    b = box map { \"a\" -> 1 };\n    deref b[\"a\"] = 2;\n}",
+        // pointer base (`deref_ptr p[k] = v` parses as `deref_ptr (p[k])`)
+        "unsafe func main() {\n    m = map { \"a\" -> 1 };\n    p = addr m;\n    deref_ptr p[\"a\"] = 2;\n}",
+    ];
+    for src in cases {
+        let errs = compile_err(src);
+        assert!(
+            err_kinds(&errs)
+                .iter()
+                .any(|k| matches!(k, TypeckErrorKind::MapIndexAssignNonPlace)),
+            "expected MapIndexAssignNonPlace for {src:?}, got {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn map_write_non_place_array_receivers_keep_invalid_assignment_target() {
+    // The same non-bare shapes on an array receiver keep the resolver's
+    // generic verdict (B-T03's regression: they must not say "map").
+    let cases = [
+        "func main() {\n    a = [[1]];\n    a[0][0] = 2;\n}",
+        "func main() {\n    b = box [1, 2];\n    deref b[0] = 9;\n}",
+        "unsafe func main() {\n    a = [1, 2];\n    p = addr a;\n    deref_ptr p[0] = 9;\n}",
+    ];
+    for src in cases {
+        let errs = compile_err(src);
+        assert!(
+            err_kinds(&errs)
+                .iter()
+                .any(|k| matches!(k, TypeckErrorKind::InvalidAssignmentTarget)),
+            "expected InvalidAssignmentTarget for {src:?}, got {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn map_write_bare_statement_is_discarded() {
+    // D15 rule 2: `m[k] = v;` as a non-tail statement discards an
+    // unobserved write (B-T04).
+    let errs = compile_err("func main() {\n    m = map { \"a\" -> 1 };\n    m[\"a\"] = 2;\n}");
+    assert!(
+        matches!(errs[0].kind, TypeckErrorKind::MapWriteDiscarded),
+        "expected MapWriteDiscarded, got {errs:?}"
+    );
+}
+
+#[test]
+fn map_write_block_tail_is_the_legal_form() {
+    // Rules 1 and 2 leave the demoted block tail as the one legal source
+    // form (D15): no value consumed, no trailing `;` discarded.
+    compile_ok("func main() {\n    m = map { \"a\" -> 1 };\n    { m[\"a\"] = 2 }\n}");
+}
