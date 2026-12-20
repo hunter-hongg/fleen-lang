@@ -496,6 +496,14 @@ Closes the channel. Idempotent
   completes the in-flight handoff (rendezvous). Once drained, `recv`
   returns **`unit`** as an EOF sentinel — not a `Result`.
 
+> **Clarified by D36** (recorded after the D-T01 recap): close sets a
+> shared `closed` flag (idempotent across `split` handles), does not consume
+> the handle, and rejects only sends attempted *after* close — sends already
+> parked before close (the rendezvous handoff and a full buffer's parked
+> senders) stay deliverable by `recv`. Close must also wake parked receivers
+> (deliver the EOF sentinel) and select waiters on that channel; otherwise
+> they strand in the channel queues and turn into `ChannelDeadlock`.
+
 ### D27 — `recv` keeps its `T` return type
 
 Returning `unit` as EOF is the
@@ -509,6 +517,15 @@ channel behaves exactly as in 0.0.4. The type rule for `recv` becomes
 flows into a `T`-typed slot compiles, and a closed-drained value that flows
 into a `T`-typed slot is a **runtime** error `RecvOnClosedChannelTypeMismatch`
 (a backstop, not a primary check).
+
+> **Clarified by D36** (recorded after the D-T01 recap): the runtime check
+> needs static `T` knowledge that existing bytecode does not carry, so the
+> new v10 `ChanClose` opcode carries a `u8 payload_is_unit` operand (0/1).
+> Closed-drained `recv` on a unit channel pushes `Value::Unit`; on a
+> non-unit channel it raises `RecvOnClosedChannelTypeMismatch`. The unit EOF
+> is therefore type-correctly observable only on `channel<unit>`; a
+> non-unit channel's closed-drained `recv` is the invalid
+> `recv_type_mismatch` path.
 
 ### D28 — `close` is `std.concurrent.close`, not a keyword
 
@@ -532,6 +549,16 @@ function parameter of channel type). Each arm's body is a block. The
 **`int`** — the 0-based index of the first ready arm, or `-1` if `otherwise`
 was taken. A `select` used as a statement discards the tag.
 
+> **Clarified by D36** (recorded after the D-T01 recap): the arm condition
+> is a bare `Ident` binding of channel type (a local or parameter; channel
+> globals are impossible — `ChannelNotStorable` — and mutability is
+> irrelevant since channel ops read the handle). Any other expression or
+> non-channel binding is `SelectNonChannelPlace`. A select requires at least
+> one `when` arm (`select {}` and otherwise-only are parse errors). Arm
+> bodies (including `otherwise`) are statement blocks whose own value is
+> discarded; typeck requires each to be `unit`-typed and reports
+> `SelectArmTypeMismatch` otherwise.
+
 ### D30 — `select` readiness and suspension
 
 `select` polls each arm's
@@ -544,6 +571,15 @@ peer). The first ready arm in declaration order wins. If **no** arm is ready:
   ready (the same suspension machinery as `recv` on an empty channel,
   0.0.4 T07a).
 
+> **Corrected by D36** (recorded after the D-T01 recap): the arm syntax has
+> no send/recv marker, so "send-arms" and "waiting peer" are undefined;
+> readiness is **recv-readiness**: buffer non-empty, or a parked sender
+> (rendezvous or full buffer), or closed (a closed channel is always ready:
+> residual buffer / parked senders drain first, then EOF). A parked receiver
+> is not a readiness condition. A select waiter spans multiple channels, so
+> it needs a multi-channel waiter registry, not the single-channel
+> `senders`/`receivers` queues.
+
 ### D31 — `select` arm body
 
 The arm body is responsible for actually
@@ -552,11 +588,23 @@ calling `recv` (or `send`) on the ready channel; the tag tells the program
 (an arm is a block, not a binding form) and avoids embedding a recv-binding
 inside the `when` header.
 
+> **Clarified by D36** (recorded after the D-T01 recap): readiness is
+> recv-readiness only, so an arm body that calls `send` may still park; the
+> body is not required to call `recv`. The select expression — not the arm
+> body — yields the `int` tag; D-T05's "arm bodies evaluate to the tag" is
+> withdrawn.
+
 ### D32 — `ChannelDeadlock` extends
 
 A run in which every task is blocked
 in a `select` with no `otherwise` and no other runnable task is a
 `ChannelDeadlock` runtime error (0.0.4 T07b extension).
+
+> **Clarified by D36** (recorded after the D-T01 recap): the existing
+> deadlock scan only counts channel `senders`/`receivers` queues, so select
+> waiters must be rooted, pruned, and counted by the same deadlock check; a
+> sync-frame select with no `otherwise` and no ready arm is the immediate
+> `ChannelDeadlock` (the `park_on_channel` sync guard).
 
 ---
 
@@ -672,6 +720,73 @@ than the upper bound.
   `(start + len > std.str.len(s))` → `true` (both D22 bounds apply; D35
   orders `start < 0` first, matching D21's `start`-before-`end` symmetry).
 
+### D36 — Board D recap clarifications (extends D26/D27/D29/D30/D31)
+
+> **Recorded after the D-T01 recap** (2026-12-20). The seven board-D
+> decisions are complete in intent; the recap found four places where the
+> text did not match the machinery or each other. This post-plan entry is
+> the new decision entry the TICKETS header requires; the D26–D32 text is
+> unchanged and carries pointer notes here.
+
+**1. `ChanClose` carries a `u8 payload_is_unit` operand (0/1).** D27's
+`RecvOnClosedChannelTypeMismatch` backstop cannot be computed from existing
+runtime state: `ChannelRecv` has no operand (MIR's `payload_ty` is discarded
+at encode, and the opcode cannot change — v1–v9 modules must stay
+byte-identical), and `ChannelInner.payload_kind` is set only by the first
+accepted payload (a channel closed with no send has no recorded kind). The
+new v10 `ChanClose` opcode therefore carries one byte stating whether its
+static payload type is `unit`; verify skips/validates the operand (0/1).
+On closed-drained `recv`: `is_unit == 1` pushes `Value::Unit`;
+`is_unit == 0` raises `RecvOnClosedChannelTypeMismatch` (at the recv; for a
+receiver already parked when close runs, at close). Valid EOF observation is
+therefore type-correct only on `channel<unit>`; a non-unit channel's
+closed-drained `recv` is the invalid `recv_type_mismatch` path. `close_drain.fln`
+(D-T10) uses `channel<unit>` (or observes only residuals, not the EOF value).
+
+**2. Close edge rules (D26).** `close` marks the shared `ChannelInner`
+closed (idempotent; all split handles see it), does not consume the handle
+(channel ops walk the handle read-only, like send/recv/split; a `const`
+channel local works), and rejects only sends attempted after the flag is set
+(`SendOnClosedChannel`). Sends already parked before close (the rendezvous
+handoff and a full buffer's parked senders) are in-flight and remain
+deliverable by `recv`; `recv` drains buffer then parked senders, then yields
+EOF. Close wakes parked receivers (deliver EOF; non-unit → mismatch per §1)
+and wakes select waiters on that channel (closed is recv-ready); without
+waking them they would strand in the channel queues and turn into
+`ChannelDeadlock`. `std.concurrent.close` is a builtin-table row
+(`Schematic` `(channel<T>) -> unit`, Intrinsic) plus typeck rewrite,
+lowering and encoding — D-T05/D-T06 own that wiring (the original cards
+named only `select`).
+
+**3. Select place, tag and arm body (D29/D31).** The condition is a channel
+**place**: a bare `Ident` binding of `Type::Channel` (local or parameter;
+channel globals are impossible — `ChannelNotStorable` — and mutability is
+irrelevant: `const c = channel<int>(1)` compiles and send/recv work). Any
+non-place expression or non-channel ident is `SelectNonChannelPlace`. The
+arm condition is read-only (the handle is not moved). The select expression
+yields the `int` tag (0-based declaration index of the first ready arm,
+`-1` otherwise); a statement position discards it by the ordinary
+statement-discard rule. Arm bodies (including `otherwise`) are **statement
+blocks** whose own value is discarded; typeck requires each to be
+`unit`-typed and reports `SelectArmTypeMismatch` for a non-unit arm body
+(D-T05's "arm bodies evaluate to the int tag" is withdrawn — the select, not
+the body, produces the tag). Parser requires at least one `when` arm
+(`select {}` and otherwise-only are parse errors; D-T07's `n ≥ 1`).
+
+**4. Select readiness and suspension (D30/D32).** D29's arm syntax has no
+send/recv marker, so "send-arms" in D30 is undefined; readiness is what
+makes a `recv` on that channel able to complete: buffer non-empty, or a
+parked sender (rendezvous or full buffer), or closed (closed is always
+ready — residual buffer/parked senders drain first, then EOF). A parked
+receiver is not a readiness condition. No-ready + `otherwise` → `-1`
+immediately; no-ready without → suspend until any arm channel becomes
+recv-ready. A select waiter spans multiple channels, so D-T08 cannot reuse
+the single-channel `senders`/`receivers` queues: it needs a multi-channel
+waiter registry rooted like `channel_waiters`, woken by any arm's readiness
+(send/close), pruned, and included in `has_blocked_channel_tasks` so the
+no-runnable-task case raises `ChannelDeadlock` (D32; a sync-frame select with
+no otherwise is the immediate deadlock, the `park_on_channel` sync guard).
+
 ---
 
 ## 2. Bytecode v10
@@ -782,8 +897,7 @@ tests/
 │   │              tuple_single.fln    ((1) is grouping — A-T13 as built:
 │   │                                   the file must *parse*, so it lives
 │   │                                   here and not under `invalid/`)
-│   └── invalid/   select_no_arm.fln
-│                  select_refutable.fln (refutable pattern in destructure-let)
+│   └── invalid/   select_no_arm.fln (zero when-arms; select has no patterns)
 ├── resolver/
 │   ├── valid/     tuple_names.fln     destructure_distinct.fln
 │   └── invalid/   destructure_dup.fln (DuplicateBinding)

@@ -770,22 +770,23 @@ Rules:
 
 | Instruction | Operand | Delta | Effect |
 |---|---|---|---|
-| `ChanClose` | — | −1+1 | Pop a `Channel`, set its `closed` flag (idempotent), push `unit`. After close: `ChannelSend` on the channel → runtime error `SendOnClosedChannel`; `ChannelRecv` still drains buffered residuals, then returns `unit` as an EOF sentinel (D26). |
+| `ChanClose` | `u8 payload_is_unit` | −1+1 | Pop a `Channel`, set its `closed` flag (idempotent) and record whether the static payload type is `unit` (0/1), push `unit`. After close: `ChannelSend` attempted on the channel → runtime error `SendOnClosedChannel`; `ChannelRecv` still drains buffered residuals and pre-close parked senders, then on a closed-drained channel returns `unit` when `payload_is_unit == 1`, else raises `RecvOnClosedChannelTypeMismatch` (D26/D27, D36 §1). Close wakes parked receivers and select waiters on the channel (D36 §2). |
 
 - `ChanClose` takes the **first slot `0xCF` of the reserved `0xCF–0xDF` group** (§4.2)
 - One of the **v10 content-driven triggers** (§2 / §9)
 - The source form is `std.concurrent.close(ch)` — a module-path builtin, **not** a keyword (D28, following `std.concurrent.split`, 0.0.4 T07e)
-- Verify validates the stack shape (`pops 1, pushes 1`) and keeps the opcode out of v1–v9 modules (§8)
+- **As-built correction (D-T01, D36 §1)**: the planning draft's operand column said `—`. Existing `ChannelRecv` carries no type operand and v1–v9 modules must stay byte-identical, and `ChannelInner.payload_kind` is only recorded on the first send — so `u8 payload_is_unit` on the new v10 opcode is how the VM knows whether a closed-drained `recv` yields `unit` or is the `RecvOnClosedChannelTypeMismatch` backstop.
+- Verify validates the operand (`0` or `1`) and the stack shape (`pops 1, pushes 1`) and keeps the opcode out of v1–v9 modules (§8)
 
 ### 5.25 select (v0.1.0, board D)
 
 | Instruction | Operand | Delta | Effect |
 |---|---|---|---|
-| `Select` | `u16 n` | −n+1 | Pop `n` channels (declaration order, arm `0` deepest); poll each for readiness (D30); the first ready arm wins. Push the winning arm's **tag** as an `int` (`0`-based), or `-1` if the `otherwise` arm was taken. If no arm is ready: with `otherwise` → push `-1`; without → **suspend** the task (the `Suspend` machinery, §5.15, 0.0.4 T07a). |
+| `Select` | `u16 n` | −n+1 | Pop `n` channels (declaration order, arm `0` deepest); poll each for **recv-readiness** (D30, D36 §4: buffer non-empty, parked sender, or closed); the first ready arm wins. Push the winning arm's **tag** as an `int` (`0`-based), or `-1` if the `otherwise` arm was taken. If no arm is ready: with `otherwise` → push `-1`; without → **suspend** the task (multi-channel waiter registry; D36 §4). |
 
 - `Select` takes the **free slot `0xD0`** (§4.2)
 - One of the **v10 content-driven triggers** (§2 / §9)
-- `select` is a **reserved word** (§0.3 breaking set); the arm body is responsible for the actual `recv` / `send` (D31) — the tag tells the program *which* arm, not *what value*
+- `select` is a **reserved word** (§0.3 breaking set); the arm body is a `unit` statement block responsible for the actual `recv` / `send` (D31/D36 §3) — the select expression, not the body, yields the tag
 - Verify validates `n ≥ 1` and the stack shape (`pops n, pushes 1`) and keeps the opcode out of v1–v9 modules (§8)
 - A run in which every task is blocked in a no-`otherwise` `Select` with no other runnable task is a `ChannelDeadlock` runtime error (D32, the 0.0.4 T07b extension)
 
