@@ -4,7 +4,6 @@
 // pin is a SUBSTRING match, so a `start`-reporting bug would render
 // `index out of range: 2`, which the `: 11` needle cannot swallow (a
 // `start` of 1 would have been a prefix of 10 and pinned nothing).
-// Same `?` → `Err` → stderr propagation as the substring fixture above.
 import std.str;
 
 func main(): Result<int, string> {

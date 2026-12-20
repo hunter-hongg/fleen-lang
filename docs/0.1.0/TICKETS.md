@@ -1908,31 +1908,39 @@ the pin, not the work).
 
 > **As-built (this card)**: fixtures only — no compiler, VM or std change, so
 > every pin was recorded against the built binary before the file was written
-> and no pin moved.
+> and no pin moved. Committed as `8a07922`. Files changed:
+> `tests/lexer/invalid/escape_{bad_u,short_u,x}.fln`,
+> `tests/e2e/invalid/str_{substring_reversed,slice_oob}.{fln,exit,stderr}`,
+> this card and the board header note.
 >
 > **Lexer fixtures** — `lexer_invalid_files` asserts only `is_err()`, and
-> all three fixtures are `InvalidEscape`, so the sweep alone cannot tell them
-> apart. The pins below are recorded from the **committed** files with
-> `fleen-vm --no-color`; the sweep's job is to keep the files lexing as
-> errors, the message pins are the record of *which* error (C-T02's note on
-> why the span matters):
+> all three fixtures are `InvalidEscape`, so **the sweep alone cannot tell
+> them apart, and the error counts and spans below are pinned by no test**:
+> they are a record of the observed behaviour, not an enforced contract
+> (C-T02's note on why the span matters). Re-measured with
+> `fleen-vm --no-color` after the final header rewrite:
 > - `escape_bad_u.fln` — `s = "\uD800";` → `Compile error: lex: 1 error(s)` /
 >   `invalid escape sequence '\u' at 226..232` (exit 1). The span covers the
 >   whole six-byte escape because the four digits are consumed before the
 >   surrogate range check (D19).
 > - `escape_short_u.fln` — `s = "abc\u00` + EOF → `1 error(s)` /
->   `invalid escape sequence '\u' at 226..230` (exit 1): `\u` plus the two
->   digits read, so the span stops where the input does.
+>   `invalid escape sequence '\u' at 336..340` (exit 1): `\u` plus the two
+>   digits read, so the span stops where the input does. The file's missing
+>   final newline is load-bearing for the *count*: with one, the closing
+>   quote is gone and a second `unterminated string literal` joins it. Only
+>   that count makes this file's behaviour differ from `escape_bad_u`'s, and
+>   no test watches it — an editor adding the newline breaks nothing that
+>   fails.
 > - `escape_x.fln` — `s = "\x41";` → `2 error(s)` /
 >   `invalid escape sequence '\x' at 227..229` **and** `unterminated string
 >   literal at 231..233` (exit 1): D20 keeps `\xHH` out, and the unlisted-
 >   escape arm consumes the offending char, so the closing quote is
->   swallowed. The second line is why this fixture pins two errors, and it is
->   the only behavior separating this file from the two `\u` fixtures.
+>   swallowed.
 >
 > The absolute offsets are large because the header comments are part of the
-> file, so these spans shift if a comment is re-wrapped — the record below is
-> tied to the current headers.
+> file, so these spans shift if a comment is re-wrapped — this record was
+> rewritten once for exactly that reason (the `escape_short_u` header grew by
+> two lines and its span moved from `226..230` to `336..340`).
 >
 > **e2e fixtures** — both use the 0.0.2 D8 entry-point contract (a
 > `Result`-returning `main` whose `Err` propagates out of `?` is printed to
@@ -1943,16 +1951,15 @@ the pin, not the work).
 >   a bounds check.
 > - `str_slice_oob.fln` — `std.str.slice("héllo", 2, 9)?` → stderr
 >   `error: index out of range: 11`, exit 1. The reported index is the
->   saturated `start + len`, not `start` (5 scalars < 11). **`start` is 2,
->   not 1, on purpose**: the e2e `.stderr` contract is a *substring* match,
->   so with `start = 1` a `start`-reporting bug renders
->   `index out of range: 1`, which is a prefix of the `: 10` needle and would
->   pass. Probe: with `start = 1` the fixture passed even when the pin was
->   corrupted to `: 1`; at `start = 2` the corrupted pin `: 2` fails against
->   the real `: 11` (both runs recorded, first `15 passed`, then
->   `14 passed; 1 failed`). The same probe was run on
->   `str_substring_reversed.stderr` (`3..5` vs the real `5..3` → fails), so
->   both e2e pins are sensitive to a swapped or prefix-overlapping value.
+>   saturated `start + len`, not `start` (5 scalars < 11). Why `start` is 2
+>   rather than 1 is argued in the fixture's own header — the `: 1`-is-a-
+>   prefix hazard lives there (single home). Probe record: with `start = 1`
+>   the fixture passed even when the pin was corrupted to `: 1`; at
+>   `start = 2` the corrupted pin `: 2` fails against the real `: 11` (both
+>   runs recorded, first `15 passed`, then `14 passed; 1 failed`). The same
+>   probe was run on `str_substring_reversed.stderr` (`3..5` vs the real
+>   `5..3` → fails), so both e2e pins are sensitive to a swapped or
+>   prefix-overlapping value.
 >
 > **A finding for the next card (C-T06)**: because the e2e contract is a
 > substring match, any pinned number that is a **prefix** of the real one

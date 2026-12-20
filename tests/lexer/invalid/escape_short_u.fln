@@ -1,4 +1,6 @@
-// 0.1.0 C-T05 (D19): `\u` needs exactly four hex digits, and EOF is not
-// one. The span covers only what was consumed (`\u` plus zero digits) —
-// the offending character is deliberately not consumed on this path.
+// 0.1.0 C-T05 (D19): `\u` needs four hex digits and this file ends after
+// two, so EOF is not one. The span covers what was consumed — `\u` plus
+// the two digits read — and stops where the input does.
+// No trailing newline on purpose: a final `\n` also raises an unterminated
+// string, and this fixture pins one error.
 s = "abc\u00
