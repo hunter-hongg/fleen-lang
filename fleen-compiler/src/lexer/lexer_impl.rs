@@ -1355,4 +1355,69 @@ func fib(n: int): int {
             crate::lexer::error::LexErrorKind::InvalidEscape('\0')
         ));
     }
+
+    // ===== 0.1.0 C-T02: regression-first pins for the four escapes =====
+    //
+    // SPEC §7 / the 0.1.0 TICKETS regression-test-first rule: these four
+    // tests pin the **merge-base** behavior — every one of `\0` `\b` `\f`
+    // `\uXXXX` is `InvalidEscape` today — so the lexer change has something
+    // to flip. They are flipped to the expected acceptance in the same
+    // commit that lands the escapes (the 0.0.11 T01 precedent).
+    //
+    // The span assertions are load-bearing: today the escape arm reports
+    // the two-byte `\`+char span and (for `\u`) consumes **no** hex digits,
+    // which is what makes the surrounding literal unterminated. C-T02
+    // changes both, so a pin that only asserted "is an error" would not
+    // notice the flip.
+
+    #[test]
+    fn pin_escape_nul_is_invalid_escape() {
+        // `"\0"` — offsets: `"`=0, `\`=1, `0`=2, `"`=3.
+        let errors = tokenize(r#""\0""#).unwrap_err();
+        assert!(matches!(
+            errors[0].kind,
+            crate::lexer::error::LexErrorKind::InvalidEscape('0')
+        ));
+        assert_eq!((errors[0].span.start, errors[0].span.end), (1, 3));
+    }
+
+    #[test]
+    fn pin_escape_backspace_is_invalid_escape() {
+        let errors = tokenize(r#""\b""#).unwrap_err();
+        assert!(matches!(
+            errors[0].kind,
+            crate::lexer::error::LexErrorKind::InvalidEscape('b')
+        ));
+        assert_eq!((errors[0].span.start, errors[0].span.end), (1, 3));
+    }
+
+    #[test]
+    fn pin_escape_formfeed_is_invalid_escape() {
+        let errors = tokenize(r#""\f""#).unwrap_err();
+        assert!(matches!(
+            errors[0].kind,
+            crate::lexer::error::LexErrorKind::InvalidEscape('f')
+        ));
+        assert_eq!((errors[0].span.start, errors[0].span.end), (1, 3));
+    }
+
+    #[test]
+    fn pin_escape_unicode_is_invalid_escape() {
+        // `"\u0041"` — offsets: `"`=0, `\`=1, `u`=2, `0`=3, `0`=4, `4`=5,
+        // `1`=6, `"`=7. Today the `u` is rejected as a two-byte escape and
+        // the four hex digits are left unconsumed, so the recovery pass
+        // re-lexes `041` as a number and the trailing `"` opens a second,
+        // unterminated literal — hence two errors.
+        let errors = tokenize(r#""\u0041""#).unwrap_err();
+        assert_eq!(errors.len(), 2);
+        assert!(matches!(
+            errors[0].kind,
+            crate::lexer::error::LexErrorKind::InvalidEscape('u')
+        ));
+        assert_eq!((errors[0].span.start, errors[0].span.end), (1, 3));
+        assert!(matches!(
+            errors[1].kind,
+            crate::lexer::error::LexErrorKind::UnterminatedString
+        ));
+    }
 }
