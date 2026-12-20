@@ -23,10 +23,11 @@
 > complete** — board B is through B-T09 (B-T01 and B-T02 are recap cards;
 > B-T08 is the fixture pin for the write feature B-T03–B-T06 implemented;
 > B-T09 is the `for (k, v)` over `std.map.entries` fixture pin); board C is
-> through C-T02 (the D18–D25 recap; D21/D22 clarified by post-plan D35 —
+> through C-T03 (the D18–D25 recap; D21/D22 clarified by post-plan D35 —
 > check precedence and the negative-`start` gap; then the four escapes,
-> pinned at the merge-base and flipped in the lexer commit); C-T03 is the
-> next card.
+> pinned at the merge-base and flipped in the lexer commit; then the three
+> `std.str` slice intrinsics with zero new opcodes); C-T04 is the next
+> card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1813,12 +1814,69 @@ the pin, not the work).
 
 ### C-T03 — `substring` / `slice` / `chars` intrinsics
 
-- [ ] `std.str.substring(s, start, end) -> Result[string, string]`
+- [x] `std.str.substring(s, start, end) -> Result[string, string]`
       (end-exclusive, scalar indices, D21).
-- [ ] `std.str.slice(s, start, len) -> Result[string, string]` (D22).
-- [ ] `std.str.chars(s) -> [string]` (D23).
-- [ ] The builtins table gains the three signatures; the VM gains the three
+- [x] `std.str.slice(s, start, len) -> Result[string, string]` (D22).
+- [x] `std.str.chars(s) -> [string]` (D23).
+- [x] The builtins table gains the three signatures; the VM gains the three
       implementations. No new opcode (D25).
+
+> **As-built (this card)**: three `BuiltinSig` entries appended to
+> `fleen-compiler/src/typeck/builtins.rs` (`substring` / `slice` are
+> `(string, int, int) -> Result[string, string]`; `chars` is
+> `(string) -> [string]`; all `BuiltinLowering::Intrinsic`), and three
+> by-name arms in `fleen-vm/src/vm.rs` beside `std.str.index_of` /
+> `std.str.replace`. No opcode, table, or version change (D25): the
+> content-driven rules keep every existing module at its old version
+> (probe module still v8, v3 fixture still v3).
+>
+> **D21/D22/D35 behavior as built** (scalar indices via
+> `chars().count()`, never byte offsets):
+> - `substring`: check order is (1) `end < start` →
+>   `Err("invalid range: <start>..<end>")`, (2) `start < 0 || start > len`
+>   → `Err("index out of range: <start>")`, (3) `end < 0 || end > len` →
+>   `Err("index out of range: <end>")`; `start == end` yields `Ok("")`.
+>   Thus `substring("abc", 5, 3)` is `Err("invalid range: 5..3")` and
+>   `substring("abc", 4, 4)` names `4`.
+> - `slice`: (1) `len < 0` → `Err("negative length: <len>")`,
+>   (2) `start < 0` → `Err("index out of range: <start>")`, (3)
+>   `start + len > len(s)` → `Err("index out of range: <start+len>")`;
+>   `len == 0` with a valid start yields `Ok("")`. The sum uses
+>   `saturating_add`, so `slice("abc", i64::MAX, 1)` reports the saturated
+>   end instead of panicking (D24, no `unwrap`).
+> - `chars`: one single-scalar `string` per Unicode scalar (no grapheme
+>   clustering — `"a👍🏽"` is three entries; ZWJ sequences split), and
+>   `chars("")` is the empty array. Cannot fail.
+>
+> **Tests**: five VM unit tests in `fleen-vm/src/tests.rs`
+> (`std_str_substring_ok_and_end_exclusive`,
+> `std_str_substring_d35_check_order`,
+> `std_str_slice_ok_and_scalar_indices`,
+> `std_str_slice_d35_check_order_and_overflow`,
+> `std_str_chars_splits_per_scalar`) using a `const_call` helper (generalising
+> the existing `str_call` to arbitrary constant args) plus `str_int2_call`.
+> **Pins regenerated** (builtin table growth only, 47 → 50 builtins):
+> `FLAG_OFF_V7_EXPECTED_HEX` in `fleen-compiler/src/codegen/tests.rs`
+> (2044 → 2159 bytes), `STD_PROBE_EXPECTED` in
+> `fleen-vm/tests/std_byte_identity.rs` (2518 → 2633 bytes; version byte
+> still 8), and `tests/fixtures/v3/aggregate.flnc` (3489 → 3604 bytes;
+> version still 3) via the ignored `regenerate_fixtures` test. The
+> per-module delta is 115 bytes: three name constants of 17/13/13 bytes
+> (`22 + 18 + 18 = 58`) plus three 19-byte builtin function records (57).
+>
+> **Runtime probes** (throwaway `/tmp/c03_probe.fln`, not committed):
+> `substring("héllo", 1, 3)` → `él`, `slice("héllo", 1, 3)` → `éll`,
+> `chars("héllo")[1]` → `é`, `substring("héllo", 5, 3)` →
+> `invalid range: 5..3`, `slice("héllo", -1, 1)` →
+> `index out of range: -1` — all through source-level typeck/lower and the
+> VM dispatch.
+>
+> **Gates**: `cargo fmt -- --check`, `cargo clippy --workspace --all-targets
+> -- -D warnings`, `cargo test --workspace` (all suites `0 failed`) and
+> `cargo doc --workspace --no-deps` are green.
+>
+> **Not this card**: `std/str.fln` doc comments are C-T04; the file fixtures
+> are C-T05/C-T06; `docs/DESIGN.md` §18's `\xHH` narrowing is C-T07.
 
 ### C-T04 — `std/str.fln` documentation
 

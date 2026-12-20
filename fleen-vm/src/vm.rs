@@ -1178,6 +1178,82 @@ impl Vm {
                 }
                 _ => Err(RuntimeErrorKind::StackShape),
             },
+            // 0.1.0 C-T03 (D21/D22/D35): scalar-indexed slicing. Bounds are
+            // checked in the D35 order; failures are `Err` values (D24).
+            "std.str.substring" => match (
+                self.read_ref(&args[0])?.as_value(),
+                self.read_ref(&args[1])?.as_value(),
+                self.read_ref(&args[2])?.as_value(),
+            ) {
+                (Value::Str(s), Value::Int(start), Value::Int(end)) => {
+                    let (start, end) = (*start, *end);
+                    let len = s.chars().count() as i64;
+                    if end < start {
+                        Ok(Value::Err(Box::new(Value::Str(
+                            format!("invalid range: {start}..{end}").into(),
+                        ))))
+                    } else if start < 0 || start > len {
+                        Ok(Value::Err(Box::new(Value::Str(
+                            format!("index out of range: {start}").into(),
+                        ))))
+                    } else if end < 0 || end > len {
+                        Ok(Value::Err(Box::new(Value::Str(
+                            format!("index out of range: {end}").into(),
+                        ))))
+                    } else {
+                        let out: String = s
+                            .chars()
+                            .skip(start as usize)
+                            .take((end - start) as usize)
+                            .collect();
+                        Ok(Value::Ok(Box::new(Value::Str(out.into()))))
+                    }
+                }
+                _ => Err(RuntimeErrorKind::StackShape),
+            },
+            // D35 order: negative length, negative start, upper bound;
+            // the upper-bound message names `start + len`.
+            "std.str.slice" => match (
+                self.read_ref(&args[0])?.as_value(),
+                self.read_ref(&args[1])?.as_value(),
+                self.read_ref(&args[2])?.as_value(),
+            ) {
+                (Value::Str(s), Value::Int(start), Value::Int(len)) => {
+                    let (start, len) = (*start, *len);
+                    let n = s.chars().count() as i64;
+                    if len < 0 {
+                        Ok(Value::Err(Box::new(Value::Str(
+                            format!("negative length: {len}").into(),
+                        ))))
+                    } else if start < 0 {
+                        Ok(Value::Err(Box::new(Value::Str(
+                            format!("index out of range: {start}").into(),
+                        ))))
+                    } else {
+                        // Saturating: an overflowing start+len is out of range,
+                        // never a panic (D24).
+                        let end = start.saturating_add(len);
+                        if end > n {
+                            Ok(Value::Err(Box::new(Value::Str(
+                                format!("index out of range: {end}").into(),
+                            ))))
+                        } else {
+                            let out: String =
+                                s.chars().skip(start as usize).take(len as usize).collect();
+                            Ok(Value::Ok(Box::new(Value::Str(out.into()))))
+                        }
+                    }
+                }
+                _ => Err(RuntimeErrorKind::StackShape),
+            },
+            // D23: one string per Unicode scalar; cannot fail.
+            "std.str.chars" => self.with_str(&args, |s| {
+                let out: Vec<Value> = s
+                    .chars()
+                    .map(|c| Value::Str(c.to_string().into()))
+                    .collect();
+                Ok(Value::Arr(out.into_boxed_slice()))
+            }),
             "std.num.sqrt" => match self.read_ref(&args[0])?.as_value() {
                 Value::Float(x) => Ok(Value::Float(x.sqrt())),
                 _ => Err(RuntimeErrorKind::StackShape),

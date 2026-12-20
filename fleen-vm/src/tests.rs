@@ -2326,19 +2326,30 @@ fn std_str_split_keeps_empty_segments() {
 // returns are asserted as Ok/Err values.
 // ---------------------------------------------------------------------------
 
-/// Run one std.str builtin over string arguments and return the result
-/// value (arg[0] pushed first, matching `Call`'s pop-and-reverse).
-fn str_call(name: &str, args: &[&str]) -> Value {
+/// Run one builtin by name over arbitrary constant arguments and return the
+/// result value (arg[0] pushed first, matching `Call`'s pop-and-reverse).
+fn const_call(name: &str, args: &[Const]) -> Value {
     let mut constants = vec![Const::Str(name.into())];
     let mut code: Vec<(Opcode, Vec<u8>)> = Vec::new();
     for a in args {
-        constants.push(Const::Str((*a).into()));
+        constants.push(a.clone());
         code.push((Opcode::Const, u32b(constants.len() as u32 - 1)));
     }
     code.push((Opcode::Call, u16b(1)));
     code.push((Opcode::Return, vec![]));
     let m = builtin_call_module(enc(&code), args.len() as u16, constants);
     Vm::new(m).run().unwrap()
+}
+
+/// Run one std.str builtin over string arguments.
+fn str_call(name: &str, args: &[&str]) -> Value {
+    let consts: Vec<Const> = args.iter().map(|a| Const::Str((*a).into())).collect();
+    const_call(name, &consts)
+}
+
+/// Run a string + two-int std.str intrinsic (`substring` / `slice`).
+fn str_int2_call(name: &str, s: &str, a: i64, b: i64) -> Value {
+    const_call(name, &[Const::Str(s.into()), Const::Int(a), Const::Int(b)])
 }
 
 #[test]
@@ -2498,6 +2509,130 @@ fn std_str_replace_empty_pattern_is_no_op() {
     assert_eq!(
         str_call("std.str.replace", &["abc", "", "X"]),
         Value::Str("abc".into())
+    );
+}
+
+#[test]
+fn std_str_substring_ok_and_end_exclusive() {
+    assert_eq!(
+        str_int2_call("std.str.substring", "hello", 1, 3),
+        Value::Ok(Box::new(Value::Str("el".into())))
+    );
+    // Scalar indices, not byte offsets: "héllo"[1..3] is "él".
+    assert_eq!(
+        str_int2_call("std.str.substring", "héllo", 1, 3),
+        Value::Ok(Box::new(Value::Str("él".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.substring", "abc", 2, 2),
+        Value::Ok(Box::new(Value::Str("".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.substring", "abc", 0, 3),
+        Value::Ok(Box::new(Value::Str("abc".into())))
+    );
+}
+
+#[test]
+fn std_str_substring_d35_check_order() {
+    // D35: end < start wins over the start bound.
+    assert_eq!(
+        str_int2_call("std.str.substring", "abc", 5, 3),
+        Value::Err(Box::new(Value::Str("invalid range: 5..3".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.substring", "abc", -1, 5),
+        Value::Err(Box::new(Value::Str("index out of range: -1".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.substring", "abc", 0, 4),
+        Value::Err(Box::new(Value::Str("index out of range: 4".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.substring", "abc", 4, 4),
+        Value::Err(Box::new(Value::Str("index out of range: 4".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.substring", "abc", 0, -1),
+        Value::Err(Box::new(Value::Str("invalid range: 0..-1".into())))
+    );
+}
+
+#[test]
+fn std_str_slice_ok_and_scalar_indices() {
+    assert_eq!(
+        str_int2_call("std.str.slice", "hello", 1, 3),
+        Value::Ok(Box::new(Value::Str("ell".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.slice", "héllo", 1, 1),
+        Value::Ok(Box::new(Value::Str("é".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.slice", "abc", 2, 0),
+        Value::Ok(Box::new(Value::Str("".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.slice", "abc", 0, 3),
+        Value::Ok(Box::new(Value::Str("abc".into())))
+    );
+}
+
+#[test]
+fn std_str_slice_d35_check_order_and_overflow() {
+    assert_eq!(
+        str_int2_call("std.str.slice", "abc", 0, -1),
+        Value::Err(Box::new(Value::Str("negative length: -1".into())))
+    );
+    // Negative start wins over the upper-bound check (D35).
+    assert_eq!(
+        str_int2_call("std.str.slice", "abc", -1, 1),
+        Value::Err(Box::new(Value::Str("index out of range: -1".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.slice", "abc", -1, 5),
+        Value::Err(Box::new(Value::Str("index out of range: -1".into())))
+    );
+    assert_eq!(
+        str_int2_call("std.str.slice", "abc", 2, 2),
+        Value::Err(Box::new(Value::Str("index out of range: 4".into())))
+    );
+    // start + len overflows i64: reported as the saturated end, never a panic.
+    assert_eq!(
+        str_int2_call("std.str.slice", "abc", i64::MAX, 1),
+        Value::Err(Box::new(Value::Str(
+            format!("index out of range: {}", i64::MAX).into()
+        )))
+    );
+}
+
+#[test]
+fn std_str_chars_splits_per_scalar() {
+    assert_eq!(
+        str_call("std.str.chars", &["héllo"]),
+        Value::Arr(
+            vec![
+                Value::Str("h".into()),
+                Value::Str("é".into()),
+                Value::Str("l".into()),
+                Value::Str("l".into()),
+                Value::Str("o".into()),
+            ]
+            .into_boxed_slice()
+        )
+    );
+    assert_eq!(str_call("std.str.chars", &[""]), Value::Arr(Box::new([])));
+    // D23: no grapheme clustering — a ZWJ sequence splits per scalar.
+    assert_eq!(
+        str_call("std.str.chars", &["a👍🏽"]),
+        Value::Arr(
+            vec![
+                Value::Str("a".into()),
+                Value::Str("👍".into()),
+                Value::Str("🏽".into()),
+            ]
+            .into_boxed_slice()
+        )
     );
 }
 

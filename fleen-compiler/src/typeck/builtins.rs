@@ -84,6 +84,12 @@ pub struct BuiltinSig {
 ///   occurrence by Unicode scalar value (0.0.9 T05, D3)
 /// - `std.str.replace`: `(string, string, string) -> string` — all
 ///   occurrences (0.0.9 T05)
+/// - `std.str.substring`: `(string, int, int) -> Result[string, string]`
+///   — scalar-indexed half-open range (0.1.0 C-T03, D21/D35)
+/// - `std.str.slice`: `(string, int, int) -> Result[string, string]` —
+///   scalar-indexed start + length (0.1.0 C-T03, D22/D35)
+/// - `std.str.chars`: `(string) -> [string]` — one string per Unicode
+///   scalar (0.1.0 C-T03, D23)
 /// - `std.num.sqrt`: `(float) -> float` — square root
 /// - `std.num.floor`: `(float) -> int` — floor to integer
 /// - `std.os.args`: `() -> [string]` — command-line arguments (without `argv[0]`)
@@ -260,6 +266,26 @@ pub fn builtins() -> Vec<BuiltinSig> {
             name: "std.str.replace",
             param: BuiltinParam::Fixed(vec![string(), string(), string()]),
             ret: string(),
+            lowering: BuiltinLowering::Intrinsic,
+        },
+        // 0.1.0 C-T03 (D21–D25): scalar-indexed slicing and char splitting.
+        // Failure is an `Err` value (D24); no new opcode (D25).
+        BuiltinSig {
+            name: "std.str.substring",
+            param: BuiltinParam::Fixed(vec![string(), int(), int()]),
+            ret: Type::Result(Box::new(string()), Box::new(string())),
+            lowering: BuiltinLowering::Intrinsic,
+        },
+        BuiltinSig {
+            name: "std.str.slice",
+            param: BuiltinParam::Fixed(vec![string(), int(), int()]),
+            ret: Type::Result(Box::new(string()), Box::new(string())),
+            lowering: BuiltinLowering::Intrinsic,
+        },
+        BuiltinSig {
+            name: "std.str.chars",
+            param: BuiltinParam::Fixed(vec![string()]),
+            ret: strings(),
             lowering: BuiltinLowering::Intrinsic,
         },
         // std.num — math intrinsics (`abs`/`min`/`max` are Fleen source).
