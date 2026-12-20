@@ -2556,3 +2556,82 @@ fn map_set_global_underflows_on_an_empty_stack() {
         other => panic!("expected StackUnderflow for bare MapSetGlobal, got {other:?}"),
     }
 }
+
+// ---------------- 0.1.0 D-T02: 0xCF / 0xD0 are operand data ---------------
+
+#[test]
+fn operand_bytes_0xcf_and_0xd0_decode_as_operands_not_opcodes() {
+    // D-T02 bullet 2 (reader side): the decode walk steps over operands by
+    // instruction length, so a `0xCF` / `0xD0` byte sitting inside an
+    // operand must never be read as an opcode. `LoadLocal(0x00CF)` encodes
+    // as `0x10 CF 00`, which puts 0xCF at pc+1 — the decode walk must skip
+    // it (it lands at pc+3), leaving the stream verifiable.
+    let code = vec![
+        Opcode::LoadLocal as u8,
+        0xCF,
+        0x00, // operand — 0xCF is data, not `ChanClose`
+        POP,
+        Opcode::LoadLocal as u8,
+        0xD0,
+        0x00, // operand — 0xD0 is data, not `Select`
+        POP,
+        UNIT,
+        RETURN,
+    ];
+    let m = module(
+        vec![Const::Str("main".into())],
+        // locals must exceed 0xD0 so both LoadLocal operand slots are in
+        // range; the test is about the *bytes*, not a slot-range error.
+        vec![func(ConstId(0), 0, 0x00D1, code.clone())],
+        vec![],
+        0,
+    );
+    assert!(
+        verify::verify(&m).is_ok(),
+        "0xCF / 0xD0 as operand bytes must not be decoded as opcodes"
+    );
+    // Direct decode check: pc 1 is inside the first operand, so it is not
+    // an instruction boundary and the walk never visits it. Decode the
+    // instruction at 0 and confirm it consumed three bytes (0x10 + u16).
+    let d = verify::decode(&code, 0).expect("decode LoadLocal");
+    assert_eq!(d.opcode, Opcode::LoadLocal);
+    assert_eq!(d.len, 3, "LoadLocal's u16 operand must be skipped whole");
+    // And the byte at pc+1 really is 0xCF — the value the old byte-scan
+    // hazard would have misread.
+    assert_eq!(code[1], 0xCF);
+}
+
+#[test]
+fn a_0xcf_byte_on_an_instruction_boundary_is_a_bad_opcode() {
+    // The complement: 0xCF / 0xD0 are *unallocated*, so when the decode walk
+    // does land on one (a real boundary, not operand data) the module is
+    // rejected as `BadOpcode` today — the decoder says out loud that the
+    // slots are free.
+    //
+    // Unlike the neighbouring `0xD1–0xDF` bytes, these two have a named
+    // owner, so pinning the current state is a deliberate, temporary pin:
+    // **D-T07 replaces this test** with the `ChanClose` / `Select` decode
+    // case when it allocates the bytes. `0xD1–0xDF` is left unpinned for the
+    // opposite reason — no card owns it, and a pin would have to be edited
+    // the day one is legitimately taken, with no card to say so.
+    let m = module(
+        vec![Const::Str("main".into())],
+        vec![func(ConstId(0), 0, 0, vec![0xCF, UNIT, RETURN])],
+        vec![],
+        0,
+    );
+    match verify::verify(&m) {
+        Err(VerifyError::BadOpcode { pc: 0, byte: 0xCF }) => {}
+        other => panic!("expected BadOpcode for 0xCF, got {other:?}"),
+    }
+    let m = module(
+        vec![Const::Str("main".into())],
+        vec![func(ConstId(0), 0, 0, vec![0xD0, UNIT, RETURN])],
+        vec![],
+        0,
+    );
+    match verify::verify(&m) {
+        Err(VerifyError::BadOpcode { pc: 0, byte: 0xD0 }) => {}
+        other => panic!("expected BadOpcode for 0xD0, got {other:?}"),
+    }
+}

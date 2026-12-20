@@ -34,7 +34,11 @@
 > `docs/DESIGN.md` §18 roadmap-row narrowing — docs only). **Board D is
 > through D-T01** (the D26–D32 recap; D36 records the `ChanClose`
 > `payload_is_unit` operand, the close wake edge cases, and the select
-> place / arm-body / recv-readiness corrections); D-T02 is the next card.
+> place / arm-body / recv-readiness corrections) **and D-T02** (the bytecode
+> slot confirmation — `0xCF` / `0xD0` are free, and neither can alias an
+> operand byte of an existing instruction in a way that breaks the
+> structural MIR-scan version trigger, both halves pinned by regression
+> tests); D-T03 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2190,11 +2194,79 @@ the pin, not the work).
 
 ### D-T02 — Bytecode slot confirmation
 
-- [ ] Confirm `0xCF` (ChanClose) and `0xD0` (Select) are free in BYTECODE.md
-      §4.2 (both sit in reserved groups; verified at planning time).
-- [ ] Confirm neither aliases an operand byte of an existing instruction in
+- [x] Confirm `0xCF` (ChanClose) and `0xD0` (Select) are free in BYTECODE.md
+      §4.2 (re-confirmed this card — §4.2 gives the pair its own
+      `0xCF–0xD0  channel close / select (0.1.0, §5.24–§5.25)` row above the
+      `0xD1–0xDF  Reserved` block, and `from_byte(0xCF)` / `from_byte(0xD0)`
+      return `None`; see the as-built note).
+- [x] Confirm neither aliases an operand byte of an existing instruction in
       a way that breaks the structural MIR-scan version trigger (the 0.0.8
       D16 / 0.0.11 D7 concern).
+
+> **As-built (this card)**: confirmation only — no compiler, verifier or VM
+> change, and no opcode is allocated yet (`ChanClose` / `Select` belong to
+> D-T07). The card adds four regression pins that make the two confirmations
+> durable facts instead of prose, so a later card cannot silently take
+> `0xCF` / `0xD0` or reintroduce a byte-scan trigger.
+>
+> **Bullet 1 — the two slots are free.** `Opcode::from_byte` is the
+> authority (it is what the reader and the VM call): `from_byte(0xCF)` and
+> `from_byte(0xD0)` both return `None` (checked — and pinned by
+> `chan_close_and_select_slots_are_unallocated`, see the pin line below),
+> so board D claims two genuinely unallocated bytes. `0xCE` is still
+> `PartialApply`, so the pair sits *beside* the v8 opcode rather than on it;
+> the bytes above the pair, `0xD1–0xDF`, are `Reserved`. BYTECODE.md §4.2
+> records the reservation as
+> ``0xCF–0xD0  channel `close` / `select` (0.1.0, §5.24–§5.25)`` and
+> `0xD1–0xDF  Reserved`, so the doc and the code agree. The MIR variants
+> and lowering for `ChanClose` / `Select` belong to D-T06; D-T07 adds the
+> two `Opcode` variants, their `from_byte` arms and `operand_len` entries,
+> the encoder path, and `V10_OPCODES` membership — §5.24/§5.25 already
+> spell out both encodings, so BYTECODE.md's opcode text needs no edit.
+> Pin: `fleen-compiler/src/codegen/tests.rs::chan_close_and_select_slots_are_unallocated`
+> (asserts both `None` and `0xCE == PartialApply == V8_OPCODE_BASE`; it
+> deliberately does **not** pin the neighbouring `0xD1–0xDF` / `0xE0–0xFF`
+> bytes, whose allocation is a future card's business — a test that forbade
+> them would have to be edited the day one is legitimately taken).
+>
+> **Bullet 2 — operand aliasing cannot break the trigger (probed on both
+> sides).** The v10 version decision is `is_v10_trigger` over the **MIR**
+> (`fleen-compiler/src/codegen/mod.rs`), never a byte scan, and the reader
+> side decodes by instruction length (the `walk_function` decode walk steps
+> `pc += d.len`; `fleen-verify::verify::decode` returns that `len`), so an
+> operand byte is never visited as an opcode. Both halves are pinned:
+> - **Writer** — `operand_bytes_equal_to_0xcf_or_0xd0_do_not_lift_the_version`
+>   builds a MIR function whose only instructions are `LoadLocal(0x00CF)`,
+>   `LoadLocal(0x00D0)`, `Pop`, `Pop`, `ConstInt(0)`. The encoded stream
+>   really contains `0x10 CF 00` and `0x10 D0 00` (asserted with a
+>   `code.windows(..)` search), yet the module keeps the `MODULE_VERSION`
+>   default (v8 — 0.0.11's baseline only because no `NewMap` is encoded)
+>   instead of lifting to `MODULE_VERSION_V10`. Scope: this pin does not
+>   discriminate today, because `is_v10_trigger` has no `ChanClose` /
+>   `Select` arm until D-T06 adds the MIR variants; it becomes the guard the
+>   moment D-T07 puts the two bytes in the trigger set.
+> - **Reader** — `operand_bytes_0xcf_and_0xd0_decode_as_operands_not_opcodes`
+>   verifies the same shape by hand (`LoadLocal 0x00CF; Pop; LoadLocal
+>   0x00D0; Pop; Unit; Return`): `verify()` accepts it, `decode(code, 0)`
+>   reports `LoadLocal` with `len == 3` (the `u16` operand is skipped whole),
+>   and `code[1]` is confirmed to be `0xCF` — the byte a scan would misread.
+>
+> **The complement is pinned too** (so the confirmation cannot go stale
+> silently): `a_0xcf_byte_on_an_instruction_boundary_is_a_bad_opcode`
+> asserts that a `0xCF` / `0xD0` byte *on a real instruction boundary* is
+> rejected with `VerifyError::BadOpcode { pc: 0, byte: 0xCF | 0xD0 }` today.
+> That is the state D-T07 flips by allocating the bytes; since these two
+> bytes have an owner (D-T07), this pin is temporary and replaced when D-T07
+> lands — which is why `0xD1–0xDF` (no owner yet) is not pinned.
+>
+> **Files changed**: `fleen-compiler/src/codegen/tests.rs` (two tests),
+> `fleen-verify/src/tests.rs` (two tests), `docs/0.1.0/TICKETS.md` (this
+> card and the board-D header note, same file), and `docs/DESIGN.md` (§18
+> roadmap status row). No source, no BYTECODE.md text and no version
+> change — the confirmation confirmed what the plan already said, and the
+> pins are what makes that durable. Pins re-checked green
+> (`cargo test -p fleen-compiler --lib codegen` → 68 passed;
+> `cargo test -p fleen-verify --lib` → 104 passed).
 
 ### D-T03 — Lexer: `select` reserved word (regression-first)
 

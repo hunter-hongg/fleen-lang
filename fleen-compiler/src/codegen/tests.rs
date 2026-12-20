@@ -2050,3 +2050,91 @@ fn reader_accepts_every_version_one_through_ten() {
         assert_eq!(parsed.version, version);
     }
 }
+
+// ------------------- 0.1.0 D-T02: 0xCF / 0xD0 stay free -------------------
+
+#[test]
+fn chan_close_and_select_slots_are_unallocated() {
+    // D-T02 bullet 1 (code side): `ChanClose` takes 0xCF and `Select` 0xD0.
+    // BYTECODE §4.2 gives the pair its own row — `0xCF–0xD0  channel close /
+    // select` — so they are reserved *for board D*, not part of a blanket
+    // reserved block. `from_byte` is the authority the reader and the VM
+    // call; it returns `None` for both today, so board D is claiming two
+    // genuinely free slots and the test fails the moment either byte is
+    // taken by something else.
+    assert_eq!(
+        Opcode::from_byte(0xCF),
+        None,
+        "0xCF must be free for ChanClose"
+    );
+    assert_eq!(
+        Opcode::from_byte(0xD0),
+        None,
+        "0xD0 must be free for Select"
+    );
+    // 0xCE — the one allocated byte of the 0xCE–0xDF block — is still
+    // `PartialApply`, so the two new slots sit *beside* the v8 opcode
+    // rather than on it.
+    assert_eq!(Opcode::from_byte(0xCE), Some(Opcode::PartialApply));
+    assert_eq!(Opcode::PartialApply as u8, V8_OPCODE_BASE);
+}
+
+#[test]
+fn operand_bytes_equal_to_0xcf_or_0xd0_do_not_lift_the_version() {
+    // D-T02 bullet 2 (writer side): the v10 trigger is decided structurally
+    // over the MIR, so a 0xCF / 0xD0 byte appearing as an *operand* of an
+    // ordinary instruction must not lift the module. `LoadLocal(0xCF)` and
+    // `LoadLocal(0xD0)` encode as `0x10 CF 00` / `0x10 D0 00`, putting both
+    // bytes in the stream while the MIR holds no v10 opcode at all.
+    // This pin only starts discriminating once D-T07 puts `ChanClose` /
+    // `Select` into the trigger set — until then `is_v10_trigger` has no arm
+    // for either byte, so a byte scan would not trip on them yet either.
+    let f = MirFunc {
+        func_id: FuncId(0),
+        name: "main".to_string(),
+        params: 0,
+        // locals must exceed 0xD0 so both LoadLocal operand slots
+        // (0x00CF / 0x00D0) are in range and verify stays quiet.
+        locals: 0x00D1,
+        entry: BlockId(0),
+        blocks: vec![MirBlock {
+            id: BlockId(0),
+            instrs: vec![
+                instr(MirInstrKind::LoadLocal(0x00CF)),
+                instr(MirInstrKind::LoadLocal(0x00D0)),
+                instr(MirInstrKind::Pop),
+                instr(MirInstrKind::Pop),
+                instr(MirInstrKind::ConstInt(0)),
+            ],
+            terminator: Terminator::Return,
+        }],
+        is_builtin: false,
+        ret_type: Type::Int,
+    };
+    let mir = Mir {
+        structs: Vec::new(),
+        enums: Vec::new(),
+        funcs: vec![f],
+        globals: vec![],
+    };
+    let module = codegen(mir).expect("codegen");
+    let code = &module.functions[0].code;
+    // Both bytes really are in the encoded stream, as operands.
+    let has_window = |needle: &[u8]| code.windows(needle.len()).any(|w| w == needle);
+    assert!(
+        has_window(&[Opcode::LoadLocal as u8, 0xCF, 0x00]),
+        "the 0xCF operand byte must reach the stream: {code:?}"
+    );
+    assert!(
+        has_window(&[Opcode::LoadLocal as u8, 0xD0, 0x00]),
+        "the 0xD0 operand byte must reach the stream: {code:?}"
+    );
+    // ...and the structural scan ignored them: the module keeps the
+    // `MODULE_VERSION` default (v8 — 0.0.11's baseline only because this
+    // MIR encodes no `NewMap`) instead of becoming v10.
+    assert_eq!(
+        module.version, MODULE_VERSION,
+        "an operand byte equal to a v10 opcode must not lift the version"
+    );
+    assert_ne!(module.version, MODULE_VERSION_V10);
+}
