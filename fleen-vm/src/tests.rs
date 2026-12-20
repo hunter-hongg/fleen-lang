@@ -2341,29 +2341,18 @@ fn const_call(name: &str, args: &[Const]) -> Value {
     Vm::new(m).run().unwrap()
 }
 
-/// Run one std.str builtin over string arguments.
-fn str_call(name: &str, args: &[&str]) -> Value {
-    let consts: Vec<Const> = args.iter().map(|a| Const::Str((*a).into())).collect();
-    const_call(name, &consts)
-}
-
-/// Run a string + two-int std.str intrinsic (`substring` / `slice`).
-fn str_int2_call(name: &str, s: &str, a: i64, b: i64) -> Value {
-    const_call(name, &[Const::Str(s.into()), Const::Int(a), Const::Int(b)])
-}
-
 #[test]
 fn std_str_parse_int_accepts_decimal_with_sign() {
     assert_eq!(
-        str_call("std.str.parse_int", &["42"]),
+        const_call("std.str.parse_int", &[Const::Str("42".into())]),
         Value::Ok(Box::new(Value::Int(42)))
     );
     assert_eq!(
-        str_call("std.str.parse_int", &["-17"]),
+        const_call("std.str.parse_int", &[Const::Str("-17".into())]),
         Value::Ok(Box::new(Value::Int(-17)))
     );
     assert_eq!(
-        str_call("std.str.parse_int", &["+5"]),
+        const_call("std.str.parse_int", &[Const::Str("+5".into())]),
         Value::Ok(Box::new(Value::Int(5)))
     );
 }
@@ -2374,19 +2363,22 @@ fn std_str_parse_int_errors_are_values() {
     // overflow are all `Err` values with an actionable message — never a
     // panic or a wrap (D3's checked-overflow posture).
     assert_eq!(
-        str_call("std.str.parse_int", &["4x2"]),
+        const_call("std.str.parse_int", &[Const::Str("4x2".into())]),
         Value::Err(Box::new(Value::Str("invalid int: 4x2".into())))
     );
     assert!(matches!(
-        str_call("std.str.parse_int", &[""]),
+        const_call("std.str.parse_int", &[Const::Str("".into())]),
         Value::Err(_)
     ));
     assert!(matches!(
-        str_call("std.str.parse_int", &[" 42"]),
+        const_call("std.str.parse_int", &[Const::Str(" 42".into())]),
         Value::Err(_)
     ));
     assert_eq!(
-        str_call("std.str.parse_int", &["9223372036854775808"]),
+        const_call(
+            "std.str.parse_int",
+            &[Const::Str("9223372036854775808".into())]
+        ),
         Value::Err(Box::new(Value::Str(
             "invalid int: 9223372036854775808".into()
         )))
@@ -2396,11 +2388,11 @@ fn std_str_parse_int_errors_are_values() {
 #[test]
 fn std_str_parse_float_ok_and_err() {
     assert_eq!(
-        str_call("std.str.parse_float", &["2.5"]),
+        const_call("std.str.parse_float", &[Const::Str("2.5".into())]),
         Value::Ok(Box::new(Value::Float(2.5)))
     );
     assert_eq!(
-        str_call("std.str.parse_float", &["x1"]),
+        const_call("std.str.parse_float", &[Const::Str("x1".into())]),
         Value::Err(Box::new(Value::Str("invalid float: x1".into())))
     );
 }
@@ -2408,12 +2400,12 @@ fn std_str_parse_float_ok_and_err() {
 #[test]
 fn std_str_trim_removes_unicode_whitespace() {
     assert_eq!(
-        str_call("std.str.trim", &["  hi  "]),
+        const_call("std.str.trim", &[Const::Str("  hi  ".into())]),
         Value::Str("hi".into())
     );
     // NBSP is Unicode whitespace (`char::is_whitespace`).
     assert_eq!(
-        str_call("std.str.trim", &["\u{a0}héllo\u{a0}"]),
+        const_call("std.str.trim", &[Const::Str("\u{a0}héllo\u{a0}".into())]),
         Value::Str("héllo".into())
     );
 }
@@ -2421,16 +2413,25 @@ fn std_str_trim_removes_unicode_whitespace() {
 #[test]
 fn std_str_contains_reports_membership() {
     assert_eq!(
-        str_call("std.str.contains", &["hello", "ell"]),
+        const_call(
+            "std.str.contains",
+            &[Const::Str("hello".into()), Const::Str("ell".into())]
+        ),
         Value::Bool(true)
     );
     assert_eq!(
-        str_call("std.str.contains", &["hello", "z"]),
+        const_call(
+            "std.str.contains",
+            &[Const::Str("hello".into()), Const::Str("z".into())]
+        ),
         Value::Bool(false)
     );
     // Empty needle: contained in every string (Rust-consistent, T05).
     assert_eq!(
-        str_call("std.str.contains", &["hello", ""]),
+        const_call(
+            "std.str.contains",
+            &[Const::Str("hello".into()), Const::Str("".into())]
+        ),
         Value::Bool(true)
     );
 }
@@ -2438,27 +2439,45 @@ fn std_str_contains_reports_membership() {
 #[test]
 fn std_str_starts_with_and_ends_with() {
     assert_eq!(
-        str_call("std.str.starts_with", &["hello", "he"]),
+        const_call(
+            "std.str.starts_with",
+            &[Const::Str("hello".into()), Const::Str("he".into())]
+        ),
         Value::Bool(true)
     );
     assert_eq!(
-        str_call("std.str.starts_with", &["hello", "el"]),
+        const_call(
+            "std.str.starts_with",
+            &[Const::Str("hello".into()), Const::Str("el".into())]
+        ),
         Value::Bool(false)
     );
     assert_eq!(
-        str_call("std.str.starts_with", &["hello", ""]),
+        const_call(
+            "std.str.starts_with",
+            &[Const::Str("hello".into()), Const::Str("".into())]
+        ),
         Value::Bool(true)
     );
     assert_eq!(
-        str_call("std.str.ends_with", &["hello", "lo"]),
+        const_call(
+            "std.str.ends_with",
+            &[Const::Str("hello".into()), Const::Str("lo".into())]
+        ),
         Value::Bool(true)
     );
     assert_eq!(
-        str_call("std.str.ends_with", &["hello", "he"]),
+        const_call(
+            "std.str.ends_with",
+            &[Const::Str("hello".into()), Const::Str("he".into())]
+        ),
         Value::Bool(false)
     );
     assert_eq!(
-        str_call("std.str.ends_with", &["hello", ""]),
+        const_call(
+            "std.str.ends_with",
+            &[Const::Str("hello".into()), Const::Str("".into())]
+        ),
         Value::Bool(true)
     );
 }
@@ -2468,7 +2487,10 @@ fn std_str_index_of_reports_scalar_index() {
     // "héllo" finds "l" at byte offset 3 but scalar index 2 — the result
     // unit is Unicode scalar values, not bytes (D3).
     assert_eq!(
-        str_call("std.str.index_of", &["héllo", "l"]),
+        const_call(
+            "std.str.index_of",
+            &[Const::Str("héllo".into()), Const::Str("l".into())]
+        ),
         Value::Ok(Box::new(Value::Int(2)))
     );
 }
@@ -2476,7 +2498,10 @@ fn std_str_index_of_reports_scalar_index() {
 #[test]
 fn std_str_index_of_not_found_is_err() {
     assert_eq!(
-        str_call("std.str.index_of", &["hello", "z"]),
+        const_call(
+            "std.str.index_of",
+            &[Const::Str("hello".into()), Const::Str("z".into())]
+        ),
         Value::Err(Box::new(Value::Str("substring not found: z".into())))
     );
 }
@@ -2484,7 +2509,10 @@ fn std_str_index_of_not_found_is_err() {
 #[test]
 fn std_str_index_of_empty_needle_is_zero() {
     assert_eq!(
-        str_call("std.str.index_of", &["hello", ""]),
+        const_call(
+            "std.str.index_of",
+            &[Const::Str("hello".into()), Const::Str("".into())]
+        ),
         Value::Ok(Box::new(Value::Int(0)))
     );
 }
@@ -2492,11 +2520,25 @@ fn std_str_index_of_empty_needle_is_zero() {
 #[test]
 fn std_str_replace_replaces_all_occurrences() {
     assert_eq!(
-        str_call("std.str.replace", &["aaa", "a", "b"]),
+        const_call(
+            "std.str.replace",
+            &[
+                Const::Str("aaa".into()),
+                Const::Str("a".into()),
+                Const::Str("b".into())
+            ]
+        ),
         Value::Str("bbb".into())
     );
     assert_eq!(
-        str_call("std.str.replace", &["héllo", "é", "e"]),
+        const_call(
+            "std.str.replace",
+            &[
+                Const::Str("héllo".into()),
+                Const::Str("é".into()),
+                Const::Str("e".into())
+            ]
+        ),
         Value::Str("hello".into())
     );
 }
@@ -2507,7 +2549,14 @@ fn std_str_replace_empty_pattern_is_no_op() {
     // `str::replace` would insert "X" at every char boundary — deliberately
     // not that (pinned here and in `std/str.fln`'s doc comment).
     assert_eq!(
-        str_call("std.str.replace", &["abc", "", "X"]),
+        const_call(
+            "std.str.replace",
+            &[
+                Const::Str("abc".into()),
+                Const::Str("".into()),
+                Const::Str("X".into())
+            ]
+        ),
         Value::Str("abc".into())
     );
 }
@@ -2515,20 +2564,32 @@ fn std_str_replace_empty_pattern_is_no_op() {
 #[test]
 fn std_str_substring_ok_and_end_exclusive() {
     assert_eq!(
-        str_int2_call("std.str.substring", "hello", 1, 3),
+        const_call(
+            "std.str.substring",
+            &[Const::Str("hello".into()), Const::Int(1), Const::Int(3)]
+        ),
         Value::Ok(Box::new(Value::Str("el".into())))
     );
     // Scalar indices, not byte offsets: "héllo"[1..3] is "él".
     assert_eq!(
-        str_int2_call("std.str.substring", "héllo", 1, 3),
+        const_call(
+            "std.str.substring",
+            &[Const::Str("héllo".into()), Const::Int(1), Const::Int(3)]
+        ),
         Value::Ok(Box::new(Value::Str("él".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.substring", "abc", 2, 2),
+        const_call(
+            "std.str.substring",
+            &[Const::Str("abc".into()), Const::Int(2), Const::Int(2)]
+        ),
         Value::Ok(Box::new(Value::Str("".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.substring", "abc", 0, 3),
+        const_call(
+            "std.str.substring",
+            &[Const::Str("abc".into()), Const::Int(0), Const::Int(3)]
+        ),
         Value::Ok(Box::new(Value::Str("abc".into())))
     );
 }
@@ -2537,23 +2598,38 @@ fn std_str_substring_ok_and_end_exclusive() {
 fn std_str_substring_d35_check_order() {
     // D35: end < start wins over the start bound.
     assert_eq!(
-        str_int2_call("std.str.substring", "abc", 5, 3),
+        const_call(
+            "std.str.substring",
+            &[Const::Str("abc".into()), Const::Int(5), Const::Int(3)]
+        ),
         Value::Err(Box::new(Value::Str("invalid range: 5..3".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.substring", "abc", -1, 5),
+        const_call(
+            "std.str.substring",
+            &[Const::Str("abc".into()), Const::Int(-1), Const::Int(5)]
+        ),
         Value::Err(Box::new(Value::Str("index out of range: -1".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.substring", "abc", 0, 4),
+        const_call(
+            "std.str.substring",
+            &[Const::Str("abc".into()), Const::Int(0), Const::Int(4)]
+        ),
         Value::Err(Box::new(Value::Str("index out of range: 4".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.substring", "abc", 4, 4),
+        const_call(
+            "std.str.substring",
+            &[Const::Str("abc".into()), Const::Int(4), Const::Int(4)]
+        ),
         Value::Err(Box::new(Value::Str("index out of range: 4".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.substring", "abc", 0, -1),
+        const_call(
+            "std.str.substring",
+            &[Const::Str("abc".into()), Const::Int(0), Const::Int(-1)]
+        ),
         Value::Err(Box::new(Value::Str("invalid range: 0..-1".into())))
     );
 }
@@ -2561,19 +2637,31 @@ fn std_str_substring_d35_check_order() {
 #[test]
 fn std_str_slice_ok_and_scalar_indices() {
     assert_eq!(
-        str_int2_call("std.str.slice", "hello", 1, 3),
+        const_call(
+            "std.str.slice",
+            &[Const::Str("hello".into()), Const::Int(1), Const::Int(3)]
+        ),
         Value::Ok(Box::new(Value::Str("ell".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.slice", "héllo", 1, 1),
+        const_call(
+            "std.str.slice",
+            &[Const::Str("héllo".into()), Const::Int(1), Const::Int(1)]
+        ),
         Value::Ok(Box::new(Value::Str("é".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.slice", "abc", 2, 0),
+        const_call(
+            "std.str.slice",
+            &[Const::Str("abc".into()), Const::Int(2), Const::Int(0)]
+        ),
         Value::Ok(Box::new(Value::Str("".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.slice", "abc", 0, 3),
+        const_call(
+            "std.str.slice",
+            &[Const::Str("abc".into()), Const::Int(0), Const::Int(3)]
+        ),
         Value::Ok(Box::new(Value::Str("abc".into())))
     );
 }
@@ -2581,25 +2669,44 @@ fn std_str_slice_ok_and_scalar_indices() {
 #[test]
 fn std_str_slice_d35_check_order_and_overflow() {
     assert_eq!(
-        str_int2_call("std.str.slice", "abc", 0, -1),
+        const_call(
+            "std.str.slice",
+            &[Const::Str("abc".into()), Const::Int(0), Const::Int(-1)]
+        ),
         Value::Err(Box::new(Value::Str("negative length: -1".into())))
     );
     // Negative start wins over the upper-bound check (D35).
     assert_eq!(
-        str_int2_call("std.str.slice", "abc", -1, 1),
+        const_call(
+            "std.str.slice",
+            &[Const::Str("abc".into()), Const::Int(-1), Const::Int(1)]
+        ),
         Value::Err(Box::new(Value::Str("index out of range: -1".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.slice", "abc", -1, 5),
+        const_call(
+            "std.str.slice",
+            &[Const::Str("abc".into()), Const::Int(-1), Const::Int(5)]
+        ),
         Value::Err(Box::new(Value::Str("index out of range: -1".into())))
     );
     assert_eq!(
-        str_int2_call("std.str.slice", "abc", 2, 2),
+        const_call(
+            "std.str.slice",
+            &[Const::Str("abc".into()), Const::Int(2), Const::Int(2)]
+        ),
         Value::Err(Box::new(Value::Str("index out of range: 4".into())))
     );
     // start + len overflows i64: reported as the saturated end, never a panic.
     assert_eq!(
-        str_int2_call("std.str.slice", "abc", i64::MAX, 1),
+        const_call(
+            "std.str.slice",
+            &[
+                Const::Str("abc".into()),
+                Const::Int(i64::MAX),
+                Const::Int(1)
+            ]
+        ),
         Value::Err(Box::new(Value::Str(
             format!("index out of range: {}", i64::MAX).into()
         )))
@@ -2609,7 +2716,7 @@ fn std_str_slice_d35_check_order_and_overflow() {
 #[test]
 fn std_str_chars_splits_per_scalar() {
     assert_eq!(
-        str_call("std.str.chars", &["héllo"]),
+        const_call("std.str.chars", &[Const::Str("héllo".into())]),
         Value::Arr(
             vec![
                 Value::Str("h".into()),
@@ -2621,10 +2728,13 @@ fn std_str_chars_splits_per_scalar() {
             .into_boxed_slice()
         )
     );
-    assert_eq!(str_call("std.str.chars", &[""]), Value::Arr(Box::new([])));
+    assert_eq!(
+        const_call("std.str.chars", &[Const::Str("".into())]),
+        Value::Arr(Box::new([]))
+    );
     // D23: no grapheme clustering — a ZWJ sequence splits per scalar.
     assert_eq!(
-        str_call("std.str.chars", &["a👍🏽"]),
+        const_call("std.str.chars", &[Const::Str("a👍🏽".into())]),
         Value::Arr(
             vec![
                 Value::Str("a".into()),

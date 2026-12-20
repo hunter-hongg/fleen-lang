@@ -1853,8 +1853,9 @@ the pin, not the work).
 > `std_str_substring_d35_check_order`,
 > `std_str_slice_ok_and_scalar_indices`,
 > `std_str_slice_d35_check_order_and_overflow`,
-> `std_str_chars_splits_per_scalar`) using a `const_call` helper (generalising
-> the existing `str_call` to arbitrary constant args) plus `str_int2_call`.
+> `std_str_chars_splits_per_scalar`) through one `const_call` helper that
+> takes arbitrary constant arguments (the old string-only `str_call` /
+> `str_int2_call` wrappers were folded into it by the C-T03 review).
 > **Pins regenerated** (builtin table growth only, 47 → 50 builtins):
 > `FLAG_OFF_V7_EXPECTED_HEX` in `fleen-compiler/src/codegen/tests.rs`
 > (2044 → 2159 bytes), `STD_PROBE_EXPECTED` in

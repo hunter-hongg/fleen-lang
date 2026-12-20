@@ -142,6 +142,12 @@ fn reject_deep_fork_unconditional(v: &Value) -> Result<(), RuntimeErrorKind> {
     }
 }
 
+/// Build an `Err` value carrying a message string — the failure shape of
+/// the `std.str` intrinsics (0.0.9 D3, 0.1.0 D24).
+fn err_value(msg: String) -> Value {
+    Value::Err(Box::new(Value::Str(msg.into())))
+}
+
 /// The virtual machine.
 ///
 /// Executes the bytecode produced by `fleen-compiler::codegen`. Builtin
@@ -1189,17 +1195,11 @@ impl Vm {
                     let (start, end) = (*start, *end);
                     let len = s.chars().count() as i64;
                     if end < start {
-                        Ok(Value::Err(Box::new(Value::Str(
-                            format!("invalid range: {start}..{end}").into(),
-                        ))))
+                        Ok(err_value(format!("invalid range: {start}..{end}")))
                     } else if start < 0 || start > len {
-                        Ok(Value::Err(Box::new(Value::Str(
-                            format!("index out of range: {start}").into(),
-                        ))))
+                        Ok(err_value(format!("index out of range: {start}")))
                     } else if end < 0 || end > len {
-                        Ok(Value::Err(Box::new(Value::Str(
-                            format!("index out of range: {end}").into(),
-                        ))))
+                        Ok(err_value(format!("index out of range: {end}")))
                     } else {
                         let out: String = s
                             .chars()
@@ -1222,21 +1222,15 @@ impl Vm {
                     let (start, len) = (*start, *len);
                     let n = s.chars().count() as i64;
                     if len < 0 {
-                        Ok(Value::Err(Box::new(Value::Str(
-                            format!("negative length: {len}").into(),
-                        ))))
+                        Ok(err_value(format!("negative length: {len}")))
                     } else if start < 0 {
-                        Ok(Value::Err(Box::new(Value::Str(
-                            format!("index out of range: {start}").into(),
-                        ))))
+                        Ok(err_value(format!("index out of range: {start}")))
                     } else {
                         // Saturating: an overflowing start+len is out of range,
                         // never a panic (D24).
                         let end = start.saturating_add(len);
                         if end > n {
-                            Ok(Value::Err(Box::new(Value::Str(
-                                format!("index out of range: {end}").into(),
-                            ))))
+                            Ok(err_value(format!("index out of range: {end}")))
                         } else {
                             let out: String =
                                 s.chars().skip(start as usize).take(len as usize).collect();
