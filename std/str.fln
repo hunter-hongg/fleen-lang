@@ -25,10 +25,10 @@ pub func from_bool(v: bool): string = v as string
 // keeping empty parts (`split("a,,b", ",") == ["a", "", "b"]`). VM
 // intrinsic `std.str.split`.
 
-// 0.0.9 T05 (D3): the batch below is VM intrinsics only (no Fleen syntax
-// reaches the operations). Every position index is a Unicode scalar value
-// — the same unit `len` counts, never a byte offset. Failure is a value
-// (`Err`), never a crash; extract it with `choose` (or `?`).
+// 0.0.9 T05 (D3): every intrinsic batch below is VM intrinsics only (no
+// Fleen syntax reaches the operations). Every position index is a Unicode
+// scalar value — the same unit `len` counts, never a byte offset. Failure
+// is a value (`Err`), never a crash; extract it with `choose` (or `?`).
 
 // `parse_int` parses a decimal integer with an optional leading `-` or `+`
 // (`parse_int("42") == Ok(42)`). Non-numeric input, i64 overflow, the empty
@@ -60,22 +60,29 @@ pub func from_bool(v: bool): string = v as string
 // is returned unchanged (deliberately not Rust's insert-at-every-boundary
 // behavior). VM intrinsic `std.str.replace`.
 
-// 0.1.0 C-T03 (D21–D25): scalar-indexed slicing and char splitting, VM
-// intrinsics only. Every index is a Unicode scalar value (the unit `len`
-// counts), never a byte offset. Failure is an `Err` value, never a crash.
+// 0.1.0 C-T03 (intrinsics) / C-T04 (docs), D21–D25 + D35: scalar-indexed
+// slicing and char splitting.
 
-// `substring(s, start, end)` returns the scalars of `s` from `start` up to
-// `end` (end-exclusive: `substring("héllo", 1, 3) == Ok("él")`).
-// `end < start` is `Err("invalid range: <start>..<end>")`; an out-of-range
-// index is `Err("index out of range: <i>")`. VM intrinsic
+// `substring(s, start, end) -> Result[string, string]` returns the scalars
+// of `s` from `start` up to `end` (end-exclusive: `substring("héllo", 1, 3)
+// == Ok("él")`), and `start == end` is `Ok("")`. Checks run in this order
+// (D35): `end < start` is `Err("invalid range: <start>..<end>")`, a `start`
+// outside `[0, len(s)]` is `Err("index out of range: <start>")`, an `end`
+// outside `[0, len(s)]` is `Err("index out of range: <end>")` — so
+// `substring("abc", 5, 3)` reports `invalid range: 5..3`. VM intrinsic
 // `std.str.substring`.
 
-// `slice(s, start, len)` returns `len` scalars of `s` starting at `start`
-// (`slice("héllo", 1, 3) == Ok("éll")`). Negative `len` is
-// `Err("negative length: <len>")`; a negative `start` or an end past the
-// string is `Err("index out of range: <i>")`. VM intrinsic `std.str.slice`.
+// `slice(s, start, len) -> Result[string, string]` returns `len` scalars of
+// `s` starting at `start` (`slice("héllo", 1, 3) == Ok("éll")`);
+// `slice(s, start, std.str.len(s) - start)` is the "to the end" spelling.
+// Checks run in this order (D35): `len < 0` is
+// `Err("negative length: <len>")`, `start < 0` is
+// `Err("index out of range: <start>")`, and `start + len >
+// std.str.len(s)` is `Err("index out of range: <start + len>")` — the end
+// saturates, so `slice("abc", i64::MAX, 1)` reports `index out of range:
+// 9223372036854775807`. VM intrinsic `std.str.slice`.
 
-// `chars` splits `s` into one single-scalar string per Unicode scalar
-// (`chars("héllo") == ["h", "é", "l", "l", "o"]`, `chars("") == []`);
-// grapheme clusters are not joined, so a ZWJ emoji sequence splits. Cannot
-// fail. VM intrinsic `std.str.chars`.
+// `chars(s) -> [string]` splits `s` into one single-scalar string per
+// Unicode scalar (`chars("héllo") == ["h", "é", "l", "l", "o"]`,
+// `chars("") == []`); grapheme clusters are not joined, so a ZWJ emoji
+// sequence splits. Cannot fail. VM intrinsic `std.str.chars`.

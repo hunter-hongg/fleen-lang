@@ -1886,10 +1886,15 @@ the pin, not the work).
       a one-line example).
 
 > **As-built (this card)**: three comment blocks appended after `replace`
-> under a 0.1.0 C-T03 header note (scalar indices, `Err` values, no
-> crash); each block names the signature, the failure mode from the D21/D22
-> check order, a one-line example, and the VM intrinsic it wraps. Comments
-> only — no bytecode or fixture pin drift.
+> under a shared 0.1.0 header (`C-T03 (intrinsics) / C-T04 (docs)`,
+> D21–D25 + D35) — the file-wide scalar-index and `Err`-not-crash notes
+> stay in the 0.0.9 T05 header above, said once. Each block names the
+> signature (`-> Result[string, string]` / `-> [string]`), the failure
+> modes in D35 check order (`<start>` / `<end>` / `<len>` / `<start + len>`,
+> with the saturated sum), a one-line example, and the VM intrinsic it
+> wraps. Files changed: `std/str.fln`, this card and the board header
+> note. Comments only — pins re-checked green: `cargo test -p fleen-vm
+> --test std_byte_identity` and `--test compat`.
 
 ### C-T05 — String invalid fixtures
 
