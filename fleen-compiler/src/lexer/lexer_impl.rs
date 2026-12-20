@@ -214,6 +214,7 @@ impl<'a> Lexer<'a> {
                     ));
                 }
                 '\\' => {
+                    let escape_start = self.byte_offset;
                     self.advance();
                     match self.current_char {
                         Some('n') => {
@@ -246,8 +247,69 @@ impl<'a> Lexer<'a> {
                             lit.push('$');
                             self.advance();
                         }
-                        // Extended string escapes (\0, \b, \f, \xHH, \uXXXX)
-                        // are tracked on the 0.1.0 roadmap (DESIGN §18).
+                        // 0.1.0 C-T02 (D18): the three single-scalar escapes.
+                        // `\0` is the NUL scalar — spelled `U+0000`, never a
+                        // numeric escape; `\b` / `\f` are the control scalars
+                        // `U+0008` / `U+000C`.
+                        Some('0') => {
+                            lit.push('\0');
+                            self.advance();
+                        }
+                        Some('b') => {
+                            lit.push('\u{8}');
+                            self.advance();
+                        }
+                        Some('f') => {
+                            lit.push('\u{c}');
+                            self.advance();
+                        }
+                        // 0.1.0 C-T02 (D19): `\uXXXX` is exactly four hex
+                        // digits naming a Unicode **scalar**. The three
+                        // rejection rules — fewer than four digits, a
+                        // non-hex digit, and a surrogate-range code point
+                        // (`D800`–`DFFF`) — collapse into one check: four hex
+                        // digits cap the value at `0xFFFF`, and the only
+                        // values in that window `char::from_u32` rejects are
+                        // the surrogates, so `None` covers the range rule
+                        // without a hand-written bound (and without an
+                        // `unwrap()`, SPEC §11).
+                        //
+                        // The offending character is deliberately **not**
+                        // consumed on the failure paths: `\u{1F600}` must
+                        // leave the `{`, `\u00"` the closing quote, and
+                        // `\u00` + newline the line break, so the outer
+                        // recovery pass and the span stay honest. Contrast
+                        // the `Some(bad)` arm below, which does consume.
+                        Some('u') => {
+                            self.advance();
+                            let mut value: u32 = 0;
+                            let mut digits = 0;
+                            while digits < 4 {
+                                match self.current_char.and_then(|c| c.to_digit(16)) {
+                                    Some(d) => {
+                                        value = value * 16 + d;
+                                        digits += 1;
+                                        self.advance();
+                                    }
+                                    None => break,
+                                }
+                            }
+                            match char::from_u32(value) {
+                                Some(ch) if digits == 4 => {
+                                    lit.push(ch);
+                                }
+                                _ => {
+                                    return Err(LexError::invalid_escape(
+                                        'u',
+                                        Span::new(self.file, escape_start, self.byte_offset),
+                                    ));
+                                }
+                            }
+                        }
+                        // 0.1.0 C-T02 (D20): `\xHH` stays rejected — a byte
+                        // escape cannot coexist with the scalar-unit
+                        // invariant `std.str.len` maintains. Every other
+                        // unlisted sequence is still `InvalidEscape`.
                         Some(bad) => {
                             let err_span = Span::new(
                                 self.file,
@@ -1356,68 +1418,138 @@ func fib(n: int): int {
         ));
     }
 
-    // ===== 0.1.0 C-T02: regression-first pins for the four escapes =====
+    // ===== 0.1.0 C-T02: the four escapes (D18–D20) =====
     //
-    // SPEC §7 / the 0.1.0 TICKETS regression-test-first rule: these four
-    // tests pin the **merge-base** behavior — every one of `\0` `\b` `\f`
-    // `\uXXXX` is `InvalidEscape` today — so the lexer change has something
-    // to flip. They are flipped to the expected acceptance in the same
-    // commit that lands the escapes (the 0.0.11 T01 precedent).
-    //
-    // The span assertions are load-bearing: today the escape arm reports
-    // the two-byte `\`+char span and (for `\u`) consumes **no** hex digits,
-    // which is what makes the surrounding literal unterminated. C-T02
-    // changes both, so a pin that only asserted "is an error" would not
-    // notice the flip.
+    // These four tests were the regression-first pins: at the merge-base
+    // each asserted `InvalidEscape` for `\0` `\b` `\f` `\uXXXX` (commit
+    // "test: pin the four string escapes as InvalidEscape"). They are
+    // flipped to the expected acceptance here, in the same commit that
+    // lands the escapes (SPEC §7, the 0.0.11 T01 precedent). `\xHH` keeps
+    // its pin below — D20 drops it for good.
 
     #[test]
-    fn pin_escape_nul_is_invalid_escape() {
-        // `"\0"` — offsets: `"`=0, `\`=1, `0`=2, `"`=3.
-        let errors = tokenize(r#""\0""#).unwrap_err();
-        assert!(matches!(
-            errors[0].kind,
-            crate::lexer::error::LexErrorKind::InvalidEscape('0')
-        ));
-        assert_eq!((errors[0].span.start, errors[0].span.end), (1, 3));
+    fn escape_nul_is_the_nul_scalar() {
+        // `\0` is `U+0000` — a scalar, not a numeric/octal escape: the
+        // following `1` stays an ordinary character. (The expectation is
+        // spelled with explicit scalars — a Rust `"\01"` would be an
+        // octal-looking literal and trips clippy's `octal_escapes`.)
+        let tokens = tokenize(r#""a\0b\01""#).unwrap();
+        assert_eq!(
+            tokens[0].kind,
+            TokenKind::StringLit("a\u{0}b\u{0}1".to_string())
+        );
     }
 
     #[test]
-    fn pin_escape_backspace_is_invalid_escape() {
-        let errors = tokenize(r#""\b""#).unwrap_err();
-        assert!(matches!(
-            errors[0].kind,
-            crate::lexer::error::LexErrorKind::InvalidEscape('b')
-        ));
-        assert_eq!((errors[0].span.start, errors[0].span.end), (1, 3));
+    fn escape_backspace_and_formfeed() {
+        let tokens = tokenize(r#""\b\f""#).unwrap();
+        assert_eq!(
+            tokens[0].kind,
+            TokenKind::StringLit("\u{8}\u{c}".to_string())
+        );
     }
 
     #[test]
-    fn pin_escape_formfeed_is_invalid_escape() {
-        let errors = tokenize(r#""\f""#).unwrap_err();
-        assert!(matches!(
-            errors[0].kind,
-            crate::lexer::error::LexErrorKind::InvalidEscape('f')
-        ));
-        assert_eq!((errors[0].span.start, errors[0].span.end), (1, 3));
+    fn escape_unicode_four_hex_digits() {
+        // `A` = U+0041; the four digits are consumed exactly, so the
+        // trailing `1` in the second literal is an ordinary character.
+        let tokens = tokenize(r#""\u0041" "\u00e9x""#).unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::StringLit("A".to_string()));
+        assert_eq!(tokens[1].kind, TokenKind::StringLit("éx".to_string()));
     }
 
     #[test]
-    fn pin_escape_unicode_is_invalid_escape() {
-        // `"\u0041"` — offsets: `"`=0, `\`=1, `u`=2, `0`=3, `0`=4, `4`=5,
-        // `1`=6, `"`=7. Today the `u` is rejected as a two-byte escape and
-        // the four hex digits are left unconsumed, so the recovery pass
-        // re-lexes `041` as a number and the trailing `"` opens a second,
-        // unterminated literal — hence two errors.
-        let errors = tokenize(r#""\u0041""#).unwrap_err();
-        assert_eq!(errors.len(), 2);
+    fn escape_unicode_hex_is_case_insensitive() {
+        let tokens = tokenize(r#""\u00E9\u00e9""#).unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::StringLit("éé".to_string()));
+    }
+
+    #[test]
+    fn escape_unicode_rejects_surrogate_range() {
+        // D19: `D800`–`DFFF` is not a scalar value. Both ends of the range
+        // plus an interior point are pinned; each is a single error whose
+        // span covers the whole `\uXXXX` (the digits are consumed).
+        for src in [r#""\uD800""#, r#""\uDFFF""#, r#""\uDC00""#] {
+            let errors = tokenize(src).unwrap_err();
+            assert!(
+                matches!(
+                    errors[0].kind,
+                    crate::lexer::error::LexErrorKind::InvalidEscape('u')
+                ),
+                "{src} should be InvalidEscape('u'), got {:?}",
+                errors[0].kind
+            );
+            assert_eq!(
+                (errors[0].span.start, errors[0].span.end),
+                (1, 7),
+                "{src} span should cover the six-byte \\uXXXX"
+            );
+        }
+        // The neighbouring non-surrogate values stay legal — the boundary is
+        // the range, not a blanket high-half rejection.
+        let tokens = tokenize(r#""\uD7FF\uE000""#).unwrap();
+        assert_eq!(
+            tokens[0].kind,
+            TokenKind::StringLit("\u{d7ff}\u{e000}".to_string())
+        );
+    }
+
+    #[test]
+    fn escape_unicode_rejects_short_and_non_hex() {
+        // D19: fewer than four hex digits, or a non-hex digit, is
+        // `InvalidEscape`. The offending character is left **unconsumed**,
+        // so the outer recovery still sees it — the closing quote of
+        // `"\u00"` is not swallowed.
+        for src in [r#""\u00""#, r#""\u""#, r#""\u00ZZ""#, r#""\u{1F600}""#] {
+            let errors = tokenize(src).unwrap_err();
+            assert!(
+                matches!(
+                    errors[0].kind,
+                    crate::lexer::error::LexErrorKind::InvalidEscape('u')
+                ),
+                "{src} should be InvalidEscape('u'), got {:?}",
+                errors[0].kind
+            );
+        }
+    }
+
+    #[test]
+    fn escape_x_stays_invalid() {
+        // D20: `\xHH` is dropped, not deferred — a byte escape cannot
+        // coexist with the scalar-unit invariant `std.str.len` maintains.
+        // This is the pin that keeps it an error.
+        let errors = tokenize(r#""\x41""#).unwrap_err();
+        assert!(matches!(
+            errors[0].kind,
+            crate::lexer::error::LexErrorKind::InvalidEscape('x')
+        ));
+    }
+
+    #[test]
+    fn escapes_work_inside_an_interpolation() {
+        // The escape arm is shared by plain literals and the literal chunks
+        // of a `StringInterp` token, so the four escapes must decode in
+        // both (0.0.10 T04 recursion is unaffected — the embedded expression
+        // is scanned by `next_token`, which re-enters `scan_string`).
+        let tokens = tokenize(r#""a\0b${1}c\fd""#).unwrap();
+        let TokenKind::StringInterp(parts) = &tokens[0].kind else {
+            panic!("expected StringInterp, got {:?}", tokens[0].kind)
+        };
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0], StringPart::Lit("a\0b".to_string()));
+        assert!(matches!(&parts[1], StringPart::Expr { .. }));
+        assert_eq!(parts[2], StringPart::Lit("c\u{c}d".to_string()));
+    }
+
+    #[test]
+    fn escape_unicode_rejects_newline_without_swallowing_it() {
+        // A string literal is a single-line construct: `\u00` + newline
+        // must not consume the line break (that would silently join lines
+        // and hide the unterminated literal).
+        let errors = tokenize("\"\\u00\n\"").unwrap_err();
         assert!(matches!(
             errors[0].kind,
             crate::lexer::error::LexErrorKind::InvalidEscape('u')
-        ));
-        assert_eq!((errors[0].span.start, errors[0].span.end), (1, 3));
-        assert!(matches!(
-            errors[1].kind,
-            crate::lexer::error::LexErrorKind::UnterminatedString
         ));
     }
 }

@@ -23,8 +23,10 @@
 > complete** — board B is through B-T09 (B-T01 and B-T02 are recap cards;
 > B-T08 is the fixture pin for the write feature B-T03–B-T06 implemented;
 > B-T09 is the `for (k, v)` over `std.map.entries` fixture pin); board C is
-> through C-T01 (the D18–D25 recap; D21/D22 clarified by post-plan D35 —
-> check precedence and the negative-`start` gap); C-T02 is the next card.
+> through C-T02 (the D18–D25 recap; D21/D22 clarified by post-plan D35 —
+> check precedence and the negative-`start` gap; then the four escapes,
+> pinned at the merge-base and flipped in the lexer commit); C-T03 is the
+> next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1715,15 +1717,88 @@ the pin, not the work).
 
 ### C-T02 — Lexer: the four escapes (regression-first)
 
-- [ ] **Regression-first**: pin today's `InvalidEscape` for `\0` `\b` `\f`
+- [x] **Regression-first**: pin today's `InvalidEscape` for `\0` `\b` `\f`
       `\uXXXX` at the merge-base (four fixtures, one per escape), then flip
       to the expected acceptance in the same commit.
-- [ ] `\0` → `U+0000`, `\b` → `U+0008`, `\f` → `U+000C` (D18).
-- [ ] `\uXXXX` → exactly four hex digits (D19). A surrogate-range code
+- [x] `\0` → `U+0000`, `\b` → `U+0008`, `\f` → `U+000C` (D18).
+- [x] `\uXXXX` → exactly four hex digits (D19). A surrogate-range code
       point (`D800`–`DFFF`) is `InvalidEscape`. Fewer than four hex digits
       or a non-hex digit is `InvalidEscape`.
-- [ ] `\xHH` remains `InvalidEscape` (D20) — a fixture pins this stays an
+- [x] `\xHH` remains `InvalidEscape` (D20) — a fixture pins this stays an
       error.
+
+> **As-built (this card)**: two commits — `4954305` pins the merge-base
+> behavior (four lexer unit tests, one per escape, all asserting
+> `InvalidEscape`; `cargo test -p fleen-compiler --lib lexer` was 65 passed /
+> 0 failed at that commit, with no lexer change), then the flip lands in the
+> same commit as the escape arm (the 0.0.11 T01 precedent). The pins live in
+> `fleen-compiler/src/lexer/lexer_impl.rs`'s `mod tests` rather than as
+> `tests/lexer/invalid/*.fln` files because the integration harness can only
+> assert "tokenize fails" — it cannot express the flip to acceptance, and
+> C-T05/C-T06 own the file fixtures. The span/error-count assertions in the
+> pins were load-bearing: the flip changes both (the escape span grows past
+> the four hex digits, and the `\u` recovery cascade disappears), so an
+> "is an error" pin would not have noticed.
+>
+> The escape arm is the single `\\` match in `scan_string`, so plain literals
+> and the literal chunks of a `StringInterp` token both get the four escapes
+> (pinned by `escapes_work_inside_an_interpolation`). Probes run against the
+> built `fleen-vm --no-color` on throwaway `/tmp/ct02/*.fln` (not committed
+> fixtures):
+>
+> - **D18 accepted**: `print("a\0b")` → `a \0 b \n`; `print("a\bb\fc")` →
+>   `a \b b \f c \n` (both `od -c`). `\0` is the NUL **scalar**, not an
+>   octal escape — `"a\0b\01"` lexes to `a\u{0}b\u{0}1`, the trailing `1`
+>   staying an ordinary character.
+> - **D19 accepted**: `print("\u0041\u00e9\u00E9")` → `A 303 251 303 251 \n`
+>   (`od -c`), i.e. `Aéé`; hex is case-insensitive and exactly four digits
+>   are consumed, so `"\u00e9x"` is `éx` and `"\u00411"` is `A1`.
+> - **D19 surrogate rejected**: `"\uD800"` / `"\uDFFF"` / `"\uDC00"` are each
+>   `lex: 1 error(s)` / `invalid escape sequence '\u' at 21..27` (the span
+>   covers the whole six-byte `\uXXXX`, digits consumed). The boundary is the
+>   range, not a blanket high-half rejection: `"\uD7FF\uE000"` lexes cleanly.
+> - **D19 short / non-hex rejected**: `"\u00"` → `1 error(s)` /
+>   `invalid escape sequence '\u' at 21..25`; `"\u{1F600}"` and `"\u00ZZ"`
+>   likewise `InvalidEscape('u')`. The offending character is deliberately
+>   **not** consumed on these paths — otherwise `\u{1F600}` would swallow the
+>   `{`, `"\u00"` the closing quote, and `\u00`+newline the line break (that
+>   last one is pinned by
+>   `escape_unicode_rejects_newline_without_swallowing_it`).
+> - **D20 unchanged**: `print("\x41")` still prints `lex: 2 error(s)` /
+>   `invalid escape sequence '\x' at 21..23` / `unterminated string literal
+>   at 25..30` — byte-for-byte the merge-base output.
+>
+> **Implementation note**: the three D19 rejection rules collapse into one
+> check. Four hex digits cap the value at `0xFFFF`, and `char::from_u32`
+> returns `None` in that window **only** for the surrogates (probed:
+> `from_u32(0xD800)`/`0xDFFF` → `None`, `0xE000`/`0xFFFF`/`0` → `Some`), so
+> "fewer than four digits", "non-hex digit" and "surrogate" are one `Option`
+> with no hand-written bound and no `unwrap()` (SPEC §11). `char::to_digit(16)`
+> is exactly the EBNF `hex` set — probed to reject full-width `１`,
+> Arabic-Indic `٠`, `g`/`G`/`_`/`{`/`"`/newline/backslash.
+>
+> **Gates**: `cargo fmt -- --check`, `cargo clippy --workspace --all-targets
+> -- -D warnings`, `cargo test --workspace` (all suites `0 failed`) and
+> `cargo doc --no-deps` are green. `fleen-vm --test std_byte_identity`
+> (`std_probe_dump_is_pinned`) is **unchanged** — no `.fln` in the repo
+> contains any of the four escapes (whole-repo grep), so the std module
+> stream is byte-identical and the version stays v8 (D25: board C adds no
+> opcode).
+>
+> **Unowned gap (not this card's to close)**: the `\`-at-EOF arm reports
+> `InvalidEscape('\0')`, a sentinel that now collides in spelling with the
+> **legal** `\0` escape — a `"abc\` + EOF source reads as "invalid escape
+> sequence '\0'". Changing it is a diagnostic-shape decision outside C-T02's
+> four checkboxes; it is recorded here for whoever owns the lexer diagnostic
+> wording (C-T05's invalid fixtures may want to settle it).
+>
+> **Adjacent observation (E-T08's box, left unchecked)**: E-T08's "The four
+> escapes in the string-literal production (C-T02 dependency)" is still
+> `- [ ]`, but `docs/SYNTAX.ebnf` **already carries** the production — read
+> at `escape = "\\" , ( … | "0" | "b" | "f" | ( "u" , hex , hex , hex , hex ) )`
+> with the D18–D20 comment block above it (it landed at planning time, not
+> with this card). So the dependency C-T02 was named as is satisfied by
+> content; whether E-T08 closes its box is E-T08's call, not this card's.
 
 ### C-T03 — `substring` / `slice` / `chars` intrinsics
 
