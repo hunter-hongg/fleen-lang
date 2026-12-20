@@ -23,7 +23,7 @@
 > complete** — board B is through B-T09 (B-T01 and B-T02 are recap cards;
 > B-T08 is the fixture pin for the write feature B-T03–B-T06 implemented;
 > B-T09 is the `for (k, v)` over `std.map.entries` fixture pin);
-> B-T10 is the next card.
+> C-T01 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1563,6 +1563,22 @@ this card is the pin, not the work).
       order; the loop body uses both `k` and `v`.
 - [x] `tests/e2e/valid/map_entries_empty.fln` + `.expected`: `entries` of
       an empty map is `[]`; the loop body does not run.
+
+**As-built (2026-12-20)**: two valid e2e fixtures plus the card check-off; no
+compiler or VM change (B-T07's `std.map.entries` intrinsic and A-T16's `for`
+loop-variable pattern slot already implemented the D17 path, so this card is
+the pin, not the work).
+
+- **`map_entries_for.fln`** uses a deliberately unsorted literal (`c, a, b`)
+  so the printed order `c=3 / a=1 / b=20` pins insertion order (0.0.11 D8)
+  rather than agreeing with a sorted `keys` by luck; the loop body uses both
+  bindings and accumulates `total=24`. It carries no map write (the
+  overwrite-position case is B-T08's `map_mutable.fln`).
+- **`map_entries_empty.fln`** pins "`entries` of an empty map is `[]`" as
+  `std.arr.len(es) == 0` plus `count=0` from the never-running loop body —
+  structural `==` on a tuple array is not observable before 0.1.1, so length
+  is the observable form of `[]`. `import std.arr` is needed for the length
+  check.
 
 ---
 
