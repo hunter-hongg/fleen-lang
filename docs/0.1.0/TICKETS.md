@@ -1731,7 +1731,12 @@ the pin, not the work).
 > behavior (four lexer unit tests, one per escape, all asserting
 > `InvalidEscape`; `cargo test -p fleen-compiler --lib lexer` was 65 passed /
 > 0 failed at that commit, with no lexer change), then the flip lands in the
-> same commit as the escape arm (the 0.0.11 T01 precedent). The pins live in
+> same commit as the escape arm (the 0.0.11 T01 precedent). That commit's
+> `mod tests` block ends with **nine** C-T02 tests: the four pins flipped
+> (`\b`/`\f` share one test) plus pins for case-insensitivity, the surrogate
+> boundary and pair spelling, short/non-hex rejection, `\xHH`, interpolation,
+> and newline recovery.
+> The pins live in
 > `fleen-compiler/src/lexer/lexer_impl.rs`'s `mod tests` rather than as
 > `tests/lexer/invalid/*.fln` files because the integration harness can only
 > assert "tokenize fails" — it cannot express the flip to acceptance, and
@@ -1752,10 +1757,13 @@ the pin, not the work).
 >   staying an ordinary character.
 > - **D19 accepted**: `print("\u0041\u00e9\u00E9")` → `A 303 251 303 251 \n`
 >   (`od -c`), i.e. `Aéé`; hex is case-insensitive and exactly four digits
->   are consumed, so `"\u00e9x"` is `éx` and `"\u00411"` is `A1`.
+>   are consumed, so `"\u00e9x"` is `éx` and `"\u00411"` is `A1` (both
+>   unit-pinned by `escape_unicode_four_hex_digits`).
 > - **D19 surrogate rejected**: `"\uD800"` / `"\uDFFF"` / `"\uDC00"` are each
 >   `lex: 1 error(s)` / `invalid escape sequence '\u' at 21..27` (the span
->   covers the whole six-byte `\uXXXX`, digits consumed). The boundary is the
+>   covers the whole six-byte `\uXXXX`, digits consumed); the pair spelling
+>   `"\uD83D\uDE00"` fails on its first half the same way (unit-pinned by
+>   `escape_unicode_rejects_surrogate_range`). The boundary is the
 >   range, not a blanket high-half rejection: `"\uD7FF\uE000"` lexes cleanly.
 > - **D19 short / non-hex rejected**: `"\u00"` → `1 error(s)` /
 >   `invalid escape sequence '\u' at 21..25`; `"\u{1F600}"` and `"\u00ZZ"`
@@ -1763,19 +1771,20 @@ the pin, not the work).
 >   **not** consumed on these paths — otherwise `\u{1F600}` would swallow the
 >   `{`, `"\u00"` the closing quote, and `\u00`+newline the line break (that
 >   last one is pinned by
->   `escape_unicode_rejects_newline_without_swallowing_it`).
+>   `escape_unicode_rejects_newline_without_swallowing_it`). The error span
+>   covers only the consumed bytes (`\u` plus the hex digits read), so for
+>   `"\u00ZZ"` it stops before the first `Z` (unit-pinned at `1..5`);
+>   contrast the unlisted-escape arm, whose span includes the offending char
+>   because it consumes it.
 > - **D20 unchanged**: `print("\x41")` still prints `lex: 2 error(s)` /
 >   `invalid escape sequence '\x' at 21..23` / `unterminated string literal
 >   at 25..30` — byte-for-byte the merge-base output.
 >
 > **Implementation note**: the three D19 rejection rules collapse into one
-> check. Four hex digits cap the value at `0xFFFF`, and `char::from_u32`
-> returns `None` in that window **only** for the surrogates (probed:
-> `from_u32(0xD800)`/`0xDFFF` → `None`, `0xE000`/`0xFFFF`/`0` → `Some`), so
-> "fewer than four digits", "non-hex digit" and "surrogate" are one `Option`
-> with no hand-written bound and no `unwrap()` (SPEC §11). `char::to_digit(16)`
-> is exactly the EBNF `hex` set — probed to reject full-width `１`,
-> Arabic-Indic `٠`, `g`/`G`/`_`/`{`/`"`/newline/backslash.
+> `char::from_u32` check — the rationale lives in the `scan_string` `\u` arm
+> comment in `lexer_impl.rs` (single home, not repeated here).
+> `char::to_digit(16)` is exactly the EBNF `hex` set — probed to reject
+> full-width `１`, Arabic-Indic `٠`, `g`/`G`/`_`/`{`/`"`/newline/backslash.
 >
 > **Gates**: `cargo fmt -- --check`, `cargo clippy --workspace --all-targets
 > -- -D warnings`, `cargo test --workspace` (all suites `0 failed`) and
@@ -1787,10 +1796,12 @@ the pin, not the work).
 >
 > **Unowned gap (not this card's to close)**: the `\`-at-EOF arm reports
 > `InvalidEscape('\0')`, a sentinel that now collides in spelling with the
-> **legal** `\0` escape — a `"abc\` + EOF source reads as "invalid escape
-> sequence '\0'". Changing it is a diagnostic-shape decision outside C-T02's
-> four checkboxes; it is recorded here for whoever owns the lexer diagnostic
-> wording (C-T05's invalid fixtures may want to settle it).
+> **legal** `\0` escape. Probed: input `"abc\` + EOF (5 bytes, `22 61 62 63
+> 5c`) → `lex: 1 error(s)` / `invalid escape sequence '\0' at 4..5` (the
+> quoted char is a literal NUL byte in the diagnostic). Changing it is a
+> diagnostic-shape decision outside C-T02's four checkboxes; it is recorded
+> here for whoever owns the lexer diagnostic wording (C-T05's invalid
+> fixtures may want to settle it).
 >
 > **Adjacent observation (E-T08's box, left unchecked)**: E-T08's "The four
 > escapes in the string-literal production (C-T02 dependency)" is still

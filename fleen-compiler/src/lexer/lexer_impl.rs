@@ -15,6 +15,28 @@ pub struct Lexer<'a> {
     next_char: Option<char>,
 }
 
+/// Decode the single-scalar string escapes: the original set (`\n` `\t`
+/// `\r` `\\` `\"` `\'`), the 0.0.10 T04 `\$` (a literal `$`), and the
+/// 0.1.0 C-T02 (D18) `\0` `\b` `\f`.
+///
+/// `\0` is the NUL scalar — spelled `U+0000`, never a numeric escape;
+/// `\b` / `\f` are the control scalars `U+0008` / `U+000C`.
+fn simple_escape(c: char) -> Option<char> {
+    Some(match c {
+        'n' => '\n',
+        't' => '\t',
+        'r' => '\r',
+        '\\' => '\\',
+        '"' => '"',
+        '\'' => '\'',
+        '$' => '$',
+        '0' => '\0',
+        'b' => '\u{8}',
+        'f' => '\u{c}',
+        _ => return None,
+    })
+}
+
 impl<'a> Lexer<'a> {
     /// Create a new lexer for the given source code; all token spans carry
     /// `file`.
@@ -217,52 +239,6 @@ impl<'a> Lexer<'a> {
                     let escape_start = self.byte_offset;
                     self.advance();
                     match self.current_char {
-                        Some('n') => {
-                            lit.push('\n');
-                            self.advance();
-                        }
-                        Some('t') => {
-                            lit.push('\t');
-                            self.advance();
-                        }
-                        Some('r') => {
-                            lit.push('\r');
-                            self.advance();
-                        }
-                        Some('\\') => {
-                            lit.push('\\');
-                            self.advance();
-                        }
-                        Some('"') => {
-                            lit.push('"');
-                            self.advance();
-                        }
-                        Some('\'') => {
-                            lit.push('\'');
-                            self.advance();
-                        }
-                        // 0.0.10 T04 (D4): `\$` is the one new escape — a
-                        // literal `$`. Escaping is only needed before `{`.
-                        Some('$') => {
-                            lit.push('$');
-                            self.advance();
-                        }
-                        // 0.1.0 C-T02 (D18): the three single-scalar escapes.
-                        // `\0` is the NUL scalar — spelled `U+0000`, never a
-                        // numeric escape; `\b` / `\f` are the control scalars
-                        // `U+0008` / `U+000C`.
-                        Some('0') => {
-                            lit.push('\0');
-                            self.advance();
-                        }
-                        Some('b') => {
-                            lit.push('\u{8}');
-                            self.advance();
-                        }
-                        Some('f') => {
-                            lit.push('\u{c}');
-                            self.advance();
-                        }
                         // 0.1.0 C-T02 (D19): `\uXXXX` is exactly four hex
                         // digits naming a Unicode **scalar**. The three
                         // rejection rules — fewer than four digits, a
@@ -278,8 +254,11 @@ impl<'a> Lexer<'a> {
                         // consumed on the failure paths: `\u{1F600}` must
                         // leave the `{`, `\u00"` the closing quote, and
                         // `\u00` + newline the line break, so the outer
-                        // recovery pass and the span stay honest. Contrast
-                        // the `Some(bad)` arm below, which does consume.
+                        // recovery still sees it. The span covers only the
+                        // consumed bytes (`\u` plus however many hex digits
+                        // were read), so it ends before that character —
+                        // contrast the unlisted-escape arm below, whose span
+                        // includes the offending char because it consumes it.
                         Some('u') => {
                             self.advance();
                             let mut value: u32 = 0;
@@ -306,18 +285,24 @@ impl<'a> Lexer<'a> {
                                 }
                             }
                         }
-                        // 0.1.0 C-T02 (D20): `\xHH` stays rejected — a byte
-                        // escape cannot coexist with the scalar-unit
-                        // invariant `std.str.len` maintains. Every other
-                        // unlisted sequence is still `InvalidEscape`.
                         Some(bad) => {
-                            let err_span = Span::new(
-                                self.file,
-                                self.byte_offset - 1,
-                                self.byte_offset + bad.len_utf8() as u32,
-                            );
-                            self.advance();
-                            return Err(LexError::invalid_escape(bad, err_span));
+                            if let Some(decoded) = simple_escape(bad) {
+                                lit.push(decoded);
+                                self.advance();
+                            } else {
+                                // 0.1.0 C-T02 (D20): `\xHH` stays rejected —
+                                // a byte escape cannot coexist with the
+                                // scalar-unit invariant `std.str.len`
+                                // maintains. Every other unlisted sequence
+                                // is still `InvalidEscape`.
+                                let err_span = Span::new(
+                                    self.file,
+                                    self.byte_offset - 1,
+                                    self.byte_offset + bad.len_utf8() as u32,
+                                );
+                                self.advance();
+                                return Err(LexError::invalid_escape(bad, err_span));
+                            }
                         }
                         None => {
                             let err_span =
@@ -1420,12 +1405,26 @@ func fib(n: int): int {
 
     // ===== 0.1.0 C-T02: the four escapes (D18–D20) =====
     //
-    // These four tests were the regression-first pins: at the merge-base
-    // each asserted `InvalidEscape` for `\0` `\b` `\f` `\uXXXX` (commit
-    // "test: pin the four string escapes as InvalidEscape"). They are
-    // flipped to the expected acceptance here, in the same commit that
-    // lands the escapes (SPEC §7, the 0.0.11 T01 precedent). `\xHH` keeps
-    // its pin below — D20 drops it for good.
+    // The regression-first pins for `\0` `\b` `\f` `\uXXXX` started in
+    // commit "test: pin the four string escapes as InvalidEscape" (four
+    // tests, one per escape, asserting `InvalidEscape`). They were flipped
+    // to the expected acceptance in the commit that lands the escapes
+    // (SPEC §7, the 0.0.11 T01 precedent) and split/extended so each
+    // acceptance and rejection rule has its own pin. `\xHH` keeps its pin
+    // below — D20 drops it for good.
+
+    fn assert_invalid_u(src: &str) -> Vec<LexError> {
+        let errors = tokenize(src).unwrap_err();
+        assert!(
+            matches!(
+                errors[0].kind,
+                crate::lexer::error::LexErrorKind::InvalidEscape('u')
+            ),
+            "{src} should be InvalidEscape('u'), got {:?}",
+            errors[0].kind
+        );
+        errors
+    }
 
     #[test]
     fn escape_nul_is_the_nul_scalar() {
@@ -1452,10 +1451,12 @@ func fib(n: int): int {
     #[test]
     fn escape_unicode_four_hex_digits() {
         // `A` = U+0041; the four digits are consumed exactly, so the
-        // trailing `1` in the second literal is an ordinary character.
-        let tokens = tokenize(r#""\u0041" "\u00e9x""#).unwrap();
+        // trailing `x` and `1` in the next two literals are ordinary
+        // characters.
+        let tokens = tokenize(r#""\u0041" "\u00e9x" "\u00411""#).unwrap();
         assert_eq!(tokens[0].kind, TokenKind::StringLit("A".to_string()));
         assert_eq!(tokens[1].kind, TokenKind::StringLit("éx".to_string()));
+        assert_eq!(tokens[2].kind, TokenKind::StringLit("A1".to_string()));
     }
 
     #[test]
@@ -1466,19 +1467,17 @@ func fib(n: int): int {
 
     #[test]
     fn escape_unicode_rejects_surrogate_range() {
-        // D19: `D800`–`DFFF` is not a scalar value. Both ends of the range
-        // plus an interior point are pinned; each is a single error whose
-        // span covers the whole `\uXXXX` (the digits are consumed).
-        for src in [r#""\uD800""#, r#""\uDFFF""#, r#""\uDC00""#] {
-            let errors = tokenize(src).unwrap_err();
-            assert!(
-                matches!(
-                    errors[0].kind,
-                    crate::lexer::error::LexErrorKind::InvalidEscape('u')
-                ),
-                "{src} should be InvalidEscape('u'), got {:?}",
-                errors[0].kind
-            );
+        // D19: `D800`–`DFFF` is not a scalar value. Both ends of the range,
+        // an interior point, and a surrogate pair spelling are pinned; each
+        // fails on the first half with a span covering the whole `\uXXXX`
+        // (the digits are consumed).
+        for src in [
+            r#""\uD800""#,
+            r#""\uDFFF""#,
+            r#""\uDC00""#,
+            r#""\uD83D\uDE00""#,
+        ] {
+            let errors = assert_invalid_u(src);
             assert_eq!(
                 (errors[0].span.start, errors[0].span.end),
                 (1, 7),
@@ -1499,18 +1498,13 @@ func fib(n: int): int {
         // D19: fewer than four hex digits, or a non-hex digit, is
         // `InvalidEscape`. The offending character is left **unconsumed**,
         // so the outer recovery still sees it — the closing quote of
-        // `"\u00"` is not swallowed.
+        // `"\u00"` is not swallowed. The span covers only the consumed
+        // bytes, so for `"\u00ZZ"` it stops before the first `Z`.
         for src in [r#""\u00""#, r#""\u""#, r#""\u00ZZ""#, r#""\u{1F600}""#] {
-            let errors = tokenize(src).unwrap_err();
-            assert!(
-                matches!(
-                    errors[0].kind,
-                    crate::lexer::error::LexErrorKind::InvalidEscape('u')
-                ),
-                "{src} should be InvalidEscape('u'), got {:?}",
-                errors[0].kind
-            );
+            assert_invalid_u(src);
         }
+        let errors = assert_invalid_u(r#""\u00ZZ""#);
+        assert_eq!((errors[0].span.start, errors[0].span.end), (1, 5));
     }
 
     #[test]
