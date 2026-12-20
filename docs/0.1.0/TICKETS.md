@@ -20,17 +20,18 @@
 > the 0.0.9 joint-coverage matrix, closing the one regression the feature
 > introduced; A-T16 landed the `for` loop-variable pattern slot, so the
 > `for (k, v)` head B-T09 needs exists). **Board A (A-T01–A-T16) is
-> complete** — board B is through B-T09 (B-T01 and B-T02 are recap cards;
-> B-T08 is the fixture pin for the write feature B-T03–B-T06 implemented;
-> B-T09 is the `for (k, v)` over `std.map.entries` fixture pin); board C is
-> through C-T03 (the D18–D25 recap; D21/D22 clarified by post-plan D35 —
-> check precedence and the negative-`start` gap; then the four escapes,
-> pinned at the merge-base and flipped in the lexer commit; then the three
-> `std.str` slice intrinsics with zero new opcodes; then the `std/str.fln`
-> doc comments; then the five string invalid fixtures — three lexer, two
-> e2e, no source change; then the three string valid e2e fixtures, no
-> source change; then the `docs/DESIGN.md` §18 roadmap-row narrowing —
-> docs only). **Board C is complete** — D-T01 is the next card.
+> complete**; **Board B (B-T01–B-T09) is complete** (B-T01 and B-T02 are
+> recap cards; B-T08 is the fixture pin for the write feature B-T03–B-T06
+> implemented; B-T09 is the `for (k, v)` over `std.map.entries` fixture
+> pin); **Board C (C-T01–C-T07) is complete** (C-T01 is the D18–D25 recap;
+> D21/D22 clarified by post-plan D35 — check precedence and the
+> negative-`start` gap; then the four escapes, pinned at the merge-base and
+> flipped in the lexer commit; then the three `std.str` slice intrinsics
+> with zero new opcodes; then the `std/str.fln` doc comments; then the five
+> string invalid fixtures — three lexer, two e2e, no source change; then
+> the three string valid e2e fixtures, no source change; then the
+> `docs/DESIGN.md` §18 roadmap-row narrowing — docs only). D-T01 is the
+> next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2026,14 +2027,20 @@ the pin, not the work).
 
 > **As-built (this card)**: docs only — no source, test or std change.
 > `docs/DESIGN.md` §18's 0.1.0 row now reads the four scalar escapes
-> `\0`/`\b`/`\f`/`\uXXXX` with `(D18–D20, docs/0.1.0/PLAN.md board C)`
-> in place of the `\xHH` parenthetical, satisfying the C-T01 recap finding
-> that the row still mentioned `\xHH` and pointed only at the generic
-> `(A/B/C/D D-cards)` pointer for board C. Files changed: `docs/DESIGN.md`,
-> this card and the board header note. Gates: docs-only, so the
-> verification is textual — `git diff -- docs/DESIGN.md` shows the row's
-> escape list no longer names `\xHH` and the board C pointer is explicit;
-> no code path touched (fmt/clippy/tests unchanged).
+> `\0`/`\b`/`\f`/`\uXXXX` with an explicit `(D18–D20, docs/0.1.0/PLAN.md
+> board C)` pointer, in addition to the row's trailing `(A/B/C/D D-cards)`
+> pointer, satisfying the C-T01 recap finding that the escape list still
+> named `\xHH` and board C had only the generic pointer. The same row's
+> trailing status now reads boards A–C complete / D-T01 next, and its
+> bytecode clause lists all eight v10 opcodes and says eight new opcodes
+> (it had four and seven). Files changed: `docs/DESIGN.md`, this card
+> (C-T07 and the E-T04 bullet) and the board header note. Committed as
+> `ac1f2c8`, with the review fixes folded into this follow-up commit.
+> Gates: docs-only, so the primary check is textual — `git diff` shows the
+> row's escape list no longer names `\xHH` and the board C pointer is
+> explicit; `cargo fmt -- --check`, `cargo clippy --workspace --all-targets
+> -- -D warnings`, `cargo test --workspace` (all suites `0 failed`) and
+> `cargo doc --workspace --no-deps` are green.
 
 ---
 
