@@ -22,8 +22,9 @@
 > `for (k, v)` head B-T09 needs exists). **Board A (A-T01–A-T16) is
 > complete** — board B is through B-T09 (B-T01 and B-T02 are recap cards;
 > B-T08 is the fixture pin for the write feature B-T03–B-T06 implemented;
-> B-T09 is the `for (k, v)` over `std.map.entries` fixture pin);
-> C-T01 is the next card.
+> B-T09 is the `for (k, v)` over `std.map.entries` fixture pin); board C is
+> through C-T01 (the D18–D25 recap; D21/D22 clarified in PLAN.md — check
+> precedence and the negative-`start` gap); C-T02 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1586,9 +1587,93 @@ the pin, not the work).
 
 ### C-T01 — Decision recap (D18–D25)
 
-- [ ] Confirm the four escapes, `\u` strictness, the `\xHH` drop, the three
+- [x] Confirm the four escapes, `\u` strictness, the `\xHH` drop, the three
       intrinsics' signatures, the `Result` failure mode, and the zero-opcode
       rule are complete.
+
+> **Recap audit (this card)**: the eight decisions are **complete and
+> non-overlapping** — the escape surface is partitioned three ways (D18 the
+> four that land, D19 `\u` strictness, D20 `\xHH` dropped), the intrinsic
+> surface is three distinct signatures (D21/D22/D23, one failure-mode rule
+> D24 that explicitly excludes D23, one bytecode rule D25 covering the
+> board). Every check below names the probe that produced it (`fleen-vm`
+> runs of throwaway `.fln` files under `/tmp`, not committed fixtures —
+> this card adds no source and no test; its only edits are the two PLAN.md
+> clarifications recorded at the end).
+>
+> - **D18 (the four escapes) — confirmed.** Premise verified: `\0`, `\b`,
+>   `\f`, `\u0041` all lex as `InvalidEscape` today (probed; the lexer's
+>   escape arm accepts only `\\` `\"` `\'` `\$` and rejects every other
+>   follower — `lexer_impl.rs`, the `Some(bad) =>` arm, whose comment still
+>   cites DESIGN §18). The `\u` probe currently reports the two-error shape
+>   (invalid escape + unterminated string) because the lexer does not
+>   consume the hex digits — the error count is C-T02's to change, not a
+>   recap concern.
+> - **D19 (`\u` strictness) — confirmed, no overlap with D18.** Probed the
+>   spellings the decision rejects: `\uD800` (surrogate), `\u00` (short),
+>   `\u{1F600}` (braced) — all `InvalidEscape` today, and all stay rejected
+>   after C-T02 flips acceptance for the four valid shapes. A
+>   surrogate-pair spelling `\uD83D\uDE00` is rejected at each half (each
+>   half is in `D800`–`DFFF`), so no separate rule is needed — the decision
+>   is complete as written. Four hex digits cap at `U+FFFF`, so nothing
+>   beyond `10FFFF` is spellable; every non-surrogate 4-hex value is a
+>   scalar — the range side of the rule needs no extra clause.
+> - **D20 (`\xHH` dropped) — confirmed.** Probed: `\x41` is
+>   `InvalidEscape` today and stays so. Cross-refs check out: DESIGN §18's
+>   0.1.0 row **already** says "`\xHH` **dropped**, D20" and points at
+>   `docs/0.1.0/PLAN.md` — C-T07's checklist item is already true in the
+>   text (that card should verify rather than edit). PLAN §0.1 lists the
+>   deferral origin (`0.0.9 D3, 0.0.10 §8`) and the not-planned row; PLAN
+>   §0.3 lists the four escapes in the breaking set (the regression-first
+>   trigger, SPEC §7).
+> - **D21 (`substring`) — complete after one clarification.** The
+>   end-exclusive `[start, end)` claim matches the probe: `range_from(2, 5)`
+>   prints `2 3 4` (0.0.3 V04). Indices-as-scalars matches: `len("héllo")`
+>   is `5` (not bytes), `len("👍🏽")` is `2`, `len("👨‍👩‍👦")` is `5`
+>   (grapheme ≠ scalar — the same unit D21 names). **Clarification added to
+>   PLAN.md (non-silent, this card):** the decision lists two checks without
+>   saying which wins when both apply; the order listed is now stated to be
+>   the precedence (`end < start` first, then bounds, `start` before
+>   `end`) — `substring("abc", 5, 3)` reports the invalid range.
+> - **D22 (`slice`) — one real gap found and closed.** The two checks as
+>   written (`len < 0`, `start + len > len(s)`) admit a **negative
+>   `start`**: `slice("abc", -1, 1)` passes both (`-1 + 1 = 0 ≤ 3`) and
+>   would slice from a nonsense offset. D21's `[0, len(s)]` bound covers
+>   this for `substring` but D22 never restated it. **PLAN.md corrected
+>   (non-silent, this card):** a negative `start` is
+>   `Err("index out of range: <start>")`, and the checks run in the order
+>   listed. With that, D22 is complete.
+> - **D23 (`chars`) — confirmed.** `-> [string]`, cannot fail, per-scalar
+>   split. The per-scalar claim is consistent with the unit probe above
+>   (`len` of the ZWJ sequence is `5`, so a per-scalar `chars` yields five
+>   one-scalar strings — the documented non-grapheme behavior). `chars`
+>   cannot fail is total (no error path exists to specify). No name
+>   collision: neither `substring` / `slice` / `chars` exists in
+>   `std/` or the builtins table today (a call to any of them resolves to
+>   `undeclared variable std` — the module-member miss is the diagnostic
+>   C-T03's signatures retire).
+> - **D24 (failure mode) — confirmed.** The `Result`-not-panic posture is
+>   the 0.0.9 T05 batch exactly as cited: `typeck/builtins.rs` marks the
+>   `std.str` group `BuiltinLowering::Intrinsic` with `Result` return types
+>   where failure is possible (`parse_int` / `parse_float` / `index_of`),
+>   and the VM arms return `Value::Err` values (`vm.rs`, the 0.0.9 T05
+>   comment block) — never a panic, never a runtime error. `chars`
+>   excluded explicitly. Complete.
+> - **D25 (zero opcodes) — confirmed.** The two cited precedents are real:
+>   0.0.9 D6 ("No bytecode change: version stays v8") and 0.0.11 D3
+>   ("`std.map` is a batch of VM intrinsics with zero new opcodes"). All
+>   existing `std.str.*` entries are `BuiltinLowering::Intrinsic`
+>   (`typeck/builtins.rs`), dispatched by name in the VM (`vm.rs`,
+>   `"std.str.len" => …`), riding the existing call sequence — board C's
+>   lexer change introduces no token and the three signatures introduce no
+>   opcode, so the v10 trigger set is untouched and a board-C-only module
+>   stays at its 0.0.11 version, byte-identical.
+>
+> PLAN.md edits (both attributed to this card in the decision text): the
+> D21 check-precedence sentence and the D22 negative-`start` clause. No
+> decision was reopened — D21's is a clarification of an unstated order,
+> D22's closes an incompleteness in the stated rule's coverage (not a
+> change to any stated check).
 
 ### C-T02 — Lexer: the four escapes (regression-first)
 

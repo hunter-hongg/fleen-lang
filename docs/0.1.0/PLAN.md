@@ -443,14 +443,20 @@ End-exclusive `[start, end)` (matches `range_from(a, b)`, 0.0.3 V04).
 Indices are **Unicode scalar** indices (the same unit `std.str.len`
 counts). `end < start` → `Err("invalid range: <start>..<end>")`. Either
 bound out of `[0, len(s)]` → `Err("index out of range: <n>")`. `start ==
-end` is `Ok("")`.
+end` is `Ok("")`. The checks run in the order listed (`end < start`
+first, then the bounds — `start` before `end`), so
+`substring("abc", 5, 3)` reports the invalid range, not the bound
+(C-T01 recap).
 
 ### D22 — `slice(s, start, len) -> Result[string, string]`
 
 `len < 0` →
 `Err("negative length: <len>")`. `start + len > std.str.len(s)` →
-`Err("index out of range: <n>")`. `slice(s, start, std.str.len(s) -
-start)` is the "to the end" spelling.
+`Err("index out of range: <n>")`. A negative `start` is
+`Err("index out of range: <start>")` — the same `[0, len(s)]` bound D21
+states; the two checks above alone would admit `slice(s, -1, 1)` (gap
+found by the C-T01 recap). The checks run in the order listed.
+`slice(s, start, std.str.len(s) - start)` is the "to the end" spelling.
 
 ### D23 — `chars(s) -> [string]`
 
