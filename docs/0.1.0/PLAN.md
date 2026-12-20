@@ -443,20 +443,26 @@ End-exclusive `[start, end)` (matches `range_from(a, b)`, 0.0.3 V04).
 Indices are **Unicode scalar** indices (the same unit `std.str.len`
 counts). `end < start` → `Err("invalid range: <start>..<end>")`. Either
 bound out of `[0, len(s)]` → `Err("index out of range: <n>")`. `start ==
-end` is `Ok("")`. The checks run in the order listed (`end < start`
-first, then the bounds — `start` before `end`), so
-`substring("abc", 5, 3)` reports the invalid range, not the bound
-(C-T01 recap).
+end` is `Ok("")`.
+
+> **Clarified by D35** (recorded after the C-T01 recap): the listed checks
+> have a precedence — `end < start` first, then the bounds (`start` before
+> `end`), so `substring("abc", 5, 3)` reports the invalid range. D35 states
+> the order and the probe; this text is unchanged.
 
 ### D22 — `slice(s, start, len) -> Result[string, string]`
 
 `len < 0` →
 `Err("negative length: <len>")`. `start + len > std.str.len(s)` →
-`Err("index out of range: <n>")`. A negative `start` is
-`Err("index out of range: <start>")` — the same `[0, len(s)]` bound D21
-states; the two checks above alone would admit `slice(s, -1, 1)` (gap
-found by the C-T01 recap). The checks run in the order listed.
-`slice(s, start, std.str.len(s) - start)` is the "to the end" spelling.
+`Err("index out of range: <n>")`. `slice(s, start, std.str.len(s) -
+start)` is the "to the end" spelling.
+
+> **Corrected by D35** (recorded after the C-T01 recap): D22 as written
+> missed the negative-`start` bound (`start < 0` → `Err("index out of
+> range: <start>")`, the `[0, len(s)]` bound D21 states) and left the
+> check order unstated. D35 adds that bound, states the order (`len < 0`,
+> then `start < 0`, then `start + len > len(s)`, with `<n>` in the last
+> check being `start + len`), and records the probe; this text is unchanged.
 
 ### D23 — `chars(s) -> [string]`
 
@@ -622,6 +628,49 @@ disambiguator, mirroring value position. Pinned by the parser unit tests
 > (the grammar and the grouping / trailing-comma / `()` notes) and §3.10
 > (the destructuring left side) restate it for the language reference; when
 > they disagree, this entry wins and the other two are corrected.
+
+### D35 — String-intrinsic check precedence and the negative-start bound (extends D21/D22)
+
+> **Recorded after the C-T01 recap** (2026-12-20). D21 listed its checks
+> without saying which wins when both apply; D22 listed `len < 0` and
+> `start + len > std.str.len(s)` without bounding `start >= 0`, so
+> `slice("abc", -1, 1)` passed both. This post-plan entry is the new
+> decision entry the TICKETS header requires; the D21/D22 text is unchanged
+> and carries a pointer here.
+
+**D21 precedence.** The checks run in this order: (1) `end < start` →
+`Err("invalid range: <start>..<end>")`; (2) `start` outside
+`[0, len(s)]` → `Err("index out of range: <start>")`; (3) `end` outside
+`[0, len(s)]` → `Err("index out of range: <end>")`; then `start == end`
+is `Ok("")`. So `substring("abc", 5, 3)` reports `Err("invalid range:
+5..3")` (both the range check and the `start` bound fail; the range check
+is first).
+
+**D22 additional check and order.** A negative `start` is
+`Err("index out of range: <start>")` — the same `[0, len(s)]` bound D21
+states. The checks run in this order: (1) `len < 0` →
+`Err("negative length: <len>")`; (2) `start < 0` →
+`Err("index out of range: <start>")`; (3) `start + len >
+std.str.len(s)` → `Err("index out of range: <start + len>")` (the `<n>`
+of D22). So `slice("abc", -1, 1)` reports
+`Err("index out of range: -1")`, and `slice("abc", -1, 5)` also reports
+`-1` (the negative-`start` check precedes the upper-bound check) rather
+than the upper bound.
+
+**Probes** — the intrinsics are not implemented yet: calling
+`std.str.substring("abc", 0, 1)` or `std.str.slice("abc", 0, 1)` prints
+`Compile error: resolve: 1 error(s)` followed by
+`error: undeclared variable` `std`. Against the existing language:
+- D22 gap: `s = "abc"; start = -1; len = 1;` prints `(len < 0)` →
+  `false`, `(start + len > std.str.len(s))` → `false`, `start + len` →
+  `0` — both checks as written pass, so the negative `start` was
+  unguarded.
+- precedence (`/tmp/ct01/d35_order.fln`): for `s = "abc"`, `(5, 3)`
+  prints `(end < start)` → `true` and `(start > std.str.len(s))` →
+  `true` (both apply; D21 orders range first); `(-1, 5)` prints
+  `(len < 0)` → `false`, `(start < 0)` → `true`,
+  `(start + len > std.str.len(s))` → `true` (both D22 bounds apply; D35
+  orders `start < 0` first, matching D21's `start`-before-`end` symmetry).
 
 ---
 
