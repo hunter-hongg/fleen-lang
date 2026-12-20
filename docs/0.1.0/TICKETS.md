@@ -26,8 +26,8 @@
 > through C-T03 (the D18–D25 recap; D21/D22 clarified by post-plan D35 —
 > check precedence and the negative-`start` gap; then the four escapes,
 > pinned at the merge-base and flipped in the lexer commit; then the three
-> `std.str` slice intrinsics with zero new opcodes); C-T04 is the next
-> card.
+> `std.str` slice intrinsics with zero new opcodes; then the `std/str.fln`
+> doc comments); C-T05 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1881,9 +1881,15 @@ the pin, not the work).
 
 ### C-T04 — `std/str.fln` documentation
 
-- [ ] `std/str.fln` gains doc comments for the three new intrinsics,
+- [x] `std/str.fln` gains doc comments for the three new intrinsics,
       following the 0.0.9 T05 batch template (signature + failure mode +
       a one-line example).
+
+> **As-built (this card)**: three comment blocks appended after `replace`
+> under a 0.1.0 C-T03 header note (scalar indices, `Err` values, no
+> crash); each block names the signature, the failure mode from the D21/D22
+> check order, a one-line example, and the VM intrinsic it wraps. Comments
+> only — no bytecode or fixture pin drift.
 
 ### C-T05 — String invalid fixtures
 
