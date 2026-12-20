@@ -6,7 +6,8 @@
 // one glyph but is five scalars (man, ZWJ, woman, ZWJ, girl), so `chars`
 // yields five elements, each of length 1 — the documented non-grapheme
 // behavior, the escape hatch for the 0.1.1 `for`-over-`string` decision
-// (0.0.9 D5). `for` never consumes its iterable, so `zwj` needs no clone.
+// (0.0.9 D5). `for` never consumes its iterable, so `family` needs no
+// clone.
 import std.str;
 import std.arr;
 
@@ -16,9 +17,9 @@ func main() {
     parts = std.str.chars("héllo");
     print(std.arr.len(clone parts) as string);
     print(parts[1]);
-    zwj = std.str.chars("👨‍👩‍👧");
-    print(std.arr.len(clone zwj) as string);
-    for piece in zwj {
+    family = std.str.chars("👨‍👩‍👧");
+    print(std.arr.len(clone family) as string);
+    for piece in family {
         print(std.str.len(piece) as string);
     }
 }

@@ -3,22 +3,25 @@
 // scalars (a, \0, b, \b, f, \f, c, é, d) but ten UTF-8 bytes — the
 // `\u00e9` é is two bytes — so a byte-counting `len` would print 10 and
 // fail the 9 pin. Content is probed with `contains` / `index_of` so the
-// control characters (\0, \b, \f) never reach the pin file; the é probe
-// doubles as the `\uXXXX`-equals-literal check, and `index_of` at 7 is
-// é's scalar position (a byte-position bug would report 8).
+// control characters never reach the pin file; the control needles are
+// spelled `\u0000` / `\u0008` / `\u000c` (the independent `\uXXXX` path),
+// so a simple escape mapped to the wrong scalar fails, and the é probe
+// doubles as the `\uXXXX`-equals-literal check. `index_of` at 7 is é's
+// scalar position (a byte-position bug would report 8).
 import std.str;
 
 func main() {
     s = "a\0b\bf\fc\u00e9d";
     print(std.str.len(s) as string);
-    print(std.str.contains(s, "\0") as string);
-    print(std.str.contains(s, "\b") as string);
-    print(std.str.contains(s, "\f") as string);
+    print(std.str.contains(s, "\u0000") as string);
+    print(std.str.contains(s, "\u0008") as string);
+    print(std.str.contains(s, "\u000c") as string);
     print(std.str.contains(s, "\u00e9") as string);
     print(std.str.contains(s, "é") as string);
+    not_found = 0 - 1;
     i = choose std.str.index_of(s, "\u00e9") {
         when Ok(v) { v }
-        when Err(e) { 0 - 1 }
+        when Err(e) { not_found }
     };
     print(i as string);
 }
