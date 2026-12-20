@@ -533,6 +533,10 @@ Following
 `std.concurrent.split` (0.0.4 T07e): `close` is a module-path builtin, not a
 reserved word. The breaking set is therefore limited to `select` (§0.3).
 
+> **Clarified by D36** (recorded after the D-T01 recap): the not-a-keyword rule
+> is unchanged; D36 §2 assigns the `std.concurrent.close` wiring (builtin-table
+> row, typeck rewrite, ownership walk, lowering, encoding) to D-T05/D-T06.
+
 ### D29 — `select` syntax
 ```fleen
 select {
@@ -720,7 +724,7 @@ than the upper bound.
   `(start + len > std.str.len(s))` → `true` (both D22 bounds apply; D35
   orders `start < 0` first, matching D21's `start`-before-`end` symmetry).
 
-### D36 — Board D recap clarifications (extends D26/D27/D29/D30/D31)
+### D36 — Board D recap clarifications (extends D26/D27/D28/D29/D30/D31/D32)
 
 > **Recorded after the D-T01 recap** (2026-12-20). The seven board-D
 > decisions are complete in intent; the recap found four places where the
@@ -728,20 +732,23 @@ than the upper bound.
 > the new decision entry the TICKETS header requires; the D26–D32 text is
 > unchanged and carries pointer notes here.
 
-**1. `ChanClose` carries a `u8 payload_is_unit` operand (0/1).** D27's
+**1. `ChanClose` carries a `u8 payload_is_unit` operand** (a boolean
+discriminant encoded as a byte: `1` = unit payload, `0` = non-unit; `verify`
+rejects any other value). D27's
 `RecvOnClosedChannelTypeMismatch` backstop cannot be computed from existing
 runtime state: `ChannelRecv` has no operand (MIR's `payload_ty` is discarded
 at encode, and the opcode cannot change — v1–v9 modules must stay
 byte-identical), and `ChannelInner.payload_kind` is set only by the first
 accepted payload (a channel closed with no send has no recorded kind). The
 new v10 `ChanClose` opcode therefore carries one byte stating whether its
-static payload type is `unit`; verify skips/validates the operand (0/1).
-On closed-drained `recv`: `is_unit == 1` pushes `Value::Unit`;
-`is_unit == 0` raises `RecvOnClosedChannelTypeMismatch` (at the recv; for a
-receiver already parked when close runs, at close). Valid EOF observation is
-therefore type-correct only on `channel<unit>`; a non-unit channel's
-closed-drained `recv` is the invalid `recv_type_mismatch` path. `close_drain.fln`
-(D-T10) uses `channel<unit>` (or observes only residuals, not the EOF value).
+static payload type is `unit`. `verify` validates the operand (`0` or `1`).
+On closed-drained `recv`: `payload_is_unit == 1` pushes `Value::Unit`;
+`payload_is_unit == 0` raises `RecvOnClosedChannelTypeMismatch` (at the recv;
+for a receiver already parked when close runs, at close). Valid EOF
+observation is therefore type-correct only on `channel<unit>`; a non-unit
+channel's closed-drained `recv` is the invalid `recv_type_mismatch` path.
+`close_drain.fln` (D-T10) uses `channel<unit>` (or observes only residuals,
+not the EOF value).
 
 **2. Close edge rules (D26).** `close` marks the shared `ChannelInner`
 closed (idempotent; all split handles see it), does not consume the handle

@@ -770,7 +770,7 @@ Rules:
 
 | Instruction | Operand | Delta | Effect |
 |---|---|---|---|
-| `ChanClose` | `u8 payload_is_unit` | −1+1 | Pop a `Channel`, set its `closed` flag (idempotent) and record whether the static payload type is `unit` (0/1), push `unit`. After close: `ChannelSend` attempted on the channel → runtime error `SendOnClosedChannel`; `ChannelRecv` still drains buffered residuals and pre-close parked senders, then on a closed-drained channel returns `unit` when `payload_is_unit == 1`, else raises `RecvOnClosedChannelTypeMismatch` (D26/D27, D36 §1). Close wakes parked receivers and select waiters on the channel (D36 §2). |
+| `ChanClose` | `u8 payload_is_unit` | −1+1 | Pop a `Channel`, set its `closed` flag (idempotent) and record whether the static payload type is `unit` (boolean discriminant: `1` = unit, `0` = non-unit), push `unit`. After close: `ChannelSend` attempted on the channel → runtime error `SendOnClosedChannel`; `ChannelRecv` still drains buffered residuals and pre-close parked senders, then on a closed-drained channel returns `unit` when `payload_is_unit == 1`, else raises `RecvOnClosedChannelTypeMismatch` (D26/D27, D36 §1). Close wakes parked receivers and select waiters on the channel (D36 §2). |
 
 - `ChanClose` takes the **first slot `0xCF` of the reserved `0xCF–0xDF` group** (§4.2)
 - One of the **v10 content-driven triggers** (§2 / §9)
