@@ -29,7 +29,8 @@
 > `std.str` slice intrinsics with zero new opcodes; then the `std/str.fln`
 > doc comments; then the five string invalid fixtures — three lexer, two
 > e2e, no source change; then the three string valid e2e fixtures, no
-> source change); C-T07 is the next card.
+> source change; then the `docs/DESIGN.md` §18 roadmap-row narrowing —
+> docs only). **Board C is complete** — D-T01 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2020,8 +2021,19 @@ the pin, not the work).
 
 ### C-T07 — DESIGN §18 roadmap row narrowing
 
-- [ ] `docs/DESIGN.md` §18's 0.1.0 row drops `\xHH` from the escape list
+- [x] `docs/DESIGN.md` §18's 0.1.0 row drops `\xHH` from the escape list
       (D20) and points at `docs/0.1.0/PLAN.md` board C.
+
+> **As-built (this card)**: docs only — no source, test or std change.
+> `docs/DESIGN.md` §18's 0.1.0 row now reads the four scalar escapes
+> `\0`/`\b`/`\f`/`\uXXXX` with `(D18–D20, docs/0.1.0/PLAN.md board C)`
+> in place of the `\xHH` parenthetical, satisfying the C-T01 recap finding
+> that the row still mentioned `\xHH` and pointed only at the generic
+> `(A/B/C/D D-cards)` pointer for board C. Files changed: `docs/DESIGN.md`,
+> this card and the board header note. Gates: docs-only, so the
+> verification is textual — `git diff -- docs/DESIGN.md` shows the row's
+> escape list no longer names `\xHH` and the board C pointer is explicit;
+> no code path touched (fmt/clippy/tests unchanged).
 
 ---
 
@@ -2164,7 +2176,7 @@ the pin, not the work).
       generics / traits / `impl` / operator overloading / closures /
       recursive types revisit / full `as` matrix / file I/O / `for` over
       user types / lazy iterators.
-- [ ] `\xHH` is dropped from the escape list (D20, board C-T07).
+- [x] `\xHH` is dropped from the escape list (D20, board C-T07).
 
 ### E-T05 — `SPEC.md` §15 Feature Matrix
 
