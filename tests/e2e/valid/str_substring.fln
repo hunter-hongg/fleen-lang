@@ -1,0 +1,28 @@
+// 0.1.0 C-T06 (D21/D24): the `substring` Ok path — end-exclusive scalar
+// indices — and the `start == end` empty path, which is `Ok("")` rather
+// than an error. "héllo" has five scalars (h=0, é=1, l=2, l=3, o=4), so
+// (1, 3) is the two-scalar "él"; an inclusive-end bug would produce
+// "éll" (len 3) and fail both pins. (0, 5) pins the end == len bound as
+// Ok, and (2, 2) pins the empty path: if it returned `Err`, the `when
+// Err(e)` extraction would hand `len` a nonempty message and fail the
+// final 0 pin. The failure paths live in the C-T05 e2e fixtures.
+import std.str;
+
+func main() {
+    sub = choose std.str.substring("héllo", 1, 3) {
+        when Ok(v) { v }
+        when Err(e) { e }
+    };
+    print(sub);
+    print(std.str.len(sub) as string);
+    whole = choose std.str.substring("héllo", 0, 5) {
+        when Ok(v) { v }
+        when Err(e) { e }
+    };
+    print(whole);
+    empty = choose std.str.substring("héllo", 2, 2) {
+        when Ok(v) { v }
+        when Err(e) { e }
+    };
+    print(std.str.len(empty) as string);
+}

@@ -1,0 +1,24 @@
+// 0.1.0 C-T06 (D23): `chars` splits per Unicode scalar — never per byte,
+// never per grapheme. `chars("")` is the empty array (pinned via
+// `std.arr.len`, since 0 is the only length an empty array has). "héllo"
+// is five single-scalar strings: é is one scalar but two UTF-8 bytes, so a
+// byte-splitter would emit six elements. The family emoji below renders as
+// one glyph but is five scalars (man, ZWJ, woman, ZWJ, girl), so `chars`
+// yields five elements, each of length 1 — the documented non-grapheme
+// behavior, the escape hatch for the 0.1.1 `for`-over-`string` decision
+// (0.0.9 D5). `for` never consumes its iterable, so `zwj` needs no clone.
+import std.str;
+import std.arr;
+
+func main() {
+    empty = std.str.chars("");
+    print(std.arr.len(empty) as string);
+    parts = std.str.chars("héllo");
+    print(std.arr.len(clone parts) as string);
+    print(parts[1]);
+    zwj = std.str.chars("👨‍👩‍👧");
+    print(std.arr.len(clone zwj) as string);
+    for piece in zwj {
+        print(std.str.len(piece) as string);
+    }
+}

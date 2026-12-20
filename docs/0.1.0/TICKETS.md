@@ -28,7 +28,8 @@
 > pinned at the merge-base and flipped in the lexer commit; then the three
 > `std.str` slice intrinsics with zero new opcodes; then the `std/str.fln`
 > doc comments; then the five string invalid fixtures — three lexer, two
-> e2e, no source change); C-T06 is the next card.
+> e2e, no source change; then the three string valid e2e fixtures, no
+> source change); C-T07 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1974,14 +1975,54 @@ the pin, not the work).
 
 ### C-T06 — String valid e2e
 
-- [ ] `tests/e2e/valid/string_escapes.fln` + `.expected`: a string built
+- [x] `tests/e2e/valid/string_escapes.fln` + `.expected`: a string built
       with `\0` `\b` `\f` `\uXXXX` prints its `std.str.len` (scalar count,
       not byte count).
-- [ ] `tests/e2e/valid/str_substring.fln` + `.expected`: the `Ok` path, the
+- [x] `tests/e2e/valid/str_substring.fln` + `.expected`: the `Ok` path, the
       `start == end` empty path.
-- [ ] `tests/e2e/valid/str_chars.fln` + `.expected`: `chars("") == []`; a
+- [x] `tests/e2e/valid/str_chars.fln` + `.expected`: `chars("") == []`; a
       multi-scalar string splits per scalar (a ZWJ emoji sequence splits —
       the D23 documented behavior).
+
+> **As-built (this card)**: three valid e2e fixtures, **no source change**
+> (a pure pin card — the intrinsics and escapes they exercise landed in
+> C-T02/C-T03). Each fixture's header carries the arithmetic its pins
+> depend on:
+> - `string_escapes.fln` — `s = "a\0b\bf\fc\u00e9d"` is nine scalars but
+>   ten UTF-8 bytes (the `\u00e9` é is two), so the `9` pin fails a
+>   byte-counting `len` (which would print `10`). Content is probed with
+>   `contains` / `index_of` so the control characters never reach the pin
+>   file; the `\u00e9`-vs-literal-`é` pair pins that both spellings denote
+>   the same scalar, and `index_of` at `7` is é's scalar position (a
+>   byte-position bug would report `8`; `7` is not a prefix of `8`).
+> - `str_substring.fln` — `(1, 3)` over `"héllo"` (five scalars) pins
+>   `Ok("él")` **and** its `len` `2`: an inclusive-end bug produces
+>   `"éll"` / `3` and fails both. `(0, 5)` pins the `end == len` bound as
+>   `Ok`; `(2, 2)` pins the D21 empty path via `len` == `0`, and the `when
+>   Err(e)` extraction makes the pin double as an is-`Ok` check (an `Err`
+>   payload is a nonempty message, so `len` > 0).
+> - `str_chars.fln` — `chars("")` pinned through `std.arr.len` == `0`
+>   (the only length an empty array has); `"héllo"` is five elements with
+>   `parts[1]` == `é` (a byte-splitter would emit six); the family emoji
+>   👨‍👩‍👧 renders as one glyph but is five scalars (man, ZWJ, woman,
+>   ZWJ, girl), pinned as `len` == `5` plus five per-element `len` == `1`
+>   prints through a `for` (which never consumes its iterable, so no
+>   `clone`). A byte-splitter would print `18` — not a prefix of `5`.
+>
+> **Probe record (closes the C-T05 prefix-hazard finding)**: the C-T05
+> note warned that a pinned number could be a prefix of the real one under
+> a substring match. That hazard applies to the **invalid** e2e contract
+> only (`stderr` needle match). The **valid** contract is an exact stdout
+> comparison — probed by corrupting `string_escapes.expected`'s `9` to
+> `19`: the suite fails (`14 passed; 1 failed`, e2e.rs:96), restored and
+> green (`15 passed`). The C-T06 pins still keep wrong-value candidates
+> off-prefix (`9`/`10`, `2`/`3`, `5`/`18`, `7`/`8`) for defense in depth,
+> but no fixture depends on the prefix rule.
+>
+> **Gates**: `cargo test -p fleen-vm --test e2e` (15 passed, corrupted-pin
+> probe first failed then restored), `cargo fmt -- --check`,
+> `cargo clippy --workspace --all-targets -- -D warnings`,
+> `cargo test --workspace` (35 suites, 0 failed), `cargo doc` — all green.
 
 ### C-T07 — DESIGN §18 roadmap row narrowing
 
