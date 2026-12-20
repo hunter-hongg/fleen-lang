@@ -27,7 +27,8 @@
 > check precedence and the negative-`start` gap; then the four escapes,
 > pinned at the merge-base and flipped in the lexer commit; then the three
 > `std.str` slice intrinsics with zero new opcodes; then the `std/str.fln`
-> doc comments); C-T05 is the next card.
+> doc comments; then the five string invalid fixtures — three lexer, two
+> e2e, no source change); C-T06 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -1898,12 +1899,71 @@ the pin, not the work).
 
 ### C-T05 — String invalid fixtures
 
-- [ ] `tests/lexer/invalid/escape_bad_u.fln` (surrogate `D800`).
-- [ ] `tests/lexer/invalid/escape_short_u.fln` (`\u00` + EOF).
-- [ ] `tests/lexer/invalid/escape_x.fln` (`\x41` is still `InvalidEscape`).
-- [ ] `tests/e2e/invalid/str_substring_reversed.fln` + `.exit` + `.stderr`
+- [x] `tests/lexer/invalid/escape_bad_u.fln` (surrogate `D800`).
+- [x] `tests/lexer/invalid/escape_short_u.fln` (`\u00` + EOF).
+- [x] `tests/lexer/invalid/escape_x.fln` (`\x41` is still `InvalidEscape`).
+- [x] `tests/e2e/invalid/str_substring_reversed.fln` + `.exit` + `.stderr`
       (the `Err` path surfaces through `?` or `choose`).
-- [ ] `tests/e2e/invalid/str_slice_oob.fln` + `.exit` + `.stderr`.
+- [x] `tests/e2e/invalid/str_slice_oob.fln` + `.exit` + `.stderr`.
+
+> **As-built (this card)**: fixtures only — no compiler, VM or std change, so
+> every pin was recorded against the built binary before the file was written
+> and no pin moved.
+>
+> **Lexer fixtures** — `lexer_invalid_files` asserts only `is_err()`, and
+> all three fixtures are `InvalidEscape`, so the sweep alone cannot tell them
+> apart. The pins below are recorded from the **committed** files with
+> `fleen-vm --no-color`; the sweep's job is to keep the files lexing as
+> errors, the message pins are the record of *which* error (C-T02's note on
+> why the span matters):
+> - `escape_bad_u.fln` — `s = "\uD800";` → `Compile error: lex: 1 error(s)` /
+>   `invalid escape sequence '\u' at 226..232` (exit 1). The span covers the
+>   whole six-byte escape because the four digits are consumed before the
+>   surrogate range check (D19).
+> - `escape_short_u.fln` — `s = "abc\u00` + EOF → `1 error(s)` /
+>   `invalid escape sequence '\u' at 226..230` (exit 1): `\u` plus the two
+>   digits read, so the span stops where the input does.
+> - `escape_x.fln` — `s = "\x41";` → `2 error(s)` /
+>   `invalid escape sequence '\x' at 227..229` **and** `unterminated string
+>   literal at 231..233` (exit 1): D20 keeps `\xHH` out, and the unlisted-
+>   escape arm consumes the offending char, so the closing quote is
+>   swallowed. The second line is why this fixture pins two errors, and it is
+>   the only behavior separating this file from the two `\u` fixtures.
+>
+> The absolute offsets are large because the header comments are part of the
+> file, so these spans shift if a comment is re-wrapped — the record below is
+> tied to the current headers.
+>
+> **e2e fixtures** — both use the 0.0.2 D8 entry-point contract (a
+> `Result`-returning `main` whose `Err` propagates out of `?` is printed to
+> stderr and exits 1), which is how the `Err` value reaches the outside world:
+> - `str_substring_reversed.fln` — `std.str.substring("héllo", 5, 3)?` →
+>   stderr `error: invalid range: 5..3`, exit 1. Both indices are in bounds,
+>   so this is the one fixture that pins the **D35 check order** rather than
+>   a bounds check.
+> - `str_slice_oob.fln` — `std.str.slice("héllo", 2, 9)?` → stderr
+>   `error: index out of range: 11`, exit 1. The reported index is the
+>   saturated `start + len`, not `start` (5 scalars < 11). **`start` is 2,
+>   not 1, on purpose**: the e2e `.stderr` contract is a *substring* match,
+>   so with `start = 1` a `start`-reporting bug renders
+>   `index out of range: 1`, which is a prefix of the `: 10` needle and would
+>   pass. Probe: with `start = 1` the fixture passed even when the pin was
+>   corrupted to `: 1`; at `start = 2` the corrupted pin `: 2` fails against
+>   the real `: 11` (both runs recorded, first `15 passed`, then
+>   `14 passed; 1 failed`). The same probe was run on
+>   `str_substring_reversed.stderr` (`3..5` vs the real `5..3` → fails), so
+>   both e2e pins are sensitive to a swapped or prefix-overlapping value.
+>
+> **A finding for the next card (C-T06)**: because the e2e contract is a
+> substring match, any pinned number that is a **prefix** of the real one
+> (`: 1` against `: 10`) pins nothing. When C-T06 writes the `Ok`-path
+> fixtures, keep a wrong-value candidate from being a prefix of the right
+> one.
+>
+> **Gates**: `cargo test -p fleen-compiler --test lexer_integration` (2 passed),
+> `cargo test -p fleen-vm --test e2e` (15 passed), then the full workspace
+> suite, `cargo fmt -- --check` and `cargo clippy --workspace --all-targets --
+> -D warnings` — all green.
 
 ### C-T06 — String valid e2e
 

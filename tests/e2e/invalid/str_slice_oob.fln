@@ -1,0 +1,14 @@
+// 0.1.0 C-T05 (D22/D35): `start + len` past the end is the last check, and
+// the reported index is the sum (here 2 + 9 = 11), not `start` — `héllo`
+// has five scalars. `start` is 2 and the sum 11 on purpose: the e2e stderr
+// pin is a SUBSTRING match, so a `start`-reporting bug would render
+// `index out of range: 2`, which the `: 11` needle cannot swallow (a
+// `start` of 1 would have been a prefix of 10 and pinned nothing).
+// Same `?` → `Err` → stderr propagation as the substring fixture above.
+import std.str;
+
+func main(): Result<int, string> {
+    s = std.str.slice("héllo", 2, 9)?;
+    print(s);
+    Ok(0)
+}

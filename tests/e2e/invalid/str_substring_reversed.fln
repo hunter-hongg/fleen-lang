@@ -1,0 +1,11 @@
+// 0.1.0 C-T05 (D21/D35): `end < start` is the FIRST check, so a reversed
+// range reports `invalid range` even though both indices are in bounds.
+// The `Err` payload propagates out of a `Result`-returning `main` via `?`
+// and is printed to stderr (the 0.0.2 D8 entry-point contract, exit 1).
+import std.str;
+
+func main(): Result<int, string> {
+    s = std.str.substring("héllo", 5, 3)?;
+    print(s);
+    Ok(0)
+}

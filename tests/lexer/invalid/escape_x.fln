@@ -1,0 +1,4 @@
+// 0.1.0 C-T05 (D20): `\xHH` was dropped from the 0.1.0 escape set, so it
+// stays `InvalidEscape` — and, because the unlisted-escape arm consumes the
+// offending character, the closing quote goes with it (two errors).
+s = "\x41";

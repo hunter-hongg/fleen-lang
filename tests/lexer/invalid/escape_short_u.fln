@@ -1,0 +1,4 @@
+// 0.1.0 C-T05 (D19): `\u` needs exactly four hex digits, and EOF is not
+// one. The span covers only what was consumed (`\u` plus zero digits) —
+// the offending character is deliberately not consumed on this path.
+s = "abc\u00

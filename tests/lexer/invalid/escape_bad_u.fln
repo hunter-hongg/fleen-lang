@@ -1,0 +1,4 @@
+// 0.1.0 C-T05 (D19): a UTF-16 surrogate half is not a Unicode scalar.
+// `\uD800` must stay a lex error — the span covers the whole six-byte
+// `\uXXXX` because the four hex digits are consumed before the range check.
+s = "\uD800";
