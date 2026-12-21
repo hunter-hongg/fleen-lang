@@ -2270,13 +2270,80 @@ the pin, not the work).
 
 ### D-T03 — Lexer: `select` reserved word (regression-first)
 
-- [ ] **Regression-first**: pin today's behavior (a program that names a
+- [x] **Regression-first**: pin today's behavior (a program that names a
       binding / type / function `select` compiles) at the merge-base, then
       flip to the expected rejection in the same commit (§0.3 breaking set).
-- [ ] `select` becomes `TokenKind::Select`; joins `is_keyword()` /
+- [x] `select` becomes `TokenKind::Select`; joins `is_keyword()` /
       `keyword_str()`; joins the ASI `can_start_stmt` set (it can begin a
       `select { … }` expression statement).
-- [ ] `close` is **not** a keyword (D28) — it stays `std.concurrent.close`.
+- [x] `close` is **not** a keyword (D28) — it stays `std.concurrent.close`.
+
+> **As-built (this card)**: two commits, the 0.0.11 T01 / 0.1.0 C-T02
+> precedent.
+>
+> 1. `37d6c6b` pins the merge-base behavior: the e2e fixture
+>    `tests/e2e/valid/select_as_identifier.{fln,.expected}` names a binding,
+>    a `const`, a struct type and a function `select`, prints all four, and
+>    byte-pins the output (`1\n2\n42\n7\n`). Green at the merge-base with no
+>    source change (`cargo test -p fleen-vm --test e2e
+>    valid_programs_print_expected_output` → 1 passed).
+> 2. The flip lands with the lexer change: the fixture moves to
+>    `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}` (exit 1,
+>    stderr `keyword `select` cannot be used as identifier`), the 0.0.9/0.0.11
+>    `*_as_identifier` shape. The two commits are separate because the pin
+>    must exist at the merge-base to mean anything (the C-T02 note records
+>    the same split).
+>
+> **Why e2e and not a lexer unit test**: the pin has to show that the
+> *program compiles and runs* (a lexer-only pin could not express the flip to
+> a parser rejection). The lexer unit tests do exist, but they assert the new
+> token shape (`select` lexes to `TokenKind::Select`; `selected` / `select_x`
+> / `selects` stay identifiers; `is_keyword` / `keyword_str` / `Display`).
+>
+> **The three landing points** (the `map` precedent, 0.0.11 T01):
+> - `TokenKind::Select` in `lexer/token.rs`, with the variant comment recording
+>   the staging (reserved here, wired by D-T04).
+> - `"select" => TokenKind::Select` in the lexer keyword table.
+> - `is_keyword()` / `keyword_str()` arms — `Display` needs no separate arm
+>   (its catch-all renders keywords through `keyword_str`, and the
+>   non-keyword variants are matched exhaustively above it).
+> - ASI: `TokenKind::Select` joins `can_start_stmt` (it will begin a
+>   `select { … }` expression statement) and therefore `implies_stmt_end`
+>   (`implies_stmt_end` is the start set minus the continuation tokens, so the
+>   one edit covers both; both tables are asserted in `parser/asi.rs`'s tests).
+>   Statement-starting is also what routes `select = 1` past the
+>   statement-entry guard into `reject_keyword_binding_name`.
+> - Parser: `reject_keyword_binding_name` names `select`, so `select = 1`
+>   reports `expected identifier (keyword `select` cannot be used as
+>   identifier)` instead of a statement-separator error.
+>
+> **`close` stays unkeyworded (D28) — pinned, not just asserted in prose**:
+> `close = 1;` plus a `close_it` function compile and run (`1\n42\n`).
+> Renaming the function to `close` collides with the binding in the same
+> scope (`duplicate declaration`), which is the ordinary resolver rule, not a
+> keyword rule — so the probe deliberately uses a distinct function name.
+> No `std` / `examples` / `tests` file uses `select` as an identifier today
+> (`rg '\bselect\b' std/ examples/ tests/` → no hits), so the breaking set
+> costs no rename inside the repo.
+>
+> **`select` as a dotted-path member is not carved out** (unlike `map`, whose
+> `std.collection.iter.map` needed the `parse_namespace_segment` carve-out):
+> nothing in std or the fixtures names a member `select`, and D29 gives
+> `select` no member position — it is a statement-start expression form, so a
+> carve-out would only invite a future collision. If a std helper ever needs
+> the name, the `map` carve-out is the pattern to copy.
+>
+> **Files changed**: `fleen-compiler/src/lexer/token.rs`,
+> `fleen-compiler/src/lexer/lexer_impl.rs` (keyword table + two unit tests),
+> `fleen-compiler/src/parser/asi.rs` (two tables + their assertions),
+> `fleen-compiler/src/parser/mod.rs` (`reject_keyword_binding_name`),
+> `fleen-compiler/src/parser/tests.rs` (`reject_select_as_binding_name`),
+> `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}` (the flipped
+> pin), `docs/DESIGN.md` §2 reserved-word note + §18 roadmap status row, and
+> this card. No parser production, no AST node, no typeck / lower / codegen /
+> verify / VM change — D-T04 owns the `select { … }` syntax, D-T05–D-T08 the
+> semantics. No bytecode change (version stays v10-by-content; `select` adds
+> no opcode here).
 
 ### D-T04 — Parser: `select { when … otherwise … }`
 
@@ -2393,8 +2460,11 @@ the pin, not the work).
       (`SelectNonChannelPlace`).
 - [ ] `tests/typeck/invalid/select_arm_type_mismatch.fln`
       (`SelectArmTypeMismatch`).
-- [ ] `tests/resolver/invalid/select_reserved.fln` (the regression pin: a
-      binding named `select`).
+- [ ] ~~`tests/resolver/invalid/select_reserved.fln`~~ — **moved to D-T03**
+      as `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}`: a
+      reserved word is rejected by the *parser*, so a resolver-invalid
+      fixture would fail the harness's `parse(...).expect(...)` instead of
+      pinning the diagnostic (see D-T03's as-built note).
 
 > **Added by D-T01** (D36 §1): `recv_type_mismatch.fln` exercises the
 > non-unit `channel<int>` closed-drained `recv` path; a `channel<unit>`

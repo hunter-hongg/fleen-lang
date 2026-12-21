@@ -305,6 +305,10 @@ impl Parser {
             // 0.0.11 T01 (D1): `map` joins the same path (the source breaking
             // set) — `map = 1` names the keyword, same staging as `enum`.
             crate::lexer::TokenKind::Map => "map",
+            // 0.1.0 D-T03 (PLAN D29): `select` joins the same path (the
+            // 0.1.0 breaking set) — `select = 1` names the keyword, same
+            // staging as `map`.
+            crate::lexer::TokenKind::Select => "select",
             _ => return Ok(()),
         };
         let next_starts_binding = matches!(

@@ -908,7 +908,6 @@ tests/
 ├── resolver/
 │   ├── valid/     tuple_names.fln     destructure_distinct.fln
 │   └── invalid/   destructure_dup.fln (DuplicateBinding)
-│                  select_reserved.fln (regression: a binding named `select`)
 ├── typeck/
 │   ├── valid/     tuple_copy.fln      tuple_owned.fln  map_entries_for.fln
 │   │              map_set_basic.fln   close_drain.fln
@@ -940,6 +939,16 @@ changes:
    binding `select` compiles) at the merge-base before the lexer change,
    then flip to the expected rejection in the same commit (the 0.0.11 T01
    precedent).
+   *As built (D-T03):* the pin is an **e2e** pair, not the
+   `tests/resolver/invalid/select_reserved.fln` this matrix originally
+   listed — a reserved word is rejected by the **parser**, and the resolver
+   harness `expect`s the parser to succeed, so that path would panic instead
+   of pinning. `tests/e2e/valid/select_as_identifier.*` is the merge-base
+   pin (binding + `const` + struct type + function named `select`, output
+   byte-pinned); it flips to
+   `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}` with the
+   lexer change, the 0.0.9/0.0.11 `*_as_identifier` shape. The D-T09 card's
+   resolver line is amended the same way.
 2. **`\0` etc. become valid** — pin today's `InvalidEscape` for the four
    sequences, then flip to the expected acceptance in the same commit.
 

@@ -1709,6 +1709,20 @@ func main() {
     }
 
     #[test]
+    fn reject_select_as_binding_name() {
+        // 0.1.0 D-T03 (PLAN D29): `select` is a reserved word (the 0.1.0
+        // breaking set), so `select = 1;` names the keyword instead of a
+        // binding — the same path `map = 1;` takes (`reject_keyword_binding_name`).
+        let err = parse_err("select = 1;");
+        if let ParseErrorKind::Expected { expected, .. } = err.kind {
+            assert!(expected.contains("identifier"), "got: {expected}");
+            assert!(expected.contains("select"), "got: {expected}");
+        } else {
+            panic!("expected Expected error, got {:?}", err.kind);
+        }
+    }
+
+    #[test]
     fn parse_enum_decl_zero_and_multi_payload() {
         let ast = parse_str("enum Shape { Point, Circle(float), Rect(float, float) }");
         match &ast.items[0] {

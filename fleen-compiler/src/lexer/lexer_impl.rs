@@ -514,6 +514,10 @@ impl<'a> Lexer<'a> {
             // set of 0.0.11) — using it as an identifier stops compiling, the
             // 0.0.5/0.0.9/0.0.10 reserved-word precedent.
             "map" => TokenKind::Map,
+            // 0.1.0 D-T03 (PLAN D29): `select` is a reserved word (the 0.1.0
+            // breaking set) — using it as an identifier stops compiling, the
+            // 0.0.5/0.0.9/0.0.11 reserved-word precedent.
+            "select" => TokenKind::Select,
             "or" => TokenKind::Or,
             "and" => TokenKind::And,
             "not" => TokenKind::Not,
@@ -984,6 +988,27 @@ mod tests {
         assert!(TokenKind::Map.is_keyword());
         assert_eq!(TokenKind::Map.keyword_str(), Some("map"));
         assert_eq!(TokenKind::Map.to_string(), "map");
+    }
+
+    #[test]
+    fn tokenize_select_keyword() {
+        // 0.1.0 D-T03 (PLAN D29): `select` is a reserved word (the 0.1.0
+        // breaking set), lexing to TokenKind::Select.
+        let tokens = tokenize("select").unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Select);
+        assert_eq!(tokens[1].kind, TokenKind::Eof);
+        // Longer identifiers starting with "select" stay identifiers.
+        let tokens2 = tokenize("selected select_x selects").unwrap();
+        assert!(matches!(tokens2[0].kind, TokenKind::Ident(ref s) if s == "selected"));
+        assert!(matches!(tokens2[1].kind, TokenKind::Ident(ref s) if s == "select_x"));
+        assert!(matches!(tokens2[2].kind, TokenKind::Ident(ref s) if s == "selects"));
+    }
+
+    #[test]
+    fn select_keyword_metadata() {
+        assert!(TokenKind::Select.is_keyword());
+        assert_eq!(TokenKind::Select.keyword_str(), Some("select"));
+        assert_eq!(TokenKind::Select.to_string(), "select");
     }
 
     #[test]
