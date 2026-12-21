@@ -1,0 +1,24 @@
+// 0.1.0 D-T03 (PLAN D29, source breaking set): `select` is an ordinary
+// identifier today — a binding, a type and a function may all be named
+// `select`. This fixture is the regression-first pin (SPEC §7): written at
+// the merge-base before the lexer change, then flipped to the expected
+// rejection in the same commit that makes `select` reserved.
+import std.io;
+
+select = 1;
+const selected = 2;
+
+struct select {
+    v: int,
+}
+
+func select_it(x: int): int = x + 1
+
+func main(): int {
+    s = select { v: 7 };
+    std.io.println(select as string);
+    std.io.println(selected as string);
+    std.io.println(select_it(41) as string);
+    std.io.println(s.v as string);
+    0
+}
