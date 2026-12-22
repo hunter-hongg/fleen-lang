@@ -59,6 +59,10 @@ pub enum ParseErrorKind {
     /// reaches the resolver. The span points at the opening `(` (covering
     /// the offending trailing `,` when present).
     TupleNeedsAtLeastTwoElements { found: TokenKind },
+    /// A `select` with no `when` arm — `select {}` or otherwise-only
+    /// (0.1.0 board D, D-T04, PLAN D36 §3). The span points at the `select`
+    /// keyword.
+    SelectNeedsArm,
 }
 
 impl fmt::Display for ParseErrorKind {
@@ -153,6 +157,13 @@ impl fmt::Display for ParseErrorKind {
                     "a tuple needs at least two elements — a single `(e)` is \
                      grouping, there is no one-tuple, and `()` is the `unit` \
                      type alias (not an expression); found {found}"
+                )
+            }
+            ParseErrorKind::SelectNeedsArm => {
+                write!(
+                    f,
+                    "select requires at least one `when` arm — `select {{ when ch {{ … }} }}`; \
+                     the optional `otherwise` block cannot stand alone"
                 )
             }
         }

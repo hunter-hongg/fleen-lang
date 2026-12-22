@@ -1,1 +1,1 @@
-expected expression, found select
+select requires at least one `when` arm

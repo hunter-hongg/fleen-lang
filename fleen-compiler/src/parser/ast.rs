@@ -566,6 +566,11 @@ pub enum Expr {
     For(ExprFor),
     /// `choose expr { when pat [if guard] { body } ... }`
     Choose(ExprChoose),
+    /// `select { when ch { body } ... [otherwise { body }] }` (0.1.0 board D,
+    /// D-T04, PLAN D29/D36 §3). Yields the `int` tag: the 0-based index of
+    /// the first ready arm, or `-1` for `otherwise`. The semantics (place
+    /// check, readiness, lowering, opcode) are D-T05–D-T08's.
+    Select(ExprSelect),
     /// `lhs or rhs` (short-circuit)
     Or(Box<Expr>, Box<Expr>),
     /// `lhs and rhs` (short-circuit)
@@ -718,6 +723,7 @@ impl Expr {
             Expr::While(e) => e.span,
             Expr::For(e) => e.span,
             Expr::Choose(e) => e.span,
+            Expr::Select(e) => e.span,
             Expr::Block(b) => b.span,
         }
     }
@@ -844,6 +850,28 @@ pub struct ExprChoose {
 pub struct ChooseArm {
     pub pattern: Pattern,
     pub guard: Option<Box<Expr>>,
+    pub body: Block,
+}
+
+/// `select` expression (0.1.0 board D, D-T04).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExprSelect {
+    /// The `when` arms in declaration order (at least one — the parser
+    /// rejects `select {}` and an otherwise-only select).
+    pub arms: Vec<SelectArm>,
+    /// The optional `otherwise` block; its tag is `-1` (D36 §3).
+    pub otherwise: Option<Block>,
+    pub span: Span,
+}
+
+/// A `when` arm in a `select` expression.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectArm {
+    /// The arm condition — a channel place expression in source (D36 §3
+    /// restricts it to a bare `Ident` of channel type; the parser records
+    /// the expression, typeck reports `SelectNonChannelPlace`).
+    pub channel: Expr,
+    /// The arm body: a statement block whose own value is discarded.
     pub body: Block,
 }
 
@@ -1035,6 +1063,9 @@ impl fmt::Display for Expr {
             }
             Expr::Choose(ExprChoose { scrutinee, .. }) => {
                 write!(f, "choose {} {{ ... }}", scrutinee)
+            }
+            Expr::Select(ExprSelect { arms, .. }) => {
+                write!(f, "select {{ {} arms ... }}", arms.len())
             }
             Expr::Block(_) => write!(f, "{{ ... }}"),
             Expr::Interp(l) => {

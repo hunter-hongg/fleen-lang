@@ -1421,6 +1421,16 @@ impl Resolver {
             Expr::While(while_expr) => ExprHir::While(self.resolve_while_expr(while_expr)?),
             Expr::For(for_expr) => ExprHir::For(self.resolve_for_expr(for_expr)?),
             Expr::Choose(choose_expr) => ExprHir::Choose(self.resolve_choose_expr(choose_expr)?),
+            // 0.1.0 board D, D-T04: shape-walk only — each arm's channel
+            // expression resolves in the enclosing scope. The place check,
+            // the tag typing and the lowering are D-T05–D-T08's.
+            Expr::Select(select_expr) => {
+                let mut channels = Vec::with_capacity(select_expr.arms.len());
+                for arm in select_expr.arms {
+                    channels.push(self.resolve_expr(arm.channel)?);
+                }
+                ExprHir::Select(channels, select_expr.span)
+            }
             Expr::Or(lhs, rhs) => {
                 let l = self.resolve_expr(*lhs)?;
                 let r = self.resolve_expr(*rhs)?;

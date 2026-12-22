@@ -2905,6 +2905,24 @@ impl TypeChecker {
             // needs an annotation (the array-empty rule), and the D5 key
             // whitelist plus the D6 value discipline apply at construction.
             ExprHir::MapLit(pairs, span) => self.typeck_map_lit(pairs, expected, span),
+            // 0.1.0 board D, D-T04: the `select { … }` shape parses and each
+            // arm's channel expression is type-checked so it reports its own
+            // errors; the select itself is rejected until D-T05 (place check,
+            // tag typing) and D-T06 (lowering) land. This keeps the card
+            // parser-scoped and the backend unchanged — the 0.0.11 T02 staging
+            // shape.
+            ExprHir::Select(channels, span) => {
+                for channel in channels {
+                    let _ = self.typeck_expr(channel, None)?;
+                }
+                self.add_error(
+                    TypeckErrorKind::UnsupportedFeature {
+                        feature: "select".into(),
+                    },
+                    span,
+                );
+                Err(())
+            }
             // 0.0.2 U05: ownership expressions — validated here; the
             // flow-sensitive move analysis runs afterwards in
             // `ownership.rs` over the produced TypedHir.

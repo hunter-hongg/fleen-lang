@@ -33,7 +33,8 @@ use crate::lexer::token::{StringPart, Token};
 use crate::lexer::{Span, TokenKind};
 use crate::parser::Parser;
 use crate::parser::ast::{
-    Expr, ExprChoose, ExprFor, ExprIf, ExprInterp, ExprTupleLit, ExprWhile, InterpPart, Pattern,
+    Expr, ExprChoose, ExprFor, ExprIf, ExprInterp, ExprSelect, ExprTupleLit, ExprWhile, InterpPart,
+    Pattern, SelectArm,
 };
 use crate::parser::error::{ParseError, ParseErrorKind};
 
@@ -86,13 +87,14 @@ impl Parser {
         expr
     }
 
-    // Main entry: handles if/while/choose or falls through to assign_expr
+    // Main entry: handles if/while/for/choose/select or falls through to assign_expr
     fn parse_expr_or(&mut self) -> Result<Expr, ParseError> {
         let head = match self.current_kind() {
             TokenKind::If => self.parse_if()?,
             TokenKind::While => self.parse_while()?,
             TokenKind::For => self.parse_for()?,
             TokenKind::Choose => self.parse_choose()?,
+            TokenKind::Select => self.parse_select()?,
             _ => return self.parse_assign(),
         };
         // Block-like heads return before operator climbing resumes, so a
@@ -768,6 +770,51 @@ impl Parser {
         Ok(Expr::Choose(ExprChoose {
             scrutinee,
             arms,
+            span: self.span(start, end),
+        }))
+    }
+
+    /// Parse a select expression (0.1.0 board D, D-T04):
+    /// `select { when ch { body } ... [otherwise { body }] }`.
+    ///
+    /// The arm condition is parsed with struct literals disabled
+    /// (`parse_cond`), so `when c {` reads the `{` as the arm body, never as
+    /// a `c { … }` literal — the same ident-`{` rule the other block heads
+    /// use. At least one `when` arm is required (D36 §3): `select {}` and an
+    /// otherwise-only select are `SelectNeedsArm`.
+    fn parse_select(&mut self) -> Result<Expr, ParseError> {
+        let start = self.current().span.start;
+
+        self.expect(&TokenKind::Select, "`select`")?;
+
+        self.expect(&TokenKind::LBrace, "`{` after select expression")?;
+
+        let mut arms = Vec::new();
+        while self.matches(&TokenKind::When) {
+            let channel = self.parse_cond()?;
+            let body = self.parse_block()?;
+            arms.push(SelectArm { channel, body });
+        }
+
+        let otherwise = if self.matches(&TokenKind::Otherwise) {
+            Some(self.parse_block()?)
+        } else {
+            None
+        };
+
+        if arms.is_empty() {
+            return Err(ParseError {
+                kind: ParseErrorKind::SelectNeedsArm,
+                span: self.span(start, self.prev_span_end()),
+            });
+        }
+
+        self.expect(&TokenKind::RBrace, "`}` after select arms")?;
+
+        let end = self.prev_span_end();
+        Ok(Expr::Select(ExprSelect {
+            arms,
+            otherwise,
             span: self.span(start, end),
         }))
     }

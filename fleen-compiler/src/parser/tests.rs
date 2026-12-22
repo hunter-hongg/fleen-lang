@@ -733,6 +733,63 @@ mod tests {
         }
     }
 
+    // ========== Select Expression (0.1.0 board D, D-T04) ==========
+
+    #[test]
+    fn parse_select_single_arm() {
+        // The arm condition is a block head: `when c {` reads the `{` as the
+        // arm body, never as a `c { … }` struct literal.
+        let ast = parse_str("select { when c { x = c.recv(); } };");
+        if let Item::Expr(Expr::Select(sel)) = &ast.items[0] {
+            assert_eq!(sel.arms.len(), 1);
+            assert!(matches!(&sel.arms[0].channel, Expr::Ident(n, _) if n == "c"));
+            assert!(sel.otherwise.is_none());
+        } else {
+            panic!("expected Select expr, got {:?}", ast.items[0]);
+        }
+    }
+
+    #[test]
+    fn parse_select_arms_keep_declaration_order() {
+        // The tag is the declaration index (D36 §3), so arm order is
+        // load-bearing: `b` before `a` must stay `[b, a]`.
+        let ast = parse_str("select { when b { } when a { } otherwise { } };");
+        if let Item::Expr(Expr::Select(sel)) = &ast.items[0] {
+            let names: Vec<&str> = sel
+                .arms
+                .iter()
+                .map(|arm| match &arm.channel {
+                    Expr::Ident(n, _) => n.as_str(),
+                    other => panic!("expected ident arm, got {other:?}"),
+                })
+                .collect();
+            assert_eq!(names, ["b", "a"]);
+            assert!(sel.otherwise.is_some());
+        } else {
+            panic!("expected Select expr, got {:?}", ast.items[0]);
+        }
+    }
+
+    #[test]
+    fn parse_select_without_otherwise_is_allowed() {
+        let ast = parse_str("select { when c { } }");
+        if let Item::Expr(Expr::Select(sel)) = &ast.items[0] {
+            assert_eq!(sel.arms.len(), 1);
+            assert!(sel.otherwise.is_none());
+        } else {
+            panic!("expected Select expr, got {:?}", ast.items[0]);
+        }
+    }
+
+    #[test]
+    fn reject_select_without_an_arm() {
+        // D36 §3: `select {}` and an otherwise-only select are parse errors.
+        for src in ["select {};", "select { otherwise { } };"] {
+            let err = parse_err(src);
+            assert_eq!(err.kind, ParseErrorKind::SelectNeedsArm, "src: {src}");
+        }
+    }
+
     // ========== Function Call ==========
 
     #[test]

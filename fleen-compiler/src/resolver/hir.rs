@@ -331,6 +331,11 @@ pub enum ExprHir {
     /// scope (no new rule). The key whitelist, `is_copy`, and lowering are
     /// typeck / lower's business (T03 / T05).
     MapLit(Vec<(ExprHir, ExprHir)>, Span),
+    /// `select { when ch { … } … }` (0.1.0 board D, D-T04). Each arm's
+    /// channel expression is resolved in the enclosing scope (the
+    /// place check is typeck's, D-T05); the select itself types as the `int`
+    /// tag, so this node carries no id beyond its span.
+    Select(Vec<ExprHir>, Span),
     /// Struct literal: `Name { field: expr, ... }` (0.0.3 V02). Initializers
     /// keep source order; whether `Name` is a declared struct and the
     /// field-set rules are typeck's business.
@@ -471,6 +476,7 @@ impl ExprHir {
             ExprHir::While(e) => e.span,
             ExprHir::For(e) => e.span,
             ExprHir::Choose(e) => e.span,
+            ExprHir::Select(_, s) => *s,
             ExprHir::Or(l, _) => l.span(),
             ExprHir::And(l, _) => l.span(),
             ExprHir::Eq(l, _) => l.span(),

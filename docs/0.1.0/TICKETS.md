@@ -40,7 +40,10 @@
 > structural MIR-scan version trigger, both halves pinned by regression
 > tests); D-T03 is complete (the lexer keyword + the four fixtures: the
 > binding / type / function rejections and the `close` non-keyword pin);
-> D-T04 is the next card.
+> D-T04 is complete (the `select { when … [otherwise] }` expression form —
+> `ExprSelect`, the `SelectNeedsArm` parser error, and the typeck staging
+> gate that keeps D-T05–D-T08's semantics out of the parser commit);
+> D-T05 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2368,11 +2371,40 @@ the pin, not the work).
 
 ### D-T04 — Parser: `select { when … otherwise … }`
 
-- [ ] `ExprSelect { arms: Vec<(Expr /*channel*/, Block)>, otherwise:
-      Option<Block>, span }`.
-- [ ] Each arm's condition is a channel place expression; the arm body is a
+- [x] `ExprSelect { arms: Vec<SelectArm>, otherwise: Option<Block>, span }`,
+      where `SelectArm { channel: Expr, body: Block }` — named structs rather
+      than the card's tuple, so both arm positions are readable at every
+      match site (the AST's own shape convention).
+- [x] Each arm's condition is a channel place expression; the arm body is a
       block. `otherwise` is optional.
-- [ ] The whole `select` is an expression returning `int` (D29).
+- [x] The whole `select` is an expression returning `int` (D29).
+
+> **As-built (this card)**: two commits, the D-T03 / C-T02 regression-first
+> precedent.
+>
+> 1. `ef850dc` pins the three parse errors at the merge-base, before any
+>    parser code: `select` is reserved (D-T03) but no expression form exists,
+>    so the PLAN matrix's two parser-valid fixtures fail
+>    `cargo test -p fleen-compiler --test parser_integration
+>    parser_valid_files` with `ParseError { kind: Expected { expected:
+>    "expression", found: Select } }` (probed on each file separately), and
+>    `select {}` fails with the same message (`select_no_arm.err`).
+> 2. The flip: `tests/parser/valid/select_basic.fln` / `select_otherwise.fln`
+>    parse; `select_no_arm.err` becomes `select requires at least one \`when\`
+>    arm`; four unit tests in `parser/tests.rs` cover the single arm, the
+>    arms' declaration order (the tag is the declaration index, so order is
+>    load-bearing), the no-`otherwise` form, and both no-arm rejections.
+>
+> The arm condition is parsed with `parse_cond` (struct literals disabled), so
+> `when c {` reads the `{` as the arm body — the ident-`{` rule `choose` /
+> `while` use. The staging gate is the 0.0.11 T02 shape: the resolver
+> shape-walks the arms into `ExprHir::Select(Vec<ExprHir>, Span)`, typeck
+> type-checks each arm's channel expression (so its own errors report) and then
+> rejects the select with `UnsupportedFeature { feature: "select" }` — probed
+> live, `cargo fln` prints `select is not supported yet`. No lowering / codegen /
+> verify / VM / bytecode change; the version stays v10-by-content (D-T02's
+> posture). `docs/SYNTAX.ebnf`'s `select_expr` is now
+> `select_arm, { select_arm }` with the n ≥ 1 note (it allowed zero arms).
 
 > **Added by D-T01**: a select requires at least one `when` arm — reject
 > `select {}` and otherwise-only (`tests/parser/invalid/select_no_arm.fln`,

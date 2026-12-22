@@ -420,7 +420,10 @@ while_expr      = "while" , expr , block ;
    `send` (D31). `otherwise` is optional. The whole `select` is an
    expression returning the ready arm's `int` tag (0-based), or -1 for
    `otherwise`; readiness + suspension semantics are D30. *)
-select_expr     = "select" , "{" , { "when" , expr , block } , [ "otherwise" , block ] , "}" ;
+select_expr     = "select" , "{" , select_arm , { select_arm } , [ "otherwise" , block ] , "}" ;
+(* 0.1.0 board D, D-T04: at least one `when` arm — `select {}` and an
+   otherwise-only select are parse errors (`SelectNeedsArm`, D36 §3). *)
+select_arm      = "when" , expr , block ;
 
 for_expr        = "for" , for_binding , "in" , expr , block ;
 (* 0.0.3: `for` iterates an array `[T]` or a `Range` with a fresh immutable
