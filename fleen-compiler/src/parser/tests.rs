@@ -790,6 +790,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn reject_when_arm_after_otherwise() {
+        // The otherwise-block ends the arm list: a `when` after it is
+        // misplaced, so it is `Expected`, not `SelectNeedsArm` (the arm
+        // exists — it is just in the wrong place).
+        let err = parse_err("select { when c { } otherwise { } when d { } };");
+        match err.kind {
+            ParseErrorKind::Expected { expected, found } => {
+                assert!(expected.contains("must precede"));
+                assert_eq!(found, TokenKind::When);
+            }
+            other => panic!("expected Expected, got {other:?}"),
+        }
+    }
+
     // ========== Function Call ==========
 
     #[test]

@@ -781,7 +781,9 @@ impl Parser {
     /// (`parse_cond`), so `when c {` reads the `{` as the arm body, never as
     /// a `c { … }` literal — the same ident-`{` rule the other block heads
     /// use. At least one `when` arm is required (D36 §3): `select {}` and an
-    /// otherwise-only select are `SelectNeedsArm`.
+    /// otherwise-only select are `SelectNeedsArm`; a `when` after `otherwise`
+    /// is a plain `Expected "`}` after select arms"` — the arm is not missing,
+    /// it is misplaced.
     fn parse_select(&mut self) -> Result<Expr, ParseError> {
         let start = self.current().span.start;
 
@@ -809,7 +811,12 @@ impl Parser {
             });
         }
 
-        self.expect(&TokenKind::RBrace, "`}` after select arms")?;
+        // Arms must precede `otherwise` (the otherwise-block ends the
+        // select's arm list): a later `when` is misplaced, not missing.
+        self.expect(
+            &TokenKind::RBrace,
+            "`}` after select arms (`when` arms must precede `otherwise`)",
+        )?;
 
         let end = self.prev_span_end();
         Ok(Expr::Select(ExprSelect {

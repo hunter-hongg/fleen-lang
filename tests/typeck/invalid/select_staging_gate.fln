@@ -1,0 +1,12 @@
+// expect-typeck: UnsupportedFeature
+// 0.1.0 D-T04: the select staging gate. The shape parses and each arm's
+// channel type-checks, but the select itself is rejected with
+// `UnsupportedFeature` until D-T05 (place check, tag typing) and D-T06
+// (lowering) land — the 0.0.11 T02 staging shape.
+func main() {
+    c = channel<int>(1);
+    select {
+        when c { }
+        otherwise { }
+    };
+}

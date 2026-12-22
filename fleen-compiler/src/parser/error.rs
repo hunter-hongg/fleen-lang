@@ -60,8 +60,9 @@ pub enum ParseErrorKind {
     /// the offending trailing `,` when present).
     TupleNeedsAtLeastTwoElements { found: TokenKind },
     /// A `select` with no `when` arm — `select {}` or otherwise-only
-    /// (0.1.0 board D, D-T04, PLAN D36 §3). The span points at the `select`
-    /// keyword.
+    /// (0.1.0 board D, D-T04, PLAN D36 §3). The span covers the whole
+    /// armless select expression, from the `select` keyword to its closing
+    /// `}` (or the otherwise-only block's end).
     SelectNeedsArm,
 }
 
@@ -162,8 +163,8 @@ impl fmt::Display for ParseErrorKind {
             ParseErrorKind::SelectNeedsArm => {
                 write!(
                     f,
-                    "select requires at least one `when` arm — `select {{ when ch {{ … }} }}`; \
-                     the optional `otherwise` block cannot stand alone"
+                    "select requires at least one `when` arm — \
+                     `select {{ when ch {{ … }} ... }}`"
                 )
             }
         }

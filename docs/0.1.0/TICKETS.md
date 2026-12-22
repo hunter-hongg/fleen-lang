@@ -2398,13 +2398,20 @@ the pin, not the work).
 > The arm condition is parsed with `parse_cond` (struct literals disabled), so
 > `when c {` reads the `{` as the arm body — the ident-`{` rule `choose` /
 > `while` use. The staging gate is the 0.0.11 T02 shape: the resolver
-> shape-walks the arms into `ExprHir::Select(Vec<ExprHir>, Span)`, typeck
-> type-checks each arm's channel expression (so its own errors report) and then
-> rejects the select with `UnsupportedFeature { feature: "select" }` — probed
-> live, `cargo fln` prints `select is not supported yet`. No lowering / codegen /
-> verify / VM / bytecode change; the version stays v10-by-content (D-T02's
-> posture). `docs/SYNTAX.ebnf`'s `select_expr` is now
-> `select_arm, { select_arm }` with the n ≥ 1 note (it allowed zero arms).
+> walks the arm **channels** into `ExprHir::Select(Vec<ExprHir>, Span)`, and
+> typeck type-checks each channel expression, then rejects the select with
+> `UnsupportedFeature { feature: "select" }`. **Known staging gap, folded
+> into D-T05:** the HIR node carries only the channels — arm bodies and the
+> `otherwise` block are not walked, so an error inside an arm body reports
+> only `select is not supported yet` (probed: `when c { y = not_there; }`
+> → `typeck: select is not supported yet`, while the same body under
+> `choose` → `resolve: undeclared variable`); D-T05 rebuilds the node with
+> the bodies before it owns them. The gate itself is pinned in-tree by
+> `tests/typeck/invalid/select_staging_gate.fln`
+> (`// expect-typeck: UnsupportedFeature`). No lowering / codegen / verify /
+> VM / bytecode change; the version stays v10-by-content (D-T02's posture).
+> `docs/SYNTAX.ebnf`'s `select_expr` is now `select_arm, { select_arm }`
+> with the n ≥ 1 note (it allowed zero arms).
 
 > **Added by D-T01**: a select requires at least one `when` arm — reject
 > `select {}` and otherwise-only (`tests/parser/invalid/select_no_arm.fln`,
@@ -2414,7 +2421,7 @@ the pin, not the work).
 
 ### D-T05 — Resolver + typeck: `select`
 
-- [ ] Each arm's condition must be a channel place (a mutable local /
+> **Carried over from D-T04's review:** `ExprHir::Select(Vec<ExprHir>, Span)`\n> is channels-only — D-T05 must first reshape the node to carry the arm\n> bodies and the `otherwise` block (as `ExprSelect` does) before it can own\n> them; today an error inside an arm body never reports (the staging gate\n> rejects first).\n\n- [ ] Each arm's condition must be a channel place (a mutable local /
       global / parameter of channel type); otherwise
       `SelectNonChannelPlace`. *(Place rule superseded by D36 §3 — bare
       `Ident` of channel type, local or parameter; see note below.)*
@@ -2611,7 +2618,7 @@ the pin, not the work).
       the original card did not name it).
 - [x] Pattern grouping — `grouped_pattern` / `(p)` is the pattern `p`
       (A-T13 settled it as D34). *(landed)*
-- [ ] `select` expression (D-T04 dependency).
+- [x] `select` expression (D-T04 dependency). *(landed with D-T04:\n      `select_expr` now requires at least one `select_arm`, per D36 §3 —\n      the production had allowed zero arms; D-T04's as-built records it)*
 - [ ] The four escapes in the string-literal production (C-T02 dependency).
 - [ ] The `for` loop-variable irrefutable-pattern slot (D17).
 
