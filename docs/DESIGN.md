@@ -84,12 +84,12 @@ when  otherwise  import  pub  unsafe  trusted
 box  ref  deref  move  clone  as  true  false
 int  float  bool  string  unit  Result
 async  await  channel  ptr  addr  deref_ptr
-break  continue  or  and  not
+break  continue  or  and  not  map  select
 ```
 
 > The list is the lexer's keyword table (`fleen-compiler/src/lexer/lexer_impl.rs`)
-> as of 0.0.10 — 0.0.10 adds **no** new keywords (both features are non-reserved), so the
-> table is identical to 0.0.9's. Fleen has **no `return` keyword** (a function's value is its
+> as of 0.1.0, and is kept in step with it whenever a keyword lands. Fleen has
+> **no `return` keyword** (a function's value is its
 > last expression). `deref` is a new keyword in 0.0.2 (reads/writes the value inside a box, see §10.3);
 > `as` is a new reserved word in 0.0.2 (type conversion, see §9 "Type Conversion `as`").
 > `struct` (V02) / `for` / `in` (V04) / `pub` (V05) are new reserved words in 0.0.3 —
@@ -106,6 +106,9 @@ break  continue  or  and  not
 > source breaking set of that milestone, D1 — see §9.10). `select` is the new
 > reserved word of **0.1.0** (that milestone's declared breaking set, D29);
 > `close` deliberately stays `std.concurrent.close`, not a keyword (D28).
+> `Result` is listed above but is not a lexer keyword: it is the 0.0.10
+> non-shadowable builtin type name (D2), which is why the lexer table ends at
+> `select`.
 
 ---
 

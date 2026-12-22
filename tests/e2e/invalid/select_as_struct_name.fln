@@ -1,0 +1,8 @@
+// 0.1.0 D-T03 (PLAN D29, source breaking set): `select` is a reserved word —
+// the type position is rejected too, so a struct may not be named `select`
+// (the sibling of select_as_identifier.fln, which covers the binding).
+struct select {
+    v: int,
+}
+
+func main(): int { 0 }

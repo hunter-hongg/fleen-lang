@@ -44,11 +44,8 @@ pub(crate) fn can_start_stmt(kind: &TokenKind) -> bool {
             // `reject_keyword_binding_name` (which names the keyword) rather
             // than the statement-separator error.
             | TokenKind::Map
-            // 0.1.0 D-T03 (PLAN D29): `select` can begin a `select { … }`
-            // expression statement (the same brace-block posture as `map`).
-            // Statement-starting so `select = 1` routes into
-            // `reject_keyword_binding_name` (which names the keyword) rather
-            // than the statement-separator error.
+            // 0.1.0 D-T03 (PLAN D29): `select` opens a `select { … }`
+            // expression statement, so it is statement-starting too.
             | TokenKind::Select
             // 0.0.4 F1: `async` opens an `async func` declaration.
             | TokenKind::Async
@@ -398,8 +395,7 @@ mod tests {
             // 0.0.11 T01: `map` opens a `map { … }` expression statement
             // (same brace-block posture as `struct` / `enum`).
             TokenKind::Map,
-            // 0.1.0 D-T03: `select` opens a `select { … }` expression
-            // statement (same brace-block posture as `map`).
+            // 0.1.0 D-T03: `select` opens a `select { … }` expression statement.
             TokenKind::Select,
             // 0.0.4 F1: `async` opens an `async func` declaration.
             TokenKind::Async,
@@ -525,8 +521,7 @@ mod tests {
         // 0.0.11 T01: `map` starts a `map { … }` expression statement, so it
         // implies an end (same brace-block posture as `struct` / `enum`).
         assert!(implies_stmt_end(&TokenKind::Map));
-        // 0.1.0 D-T03: `select` starts a `select { … }` expression statement,
-        // so it implies an end (same posture as `map`).
+        // 0.1.0 D-T03: same for `select`.
         assert!(implies_stmt_end(&TokenKind::Select));
         // 0.0.9 T03 (D4): `break` / `continue` start and end statements.
         assert!(implies_stmt_end(&TokenKind::Break));

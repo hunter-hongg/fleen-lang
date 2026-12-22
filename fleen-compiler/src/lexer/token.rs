@@ -253,13 +253,8 @@ pub enum TokenKind {
     /// `map` keyword (0.0.11: key→value map literal / type constructor)
     Map,
 
-    // Select keyword (0.1.0 D-T03, PLAN D29) — reserved word (the 0.1.0
-    // breaking set), staged like `enum` (0.0.6 T01) / `map` (0.0.11 T01)
-    // before D-T04 wires `select { when … otherwise … }`.
-    // `select` joins `can_start_stmt` immediately: it will begin a
-    // `select { … }` expression statement, and being statement-starting is
-    // what routes `select = 1` into `reject_keyword_binding_name` (which
-    // names the keyword) instead of the statement-separator error.
+    // 0.1.0 D-T03 (PLAN D29): `select` is reserved here (the 0.1.0 breaking
+    // set) and wired by D-T04 (`select { when … otherwise … }`).
     /// `select` keyword (0.1.0 board D: multi-channel readiness expression)
     Select,
 

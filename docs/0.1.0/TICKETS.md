@@ -38,7 +38,9 @@
 > slot confirmation — `0xCF` / `0xD0` are free, and neither can alias an
 > operand byte of an existing instruction in a way that breaks the
 > structural MIR-scan version trigger, both halves pinned by regression
-> tests); D-T03 is the next card.
+> tests); D-T03 is complete (the lexer keyword + the four fixtures: the
+> binding / type / function rejections and the `close` non-keyword pin);
+> D-T04 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2282,8 +2284,10 @@ the pin, not the work).
 > precedent.
 >
 > 1. `37d6c6b` pins the merge-base behavior: the e2e fixture
->    `tests/e2e/valid/select_as_identifier.{fln,.expected}` names a binding,
->    a `const`, a struct type and a function `select`, prints all four, and
+>    `tests/e2e/valid/select_as_identifier.{fln,.expected}` names a binding
+>    and a struct type `select` (the `const` and the function use distinct
+>    names, `selected` / `select_it`, so the fixture compiles — the merge-base
+>    `KEYWORDS` list is not the live rejection path), prints all four, and
 >    byte-pins the output (`1\n2\n42\n7\n`). Green at the merge-base with no
 >    source change (`cargo test -p fleen-vm --test e2e
 >    valid_programs_print_expected_output` → 1 passed).
@@ -2294,13 +2298,24 @@ the pin, not the work).
 >    must exist at the merge-base to mean anything (the C-T02 note records
 >    the same split).
 >
+> **All three breaking-set positions are pinned**, one invalid fixture each
+> (the e2e harness takes a single `.stderr` needle per file): the binding
+> (`select_as_identifier.fln`, the keyword-naming diagnostic through
+> `reject_keyword_binding_name`), the type (`select_as_struct_name.fln`)
+> and the function (`select_as_function_name.fln`). The last two fail in
+> `parse_ident` with the generic `expected identifier, found select` — the
+> keyword-naming message is a statement-start path only, and widening it
+> belongs to D-T04's parser work, not this card. The merge-base valid pin
+> is deleted by the flip, so without these two the type and function
+> positions would have no regression coverage.
+>
 > **Why e2e and not a lexer unit test**: the pin has to show that the
 > *program compiles and runs* (a lexer-only pin could not express the flip to
 > a parser rejection). The lexer unit tests do exist, but they assert the new
 > token shape (`select` lexes to `TokenKind::Select`; `selected` / `select_x`
 > / `selects` stay identifiers; `is_keyword` / `keyword_str` / `Display`).
 >
-> **The three landing points** (the `map` precedent, 0.0.11 T01):
+> **The five landing points** (the `map` precedent, 0.0.11 T01):
 > - `TokenKind::Select` in `lexer/token.rs`, with the variant comment recording
 >   the staging (reserved here, wired by D-T04).
 > - `"select" => TokenKind::Select` in the lexer keyword table.
@@ -2318,12 +2333,15 @@ the pin, not the work).
 >   identifier)` instead of a statement-separator error.
 >
 > **`close` stays unkeyworded (D28) — pinned, not just asserted in prose**:
-> `close = 1;` plus a `close_it` function compile and run (`1\n42\n`).
+> `close = 1;` plus a `close_it` function compile and run (`1\n42\n`), pinned
+> by `tests/e2e/valid/close_as_identifier.{fln,.expected}` (no source change;
+> it stops compiling the day `close` becomes a reserved word).
 > Renaming the function to `close` collides with the binding in the same
 > scope (`duplicate declaration`), which is the ordinary resolver rule, not a
-> keyword rule — so the probe deliberately uses a distinct function name.
-> No `std` / `examples` / `tests` file uses `select` as an identifier today
-> (`rg '\bselect\b' std/ examples/ tests/` → no hits), so the breaking set
+> keyword rule — so the fixture deliberately uses a distinct function name.
+> No pre-existing `std` / `examples` / `tests` file uses `select` as an
+> identifier (`rg '\bselect\b' std/ examples/` → no hits; the only hits in
+> `tests/` are the fixtures this card adds), so the breaking set
 > costs no rename inside the repo.
 >
 > **`select` as a dotted-path member is not carved out** (unlike `map`, whose
@@ -2339,8 +2357,11 @@ the pin, not the work).
 > `fleen-compiler/src/parser/mod.rs` (`reject_keyword_binding_name`),
 > `fleen-compiler/src/parser/tests.rs` (`reject_select_as_binding_name`),
 > `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}` (the flipped
-> pin), `docs/DESIGN.md` §2 reserved-word note + §18 roadmap status row, and
-> this card. No parser production, no AST node, no typeck / lower / codegen /
+> pin), `tests/e2e/invalid/select_as_struct_name.{fln,.exit,.stderr}`,
+> `tests/e2e/invalid/select_as_function_name.{fln,.exit,.stderr}` (the other
+> two breaking-set positions), `tests/e2e/valid/close_as_identifier.{fln,.expected}`
+> (the D28 pin), `docs/DESIGN.md` §2 keyword table + reserved-word note + §18
+> roadmap status row, and this card. No parser production, no AST node, no typeck / lower / codegen /
 > verify / VM change — D-T04 owns the `select { … }` syntax, D-T05–D-T08 the
 > semantics. No bytecode change (version stays v10-by-content; `select` adds
 > no opcode here).

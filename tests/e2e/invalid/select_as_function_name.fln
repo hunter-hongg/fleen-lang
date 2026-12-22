@@ -1,0 +1,6 @@
+// 0.1.0 D-T03 (PLAN D29, source breaking set): `select` is a reserved word —
+// the function position is rejected too, so a function may not be named
+// `select` (the sibling of select_as_identifier.fln, which covers the binding).
+func select(x: int): int = x + 1
+
+func main(): int { 0 }

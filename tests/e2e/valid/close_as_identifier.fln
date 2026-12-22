@@ -1,0 +1,16 @@
+// 0.1.0 D-T03 (PLAN D28): `close` is deliberately NOT a keyword — channel
+// close stays `std.concurrent.close`, so `close` is an ordinary identifier
+// today. This fixture pins that (the counterpart of
+// tests/e2e/invalid/select_as_identifier.*): if `close` ever becomes a
+// reserved word, this stops compiling.
+import std.io;
+
+close = 1;
+
+func close_it(): int = 42
+
+func main(): int {
+    std.io.println(close as string);
+    std.io.println(close_it() as string);
+    0
+}

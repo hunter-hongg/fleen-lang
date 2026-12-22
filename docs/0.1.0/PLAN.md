@@ -944,11 +944,12 @@ changes:
    listed — a reserved word is rejected by the **parser**, and the resolver
    harness `expect`s the parser to succeed, so that path would panic instead
    of pinning. `tests/e2e/valid/select_as_identifier.*` is the merge-base
-   pin (binding + `const` + struct type + function named `select`, output
-   byte-pinned); it flips to
+   pin (binding + `const` + struct type, output byte-pinned); it flips to
    `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}` with the
-   lexer change, the 0.0.9/0.0.11 `*_as_identifier` shape. The D-T09 card's
-   resolver line is amended the same way.
+   lexer change, the 0.0.9/0.0.11 `*_as_identifier` shape, and the type /
+   function positions get their own invalid fixtures
+   (`select_as_struct_name.fln`, `select_as_function_name.fln`). The D-T09
+   card's resolver line is amended the same way.
 2. **`\0` etc. become valid** — pin today's `InvalidEscape` for the four
    sequences, then flip to the expected acceptance in the same commit.
 
