@@ -1,0 +1,6 @@
+func main() {
+    c = channel<int>(1);
+    select {
+        when c { x = c.recv(); }
+    };
+}

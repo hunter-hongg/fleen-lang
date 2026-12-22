@@ -1,0 +1,9 @@
+func main() {
+    c = channel<int>(1);
+    d = channel<int>(1);
+    select {
+        when c { }
+        when d { }
+        otherwise { }
+    };
+}
