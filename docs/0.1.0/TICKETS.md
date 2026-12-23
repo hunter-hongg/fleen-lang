@@ -47,7 +47,12 @@
 > and `otherwise`, bare-channel place rule, `unit` arm bodies, `int` tag,
 > read-only channels, arm loop boundary — plus the `std.concurrent.close`
 > builtin row, `ChannelClose` rewrite with `payload_is_unit`, and the lower
-> staging gates for D-T06); D-T06 is the next card.
+> staging gates for D-T06); D-T06 is complete (`ChanClose` / `Select`
+> MIR variants and lowering — close loads its handle read-only with the
+> static `payload_is_unit` flag; `Select(n)` followed by a tag-dispatch
+> chain over physically adjacent arm blocks converging on `merge` with the
+> tag on stack, no MIR `Suspend`, and a loud D-T07 codegen staging gate);
+> D-T07 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2541,10 +2546,10 @@ the pin, not the work).
 
 ### D-T06 — Lower / CFG: `Select`
 
-- [ ] `Select` lowers to a CFG block that emits `Select n` (the arm count),
+- [x] `Select` lowers to a CFG block that emits `Select n` (the arm count),
       then a jump table over the tag; each arm's body is a CFG block; the
       `otherwise` arm is the default target.
-- [ ] No-ready-and-no-`otherwise` lowers to the suspension path (the same
+- [x] No-ready-and-no-`otherwise` lowers to the suspension path (the same
       `Suspend` machinery as `recv` on an empty channel, 0.0.4 T07a).
       *(Superseded by D36 §4 — a select waiter spans all arms and needs the
       multi-channel registry, not the single-channel park; see note below.)*
@@ -2555,6 +2560,79 @@ the pin, not the work).
 > declaration order (arm 0 deepest) before the opcode. The no-ready path is
 > D-T08's multi-channel waiter registry, not the single-channel
 > `park_on_channel` queue (D36 §4).
+
+> **As-built (this card)** (2026-12-23): `ChanClose` + `Select` MIR and
+> lowering; the bytecode encoding and verify gate stay with D-T07.
+> - **MIR** (`lower/mir.rs`): `MirInstrKind::ChanClose(bool)` (`ch → unit`,
+>   Δ0, min 1; `bool` = static `payload_is_unit`, which D-T07 encodes as the
+>   `u8` `0`/`1` operand) and `MirInstrKind::Select(u16)` (pops `n` handles,
+>   arm 0 deepest, pushes the `int` tag; stack delta `1 - n`, min `n`;
+>   stack/operand shapes checked against `docs/BYTECODE.md` §5.24/§5.25).
+> - **Lower** (`lower/mod.rs`): `ChannelClose` lowers its channel with
+>   `lower_expr_into` (`Access::Copy` → `LoadLocal`, an Rc handle bump — no
+>   `MoveLocal`/`CloneLocal`) then `ChanClose`; the `unit` result rides the
+>   ordinary statement `Pop`. `lower_select` loads arm channels in
+>   declaration order (arm 0 deepest) then `Select(n)`; `n` is checked with
+>   `u16::try_from` and `n == 0` is a defensive `UnsupportedFeature` (parser
+>   `SelectNeedsArm` and typeck already enforce `n ≥ 1`). The tag stays on
+>   the stack: each test block emits `Dup; ConstInt(i); Eq; JumpIfFalse` to
+>   the next test block, and its untaken edge falls through to the
+>   physically next arm block (`fb.spill_for_fallthrough()` before tests
+>   protects `if`/`while` callers that pre-allocated blocks). Each arm body
+>   and the `otherwise` body run `lower_block` + `Pop` (discarding the
+>   block's `unit`, leaving `[..., tag]`) and `Jump(merge)`. The last test
+>   block's unconditional default `Jump` targets the `otherwise` block (tag
+>   is already `-1`), or `merge` directly when `otherwise` is absent. Merge
+>   therefore has the tag as the select's `int` value with no temp slot.
+>   **No `Suspend` is emitted** — suspension is inside the VM's `Select`
+>   implementation (D-T08 multi-channel waiter registry, D36 §4 / BYTECODE
+>   §5.25).
+> - **Encoding boundary vs D36 §2's "lowering, encoding" wording**: D36 §2
+>   and D-T01's note loosely name "encoding" for D-T05/D-T06, but D-T02's
+>   as-built and D-T07's card explicitly assign the `Opcode` variants,
+>   encoder path and `V10_OPCODES` to D-T07. This card follows the A-T10
+>   precedent: `codegen/encoder.rs::mir_opcode` rejects
+>   `ChanClose(_)` and `Select(_)` with `CodegenError` ("channel close /
+>   select opcodes (ChanClose/Select) land in D-T07"). `is_v10_trigger` and
+>   `V10_OPCODES` are untouched, so non-feature modules stay byte-identical
+>   and no golden pin or fixture moved.
+> - **Comment ticket refs updated**: `lower/slots.rs` (select slot walk),
+>   `codegen/mod.rs` (two trigger comments now name D-T07 for the
+>   `ChanClose`/`Select` trigger arms), `typeck/builtins.rs` (close comment:
+>   lower D-T06, encoding D-T07, VM D-T08), `typeck/tests.rs`
+>   (`typeck_with_std` doc comment).
+> - **Tests** (`lower/tests.rs`): 5 tests
+>   (`dt06_channel_close_loads_handle_read_only_and_passes_static_unit_flag`,
+>   `dt06_select_with_otherwise_pushes_channels_in_order_and_dispatches_tags`,
+>   `dt06_select_without_otherwise_defaults_to_merge_with_minus_one_tag`,
+>   `dt06_select_as_statement_and_nested_if_bodies_stay_stack_balanced`,
+>   `dt06_chan_close_and_select_hit_the_d_t07_codegen_staging_gate` — the
+>   last runs `codegen` on close-only and select-only MIR separately so
+>   each `mir_opcode` arm is pinned on its own). `stack_delta` gained the
+>   `ChanClose` (`0`) and `Select` (`1 - n`) entries, and the worklist body
+>   of `lower_block_entry_stack_depths_are_consistent` was extracted into
+>   `assert_consistent_stack_depths(&Mir)` (also skipping builtin
+>   placeholders and asserting `d >= 1` before a conditional pop); all four
+>   CFG tests run it, so cross-predecessor merge depths and `Return` depth
+>   are checked structurally, not by inspection.
+> - **Probes** (`./target/debug/fleen-vm --no-color` on `/tmp/dt06/`):
+>   `/tmp/dt06/select_ok.fln` (two `channel<int>` params, `a.recv()` /
+>   `b.recv()` inside arms, `otherwise`, passed via `f(move a, move b)`)
+>   and `/tmp/dt06/close_ok.fln` (`std.concurrent.close` on a `channel<unit>`)
+>   both print `Compile error: codegen: codegen error: channel close /
+>   select opcodes (ChanClose/Select) land in D-T07` — they clear resolve,
+>   typeck, ownership and lower and stop at the D-T07 gate (D-T05 stopped
+>   both at `lower: unsupported feature: …`). Side observation from probing
+>   (not a select rule): passing `f(a, b)` without `move` fails earlier in
+>   typeck with the pre-existing channel ownership-boundary error
+>   (`cannot use owned value \`a\` (\`channel<int>\`) without transferring
+>   ownership`).
+> - **Docs**: this card's checkboxes + record, the TICKETS header status
+>   line, the D-T07 `Added by D-T06` handoff note, and the `docs/DESIGN.md`
+>   §18 roadmap status string (`D-T06 complete; D-T07 next`).
+> - **Gates**: `cargo fmt --all -- --check`, `cargo clippy --workspace
+>   --all-targets -- -D warnings`, `cargo test --workspace` (all suites `0
+>   failed`) and `cargo doc --workspace --no-deps` all pass.
 
 ### D-T07 — Bytecode v10: `ChanClose` + `Select` + verify
 
@@ -2570,6 +2648,28 @@ the pin, not the work).
 > `u8 payload_is_unit` boolean discriminant (`0`/`1`, `verify` validates
 > it), which makes the D27 `RecvOnClosedChannelTypeMismatch` backstop
 > computable without touching v1–v9 `ChannelRecv`.
+
+> **Added by D-T06** — exact handoff points now that MIR and lower exist:
+> - `codegen/bytecode.rs`: add `Opcode::ChanClose = 0xCF` and
+>   `Opcode::Select = 0xD0`, their `operand_len` entries (`1` and `2` — the
+>   `instr_len` length assertion in `encoder.rs` catches any mismatch) and
+>   `from_byte` arms. Update the D-T02 pin
+>   `chan_close_and_select_slots_are_unallocated` (and the `0xCF` assertions
+>   in `enum_opcode_numbers_lock_the_v6_range` and
+>   `partial_apply_opcode_numbers_lock_the_v8_range`) which assert
+>   `from_byte(0xCF)` returns `None` today.
+> - `codegen/encoder.rs`: replace D-T06's two-arm `mir_opcode` staging gate
+>   with `Opcode::ChanClose` / `Opcode::Select` and add `emit_instr` operand
+>   arms (`ChanClose(flag)` → `emit_u8(u8::from(*flag))` so `0`/`1` matches
+>   D36 §1; `Select(n)` → `emit_u16(*n)`). `codegen/mod.rs` `is_v10_trigger`
+>   gains both variants in the same commit as verify's `V10_OPCODES` (the
+>   A-T15 rule). `lower/tests.rs::
+>   dt06_chan_close_and_select_hit_the_d_t07_codegen_staging_gate` asserts
+>   the staging gate rejects both — invert or replace it when the gate
+>   comes out.
+> - Verify: `V10_OPCODES` membership (v1–v9 rejection), `ChanClose` operand
+>   `0`/`1` + `pops 1, pushes 1`, `Select` `n ≥ 1` + `pops n, pushes 1`
+>   (BYTECODE §5.24–§5.25, §8).
 
 ### D-T08 — VM: closed-channel state, EOF sentinel, `SendOnClosedChannel`
 

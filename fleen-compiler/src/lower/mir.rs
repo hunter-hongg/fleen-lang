@@ -369,4 +369,18 @@ pub enum MirInstrKind {
     /// `TupleGet`, mirroring `EnumPayload`). u16 = element index. Stack
     /// effect: t → v (delta 0).
     TuplePayload(u16),
+    // 0.1.0 board D (D-T06): channel close and select. The bytecode opcodes
+    // (0xCF / 0xD0, v10) and their encoding are D-T07 (BYTECODE §5.24–§5.25).
+    /// Close the channel handle on top and push `unit`. `bool` is the static
+    /// `payload_is_unit` verdict (D36 §1), encoded by D-T07 as the `u8`
+    /// `payload_is_unit` operand (`1` = unit, `0` = non-unit). Stack effect:
+    /// ch → unit (delta 0, min 1).
+    ChanClose(bool),
+    /// Pop `n` channel handles (declaration order, arm 0 deepest) and push
+    /// the ready arm's `int` tag (0-based), `-1` for `otherwise`, or suspend
+    /// in the VM when no arm is ready and there is no `otherwise` (D36 §4 —
+    /// suspension lives inside the opcode, not in MIR `Suspend`). u16 = arm
+    /// count `n` (`n ≥ 1` by parser/typeck). Stack effect: ch₁…chₙ → tag
+    /// (delta 1 - n, min n).
+    Select(u16),
 }

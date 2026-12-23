@@ -321,6 +321,16 @@ fn mir_opcode(kind: &MirInstrKind) -> Result<Opcode, CodegenError> {
         MirInstrKind::TupleGet => Opcode::TupleGet,
         MirInstrKind::TupleIs => Opcode::TupleIs,
         MirInstrKind::TuplePayload(_) => Opcode::TuplePayload,
+        // 0.1.0 board D (D-T06): the MIR `ChanClose` / `Select` instructions
+        // are lowered, but their bytecode opcodes (0xCF / 0xD0, v10) land in
+        // D-T07. Rejecting here keeps codegen total and makes the staging
+        // gate loud instead of mis-encoding (the A-T10 precedent).
+        MirInstrKind::ChanClose(_) | MirInstrKind::Select(_) => {
+            return Err(CodegenError {
+                message: "channel close / select opcodes (ChanClose/Select) land in D-T07"
+                    .to_string(),
+            });
+        }
     };
     Ok(op)
 }

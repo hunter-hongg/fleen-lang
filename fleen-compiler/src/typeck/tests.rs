@@ -5373,7 +5373,7 @@ fn select_ownership_walks_discarded_unit_tail_expressions() {
 /// Typecheck a source file that imports `std.*` against the shipped std
 /// sources, stopping before lowering (via the compiler's own
 /// `typeck_pre_parsed` pipeline prefix) so typeck tests can observe typed
-/// nodes the D-T06 lowerer does not yet encode.
+/// nodes whose bytecode encoding (D-T07) is not part of typeck tests.
 fn typeck_with_std(source: &str) -> Result<TypedHir, Vec<TypeckError>> {
     let mut session = crate::Session::new();
     let root = session.add_file("source", source);

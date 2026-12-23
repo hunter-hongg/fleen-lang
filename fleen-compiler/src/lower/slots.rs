@@ -296,9 +296,9 @@ fn collect_expr(alloc: &mut SlotAlloc, expr: &TypedExprHir) {
         TypedExprHir::ChannelRecv { channel, .. } => collect_expr(alloc, channel),
         TypedExprHir::ChannelSplit { channel, .. } => collect_expr(alloc, channel),
         TypedExprHir::ChannelClose { channel, .. } => collect_expr(alloc, channel),
-        // 0.1.0 board D, D-T05: select arm channels and bodies (plus the
-        // optional otherwise block) reserve their locals like any other
-        // sub-expression; the lowering itself lands with D-T06.
+        // 0.1.0 board D, D-T05/D-T06: select arm channels and bodies (plus
+        // the optional otherwise block) reserve their locals like any other
+        // sub-expression.
         TypedExprHir::Select(e) => {
             for arm in &e.arms {
                 collect_expr(alloc, &arm.channel);

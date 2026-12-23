@@ -918,6 +918,94 @@ fn stack_delta(
         MirInstrKind::TupleNew(n) => 1 - *n as i64,
         MirInstrKind::TupleGet => -1,
         MirInstrKind::TupleIs | MirInstrKind::TuplePayload(_) => 0,
+        // 0.1.0 board D (D-T06): `ChanClose` is ch → unit (Δ0); `Select` pops
+        // n channel handles and pushes the int tag (Δ 1-n).
+        MirInstrKind::ChanClose(_) => 0,
+        MirInstrKind::Select(n) => 1 - *n as i64,
+    }
+}
+
+/// Thread stack depths from block 0 across every edge of every non-builtin
+/// function: conditional fallthrough is the physically next block, every
+/// predecessor of a merge must agree on the entry depth, no block may
+/// underflow, and every `Return` leaves exactly one value. Extracted from
+/// `lower_block_entry_stack_depths_are_consistent` so D-T06's select/close
+/// shapes check with the same rule.
+fn assert_consistent_stack_depths(mir: &Mir) {
+    let func_params: std::collections::HashMap<FuncId, u16> =
+        mir.funcs.iter().map(|f| (f.func_id, f.params)).collect();
+    let struct_fields: std::collections::HashMap<u16, usize> = mir
+        .structs
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (i as u16, s.field_types.len()))
+        .collect();
+    let enum_variants: std::collections::HashMap<u32, Vec<usize>> = mir
+        .enums
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            (
+                i as u32,
+                e.variants.iter().map(|v| v.payload_types.len()).collect(),
+            )
+        })
+        .collect();
+    for func in &mir.funcs {
+        if func.is_builtin {
+            continue;
+        }
+        let mut entry_depth: Vec<Option<i64>> = vec![None; func.blocks.len()];
+        let entry_pos = func
+            .blocks
+            .iter()
+            .position(|b| b.id == func.entry)
+            .expect("entry block exists");
+        entry_depth[entry_pos] = Some(0);
+        let mut worklist = vec![entry_pos];
+        while let Some(pos) = worklist.pop() {
+            let Some(d0) = entry_depth[pos] else { continue };
+            let block = &func.blocks[pos];
+            let mut d = d0;
+            for i in &block.instrs {
+                d += stack_delta(i, &func_params, &struct_fields, &enum_variants);
+                assert!(d >= 0, "stack underflow in {:?} at {:?}", func.name, i);
+            }
+            let mut set = |target: BlockId, val: i64| {
+                let p = func
+                    .blocks
+                    .iter()
+                    .position(|b| b.id == target)
+                    .expect("jump target exists");
+                match entry_depth[p] {
+                    None => {
+                        entry_depth[p] = Some(val);
+                        worklist.push(p);
+                    }
+                    Some(existing) => assert_eq!(
+                        existing, val,
+                        "inconsistent entry depth at {target:?} in {}",
+                        func.name
+                    ),
+                }
+            };
+            match block.terminator {
+                Terminator::Return => assert_eq!(
+                    d, 1,
+                    "{} must return 1 value at block {:?}",
+                    func.name, block.id
+                ),
+                Terminator::Jump(t) => set(t, d),
+                Terminator::JumpIfFalse(t) | Terminator::JumpIfTrue(t) => {
+                    assert!(d >= 1, "conditional pops a bool at {d}");
+                    set(t, d - 1);
+                    if pos + 1 < func.blocks.len() {
+                        let next_id = func.blocks[pos + 1].id;
+                        set(next_id, d - 1);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -993,79 +1081,7 @@ func nested_loops(xs: [int]): int {
 }
 "#;
     let mir = lower_src(src);
-    let func_params: std::collections::HashMap<FuncId, u16> =
-        mir.funcs.iter().map(|f| (f.func_id, f.params)).collect();
-    let struct_fields: std::collections::HashMap<u16, usize> = mir
-        .structs
-        .iter()
-        .enumerate()
-        .map(|(i, s)| (i as u16, s.field_types.len()))
-        .collect();
-    let enum_variants: std::collections::HashMap<u32, Vec<usize>> = mir
-        .enums
-        .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            (
-                i as u32,
-                e.variants.iter().map(|v| v.payload_types.len()).collect(),
-            )
-        })
-        .collect();
-    for func in &mir.funcs {
-        let mut entry_depth: Vec<Option<i64>> = vec![None; func.blocks.len()];
-        let entry_pos = func
-            .blocks
-            .iter()
-            .position(|b| b.id == func.entry)
-            .expect("entry block exists");
-        entry_depth[entry_pos] = Some(0);
-        // Worklist over positions; fallthrough target of conditional jumps is
-        // the next block in program order.
-        let mut worklist = vec![entry_pos];
-        while let Some(pos) = worklist.pop() {
-            let Some(d0) = entry_depth[pos] else { continue };
-            let block = &func.blocks[pos];
-            let mut d = d0;
-            for i in &block.instrs {
-                d += stack_delta(i, &func_params, &struct_fields, &enum_variants);
-                assert!(d >= 0, "stack underflow in {:?} at {:?}", func.name, i);
-            }
-            let mut set = |target: BlockId, val: i64| {
-                let p = func
-                    .blocks
-                    .iter()
-                    .position(|b| b.id == target)
-                    .expect("jump target exists");
-                match entry_depth[p] {
-                    None => {
-                        entry_depth[p] = Some(val);
-                        worklist.push(p);
-                    }
-                    Some(existing) => assert_eq!(
-                        existing, val,
-                        "inconsistent entry depth at {target:?} in {}",
-                        func.name
-                    ),
-                }
-            };
-            match block.terminator {
-                Terminator::Return => assert_eq!(
-                    d, 1,
-                    "{} must return 1 value at block {:?}",
-                    func.name, block.id
-                ),
-                Terminator::Jump(t) => set(t, d),
-                Terminator::JumpIfFalse(t) | Terminator::JumpIfTrue(t) => {
-                    set(t, d - 1);
-                    if pos + 1 < func.blocks.len() {
-                        let next_id = func.blocks[pos + 1].id;
-                        set(next_id, d - 1);
-                    }
-                }
-            }
-        }
-    }
+    assert_consistent_stack_depths(&mir);
 }
 
 #[test]
@@ -4319,5 +4335,368 @@ func f(): int {
             .iter()
             .any(|i| matches!(i.kind, MirInstrKind::TupleGet)),
         "reading a tuple global uses TupleGet"
+    );
+}
+
+// ---- 0.1.0 board D, D-T06: `ChanClose` + `Select` lowering (D36 §1–§4) ----
+
+/// Lower `source` (which may `import std.*`) against the shipped std sources
+/// and lower the typed program, so `std.concurrent.close` tests observe the
+/// `ChannelClose` rewrite the single-file `lower_src` chain cannot resolve.
+fn lower_src_with_std(source: &str) -> Mir {
+    let mut session = crate::Session::new();
+    let root = session.add_file("source", source);
+    let sources = crate::with_std_sources(session.sources()).expect("std sources");
+    let asts = crate::parse_all(&sources).expect("std sources parse");
+    let crates = session.crate_list(root, &sources);
+    let typed =
+        crate::typeck_pre_parsed(&sources, root, &crates, &asts).expect("typeck should succeed");
+    super::lower(typed).expect("lower should succeed")
+}
+
+fn block_pos(func: &MirFunc, id: BlockId) -> usize {
+    func.blocks
+        .iter()
+        .position(|b| b.id == id)
+        .expect("block id exists")
+}
+
+fn assert_all_jumps_known(func: &MirFunc) {
+    for b in &func.blocks {
+        let t = match b.terminator {
+            Terminator::Jump(t) | Terminator::JumpIfFalse(t) | Terminator::JumpIfTrue(t) => Some(t),
+            Terminator::Return => None,
+        };
+        if let Some(t) = t {
+            assert_ne!(t, BlockId(u32::MAX), "unresolved jump in {func:?}");
+            assert!(
+                func.blocks.iter().any(|target| target.id == t),
+                "jump target {t:?} exists in {}",
+                func.name
+            );
+        }
+    }
+}
+
+#[test]
+fn dt06_channel_close_loads_handle_read_only_and_passes_static_unit_flag() {
+    let src = r#"
+import std.concurrent;
+
+func f(cu: channel<unit>, ci: channel<int>) {
+    std.concurrent.close(cu);
+    std.concurrent.close(ci);
+    std.concurrent.close(cu);
+}
+
+func main() { }
+"#;
+    let mir = lower_src_with_std(src);
+    let f = find_func(&mir, "f");
+    let ins = flat(f);
+
+    let closes: Vec<(usize, bool)> = ins
+        .iter()
+        .enumerate()
+        .filter_map(|(i, instr)| match instr.kind {
+            MirInstrKind::ChanClose(flag) => Some((i, flag)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        closes.iter().map(|(_, flag)| *flag).collect::<Vec<_>>(),
+        vec![true, false, true],
+        "payload_is_unit comes from each channel's static payload type"
+    );
+    for (idx, (pos, _)) in closes.iter().enumerate() {
+        // Param slots of `f`: cu = 0, ci = 1; a read-only `LoadLocal` (Rc
+        // handle bump), never `MoveLocal` (consumes) or `CloneLocal`.
+        let expected_slot = match idx {
+            1 => 1,
+            _ => 0,
+        };
+        assert!(
+            matches!(ins[pos - 1].kind, MirInstrKind::LoadLocal(s) if s == expected_slot),
+            "close {idx} loads its channel handle with LoadLocal({expected_slot}): {:?}",
+            ins[pos - 1]
+        );
+        assert!(
+            matches!(ins[pos + 1].kind, MirInstrKind::Pop),
+            "statement close discards its unit result with Pop"
+        );
+    }
+    assert!(
+        !ins.iter().any(|i| matches!(
+            i.kind,
+            MirInstrKind::MoveLocal(_) | MirInstrKind::CloneLocal(_)
+        )),
+        "close never moves or deep-clones the handle"
+    );
+    assert_consistent_stack_depths(&mir);
+}
+
+#[test]
+fn dt06_select_with_otherwise_pushes_channels_in_order_and_dispatches_tags() {
+    let src = r#"
+func f(a: channel<int>, b: channel<int>): int {
+    select {
+        when a { x = 10; }
+        when b { y = 20; }
+        otherwise { z = 30; }
+    }
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    assert_all_jumps_known(f);
+    assert!(
+        !flat(f)
+            .iter()
+            .any(|i| matches!(i.kind, MirInstrKind::Suspend)),
+        "select suspension belongs to the VM `Select` opcode (D36 §4), not MIR `Suspend`"
+    );
+
+    let sel_blocks: Vec<usize> = f
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| {
+            b.instrs
+                .iter()
+                .any(|i| matches!(i.kind, MirInstrKind::Select(2)))
+        })
+        .map(|(pos, _)| pos)
+        .collect();
+    assert_eq!(sel_blocks.len(), 1, "exactly one Select(2)");
+    let p0 = sel_blocks[0];
+    let b0 = &f.blocks[p0];
+
+    // Arm channels pushed in declaration order, arm 0 deepest, immediately
+    // before `Select(2)` — and read-only (`LoadLocal`).
+    let n = b0.instrs.len();
+    assert!(matches!(b0.instrs[n - 6].kind, MirInstrKind::LoadLocal(0)));
+    assert!(matches!(b0.instrs[n - 5].kind, MirInstrKind::LoadLocal(1)));
+    assert!(matches!(b0.instrs[n - 4].kind, MirInstrKind::Select(2)));
+
+    // Arm 0 test at the end of `b0`: `Dup; ConstInt(0); Eq; JumpIfFalse(test1)`
+    // — untaken edge falls through to the physically next block (arm 0 body).
+    assert!(matches!(b0.instrs[n - 3].kind, MirInstrKind::Dup));
+    assert!(matches!(b0.instrs[n - 2].kind, MirInstrKind::ConstInt(0)));
+    assert!(matches!(b0.instrs[n - 1].kind, MirInstrKind::Eq));
+    let Terminator::JumpIfFalse(test1_id) = b0.terminator else {
+        panic!(
+            "expected JumpIfFalse after arm 0 test, got {:?}",
+            b0.terminator
+        );
+    };
+    let arm0 = &f.blocks[p0 + 1];
+    assert_ne!(
+        arm0.id, test1_id,
+        "untaken edge falls into arm 0, not test1"
+    );
+    assert!(
+        arm0.instrs
+            .iter()
+            .any(|i| matches!(i.kind, MirInstrKind::ConstInt(10)))
+    );
+
+    // Test 1 block: compares against tag 1; its untaken edge is arm 1's block.
+    let test1_pos = block_pos(f, test1_id);
+    let test1 = &f.blocks[test1_pos];
+    assert_eq!(
+        test1
+            .instrs
+            .iter()
+            .map(|i| &i.kind)
+            .collect::<Vec<_>>()
+            .as_slice(),
+        [
+            &MirInstrKind::Dup,
+            &MirInstrKind::ConstInt(1),
+            &MirInstrKind::Eq
+        ]
+        .as_slice(),
+        "test 1 peeks the tag (Dup) and compares ConstInt(1)"
+    );
+    let Terminator::JumpIfFalse(test2_id) = test1.terminator else {
+        panic!("expected JumpIfFalse in test1, got {:?}", test1.terminator);
+    };
+    let arm1 = &f.blocks[test1_pos + 1];
+    assert_ne!(arm1.id, test2_id);
+    assert!(
+        arm1.instrs
+            .iter()
+            .any(|i| matches!(i.kind, MirInstrKind::ConstInt(20)))
+    );
+
+    // Default edge after the last test targets the `otherwise` block; all
+    // three bodies discard their `unit` and converge on one merge block.
+    let test2 = &f.blocks[block_pos(f, test2_id)];
+    assert!(
+        !test2
+            .instrs
+            .iter()
+            .any(|i| matches!(i.kind, MirInstrKind::Eq)),
+        "no further tag comparison after the last arm"
+    );
+    let Terminator::Jump(otherwise_id) = test2.terminator else {
+        panic!(
+            "default edge must be an unconditional Jump, got {:?}",
+            test2.terminator
+        );
+    };
+    let otherwise_block = &f.blocks[block_pos(f, otherwise_id)];
+    assert!(
+        otherwise_block
+            .instrs
+            .iter()
+            .any(|i| matches!(i.kind, MirInstrKind::ConstInt(30)))
+    );
+
+    let Terminator::Jump(merge_from_arm0) = arm0.terminator else {
+        panic!("arm 0 ends in a jump to merge");
+    };
+    let Terminator::Jump(merge_from_arm1) = arm1.terminator else {
+        panic!("arm 1 ends in a jump to merge");
+    };
+    let Terminator::Jump(merge_from_otherwise) = otherwise_block.terminator else {
+        panic!("otherwise ends in a jump to merge");
+    };
+    assert_eq!(merge_from_arm0, merge_from_arm1);
+    assert_eq!(merge_from_arm0, merge_from_otherwise);
+    for body in [arm0, arm1, otherwise_block] {
+        assert!(
+            matches!(body.instrs.last().map(|i| &i.kind), Some(MirInstrKind::Pop)),
+            "the body's unit value is discarded, leaving the select tag on top"
+        );
+    }
+    let merge = &f.blocks[block_pos(f, merge_from_arm0)];
+    assert!(
+        matches!(merge.terminator, Terminator::Return),
+        "the select yields the tag directly as `f`'s int tail value"
+    );
+
+    assert_consistent_stack_depths(&mir);
+}
+
+#[test]
+fn dt06_select_without_otherwise_defaults_to_merge_with_minus_one_tag() {
+    let src = r#"
+func f(a: channel<int>): int {
+    select { when a { } }
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    assert_all_jumps_known(f);
+    let ins = flat(f);
+    assert!(
+        ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::Select(1)))
+    );
+    assert!(
+        !ins.iter()
+            .any(|i| matches!(i.kind, MirInstrKind::Suspend | MirInstrKind::ChanClose(_)))
+    );
+
+    // Arm 0's body and the default edge both reach the same merge block (the
+    // function's return block), with no `otherwise` body in between.
+    let sel_pos = f
+        .blocks
+        .iter()
+        .position(|b| {
+            b.instrs
+                .iter()
+                .any(|i| matches!(i.kind, MirInstrKind::Select(1)))
+        })
+        .expect("Select block");
+    let Terminator::JumpIfFalse(last_test_id) = f.blocks[sel_pos].terminator else {
+        panic!("expected one tag test");
+    };
+    let arm0 = &f.blocks[sel_pos + 1];
+    let Terminator::Jump(merge_id) = arm0.terminator else {
+        panic!("arm 0 jumps to merge");
+    };
+    let last_test = &f.blocks[block_pos(f, last_test_id)];
+    assert!(
+        matches!(last_test.terminator, Terminator::Jump(t) if t == merge_id),
+        "without `otherwise` the default edge jumps straight to merge"
+    );
+    assert!(matches!(
+        f.blocks[block_pos(f, merge_id)].terminator,
+        Terminator::Return
+    ));
+    assert_consistent_stack_depths(&mir);
+}
+
+#[test]
+fn dt06_select_as_statement_and_nested_if_bodies_stay_stack_balanced() {
+    // Exercises the `Pop` of the tag in statement position, a pre-created
+    // enclosing loop layout, and an `if` inside an arm body.
+    let src = r#"
+func f(a: channel<int>, b: channel<int>, cond: bool): int {
+    x = 0;
+    while x < 3 {
+        select {
+            when a { x = x + 1; }
+            when b { if cond { x = x + 2; } else { x = x + 3; }; }
+            otherwise { }
+        };
+        x = x + 1;
+    };
+    t = select { when a { } otherwise { } };
+    t
+}
+"#;
+    let mir = lower_src(src);
+    let f = find_func(&mir, "f");
+    assert_all_jumps_known(f);
+    let selects: Vec<u16> = flat(f)
+        .iter()
+        .filter_map(|i| match i.kind {
+            MirInstrKind::Select(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(selects, vec![2, 1]);
+    assert!(
+        !flat(f)
+            .iter()
+            .any(|i| matches!(i.kind, MirInstrKind::Suspend))
+    );
+    assert_consistent_stack_depths(&mir);
+}
+
+#[test]
+fn dt06_chan_close_and_select_hit_the_d_t07_codegen_staging_gate() {
+    // Each MIR kind on its own must be rejected by `mir_opcode` until D-T07
+    // assigns the `Opcode` encoding — never silently mis-encoded.
+    let close_src = r#"
+import std.concurrent;
+func main() {
+    ch = channel<int>(1);
+    std.concurrent.close(ch);
+}
+"#;
+    let close_mir = lower_src_with_std(close_src);
+    let err = crate::codegen::codegen(close_mir).expect_err("close encoding is D-T07's");
+    assert!(
+        err.message.contains("D-T07"),
+        "staging gate names D-T07, got: {}",
+        err.message
+    );
+
+    let select_src = r#"
+func main() {
+    ch = channel<int>(1);
+    select { when ch { } };
+}
+"#;
+    let select_mir = lower_src(select_src);
+    let err = crate::codegen::codegen(select_mir).expect_err("select encoding is D-T07's");
+    assert!(
+        err.message.contains("D-T07"),
+        "staging gate names D-T07, got: {}",
+        err.message
     );
 }

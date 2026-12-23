@@ -1792,30 +1792,26 @@ impl<'a> FnBodyCx<'a> {
                 self.lower_expr_into(fb, channel)?;
                 fb.emit(MirInstr::new(MirInstrKind::ChannelSplit, *span));
             }
-            // 0.1.0 board D, D-T05: `std.concurrent.close(ch)` is typed and
-            // carries `payload_is_unit`, but its `ChanClose` encoding is
-            // D-T06's (D36 §1/§2) — reject here until that card lands, so no
-            // un-encoded close program escapes lowering (the B-T03 staging
-            // gate shape).
-            TypedExprHir::ChannelClose { span, .. } => {
-                return Err(LowerError::new(
-                    LowerErrorKind::UnsupportedFeature {
-                        feature: "channel close lowering (ChanClose)",
-                    },
+            // 0.1.0 board D, D-T06 (D36 §1/§2): `std.concurrent.close(ch)`
+            // loads the handle read-only (`ch` is a bare channel Ident with
+            // `Access::Copy` — `LoadLocal` Rc-clones the handle, never moves)
+            // and emits `ChanClose` with the static `payload_is_unit` flag.
+            // `ChanClose` is `ch → unit` (Δ0), so the statement wrapper's
+            // ordinary `Pop` balances a discarded close.
+            TypedExprHir::ChannelClose {
+                channel,
+                payload_is_unit,
+                span,
+            } => {
+                self.lower_expr_into(fb, channel)?;
+                fb.emit(MirInstr::new(
+                    MirInstrKind::ChanClose(*payload_is_unit),
                     *span,
                 ));
             }
-            // 0.1.0 board D, D-T05: `select` is typed (place check, `unit`
-            // arm bodies, `int` tag) but its CFG lowering / `Select` encoding
-            // is D-T06's — the same staging gate.
-            TypedExprHir::Select(e) => {
-                return Err(LowerError::new(
-                    LowerErrorKind::UnsupportedFeature {
-                        feature: "select lowering (Select)",
-                    },
-                    e.span,
-                ));
-            }
+            // 0.1.0 board D, D-T06 (D36 §3/§4): `select` pushes its arm
+            // handles and dispatches on the tag `Select` pushes.
+            TypedExprHir::Select(e) => self.lower_select(fb, e)?,
             // 0.0.2 U06: Result constructors.
             TypedExprHir::ResultCtor {
                 ctor, value, span, ..
@@ -2865,6 +2861,98 @@ impl<'a> FnBodyCx<'a> {
         for j in branch_jumps {
             fb.resolve(j, m);
         }
+        Ok(())
+    }
+
+    /// Lower `select { when ch … { body } … [otherwise { … }] }` (0.1.0 D-T06,
+    /// D36 §3/§4, BYTECODE §5.25).
+    ///
+    /// The `Select(n)` opcode itself polls the `n` handles, suspends inside
+    /// the VM when no arm is ready and `otherwise` is absent (D-T08's
+    /// multi-channel waiter registry), and pushes the winning `int` tag
+    /// (`-1` when `otherwise` applies). Lowering therefore emits **no**
+    /// `Suspend` instruction and keeps the tag on the stack as the select's
+    /// value:
+    ///
+    /// - each test block runs `Dup; ConstInt(i); Eq; JumpIfFalse next_test`,
+    ///   which consumes only the comparison bool so every path through the
+    ///   test leaves `[..., tag]` on the stack;
+    /// - a match's untaken (`JumpIfFalse`) edge falls through to the
+    ///   physically adjacent arm block, which runs its `unit` body and
+    ///   `Pop`s that `unit` before jumping to `merge` (still `[..., tag]`);
+    /// - the last test block's default edge (`Jump`) targets the `otherwise`
+    ///   block (body + `Pop` + `Jump(merge)`, tag = `-1`) or, without
+    ///   `otherwise`, `merge` directly (tag = `-1` already on the stack).
+    fn lower_select(
+        &mut self,
+        fb: &mut FnBuilder,
+        e: &TypedExprSelectHir,
+    ) -> Result<(), LowerError> {
+        let n = u16::try_from(e.arms.len()).map_err(|_| {
+            LowerError::new(
+                LowerErrorKind::UnsupportedFeature {
+                    feature: "select with more than 65535 arms",
+                },
+                e.span,
+            )
+        })?;
+        if n == 0 {
+            // Parser (`SelectNeedsArm`) and typeck both require n ≥ 1.
+            return Err(LowerError::new(
+                LowerErrorKind::UnsupportedFeature {
+                    feature: "select with zero arms",
+                },
+                e.span,
+            ));
+        }
+
+        // `JumpIfFalse` below must fall through to its own arm block, never
+        // to whatever follows a pre-created block (`if` / `choose` callers).
+        fb.spill_for_fallthrough();
+        for arm in &e.arms {
+            // Declaration order: arm 0 deepest. Read-only handle load.
+            self.lower_expr_into(fb, &arm.channel)?;
+        }
+        fb.emit(MirInstr::new(MirInstrKind::Select(n), e.span));
+
+        let mut body_jumps: Vec<BlockId> = Vec::with_capacity(e.arms.len());
+        for (i, arm) in e.arms.iter().enumerate() {
+            fb.spill_for_fallthrough();
+            fb.emit(MirInstr::new(MirInstrKind::Dup, e.span));
+            fb.emit(MirInstr::new(MirInstrKind::ConstInt(i as i64), e.span));
+            fb.emit(MirInstr::new(MirInstrKind::Eq, e.span));
+            let cond = fb.jump_if_false_later();
+
+            let arm_entry = fb.new_block();
+            fb.start(arm_entry);
+            self.lower_block(fb, &arm.body)?;
+            fb.emit(MirInstr::new(MirInstrKind::Pop, e.span));
+            body_jumps.push(fb.jump_later());
+
+            let next_test = fb.new_block();
+            fb.start(next_test);
+            fb.resolve(cond, next_test);
+        }
+
+        let last_test = fb.current();
+        let merge = fb.new_block();
+        let default_target = match &e.otherwise {
+            Some(otherwise) => {
+                let ob = fb.new_block();
+                fb.start(ob);
+                self.lower_block(fb, otherwise)?;
+                fb.emit(MirInstr::new(MirInstrKind::Pop, e.span));
+                fb.jump(merge);
+                ob
+            }
+            None => merge,
+        };
+        fb.start(last_test);
+        fb.jump(default_target);
+        for j in body_jumps {
+            fb.resolve(j, merge);
+        }
+        fb.start(merge);
         Ok(())
     }
 
