@@ -25,8 +25,8 @@ use crate::resolver::hir::BindingId;
 use crate::typeck::error::{TypeckError, TypeckErrorKind};
 use crate::typeck::typed_hir::{
     Access, Type, TypedBlockHir, TypedChooseArmHir, TypedDeclHir, TypedExprChooseHir, TypedExprHir,
-    TypedExprIfHir, TypedExprWhileHir, TypedFuncBodyHir, TypedFuncDeclHir, TypedHir, TypedHirItem,
-    TypedInterpPart, TypedPatternHir, TypedStmtHir, TypedVarBindingHir,
+    TypedExprIfHir, TypedExprSelectHir, TypedExprWhileHir, TypedFuncBodyHir, TypedFuncDeclHir,
+    TypedHir, TypedHirItem, TypedInterpPart, TypedPatternHir, TypedStmtHir, TypedVarBindingHir,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -222,13 +222,16 @@ impl<'a> Cx<'a> {
 
     /// Walk a block: statements read-only, the tail expression is
     /// producing when `tail_producer` (an `if` branch's tail yields the
-    /// branch value; a `while` body's tail is discarded, so it does not).
+    /// branch value; a `while` or `select`-arm body's tail is discarded, so
+    /// it does not). A discarded tail is still evaluated at runtime, so it
+    /// is walked in non-producer position rather than skipped — a `move`
+    /// or owned read inside it still happens (0.1.0 D-T05 review).
     fn walk_block(&mut self, b: &mut TypedBlockHir, tail_producer: bool) {
         for stmt in &mut b.stmts {
             self.walk_stmt(stmt);
         }
-        if tail_producer && let Some(tail) = &mut b.tail_expr {
-            self.walk_expr(tail, true);
+        if let Some(tail) = &mut b.tail_expr {
+            self.walk_expr(tail, tail_producer);
         }
     }
 
@@ -425,6 +428,7 @@ impl<'a> Cx<'a> {
                 self.walk_block(&mut e.body, false);
             }
             TypedExprHir::Choose(e) => self.walk_choose(e),
+            TypedExprHir::Select(e) => self.walk_select(e),
             // Read-only operands: Copy stays Copy, bare owned locals
             // auto-`Clone` (D3), state unchanged.
             TypedExprHir::Cast(inner, _)
@@ -570,6 +574,12 @@ impl<'a> Cx<'a> {
                 self.walk_expr(channel, false);
             }
             TypedExprHir::ChannelSplit { channel, .. } => {
+                self.walk_expr(channel, false);
+            }
+            // 0.1.0 board D, D-T05: `std.concurrent.close(ch)` is read-only on
+            // the handle and does not consume it (D36 §2 — a `const` channel
+            // local closes and remains usable/closeable).
+            TypedExprHir::ChannelClose { channel, .. } => {
                 self.walk_expr(channel, false);
             }
             TypedExprHir::Block(b) => self.walk_block(b, true),
@@ -943,6 +953,41 @@ impl<'a> Cx<'a> {
         let refs: Vec<&HashMap<BindingId, MoveState>> = arm_exits.iter().collect();
         self.merge_exits(refs, may_fallthrough);
     }
+
+    /// A `select` expression (0.1.0 board D, D-T05): every arm's channel
+    /// condition is evaluated read-only before the choice (D36 §3 — the
+    /// handle is not moved), then at most one arm body (or the `otherwise`
+    /// block) runs from the post-conditions snapshot. Arm bodies are `unit`
+    /// statement blocks, so their tails are discarded (`tail_producer =
+    /// false`). The select either takes an arm (or `otherwise`) or deadlocks
+    /// at runtime, so there is no fallthrough path: `merge_exits` with
+    /// `may_fallthrough = false` (an all-arms transfer is a definite move).
+    fn walk_select(&mut self, e: &mut TypedExprSelectHir) {
+        for arm in &mut e.arms {
+            self.walk_expr(&mut arm.channel, false);
+        }
+        let after_channels = self.state.clone();
+
+        let mut branch_exits: Vec<HashMap<BindingId, MoveState>> = Vec::new();
+        for arm in &mut e.arms {
+            let mut arm_cx = Cx::new(self.globals, self.global_names, self.errors);
+            arm_cx.state = after_channels.clone();
+            arm_cx.declared = self.declared.clone();
+            arm_cx.walk_block(&mut arm.body, false);
+            branch_exits.push(arm_cx.state);
+        }
+        if let Some(otherwise) = &mut e.otherwise {
+            let mut arm_cx = Cx::new(self.globals, self.global_names, self.errors);
+            arm_cx.state = after_channels.clone();
+            arm_cx.declared = self.declared.clone();
+            arm_cx.walk_block(otherwise, false);
+            branch_exits.push(arm_cx.state);
+        }
+
+        self.state = after_channels;
+        let refs: Vec<&HashMap<BindingId, MoveState>> = branch_exits.iter().collect();
+        self.merge_exits(refs, false);
+    }
 }
 
 /// Bindings introduced by a pattern (0.0.7 T02 minimal: recurse for legacy single-binding).
@@ -1142,8 +1187,21 @@ fn scan_owned_local_uses(
             scan_owned_local_uses(channel, out, globals, global_names, entry);
             scan_owned_local_uses(value, out, globals, global_names, entry);
         }
-        TypedExprHir::ChannelRecv { channel, .. } | TypedExprHir::ChannelSplit { channel, .. } => {
+        TypedExprHir::ChannelRecv { channel, .. }
+        | TypedExprHir::ChannelSplit { channel, .. }
+        | TypedExprHir::ChannelClose { channel, .. } => {
             scan_owned_local_uses(channel, out, globals, global_names, entry);
+        }
+        // 0.1.0 board D, D-T05: select channels and every arm/otherwise block
+        // are scanned so a moved handle or local used inside is caught.
+        TypedExprHir::Select(sel) => {
+            for arm in &sel.arms {
+                scan_owned_local_uses(&arm.channel, out, globals, global_names, entry);
+                scan_block_owned_local_uses(&arm.body, out, globals, global_names, entry);
+            }
+            if let Some(otherwise) = &sel.otherwise {
+                scan_block_owned_local_uses(otherwise, out, globals, global_names, entry);
+            }
         }
         // 0.0.10 T05 (D5): embedded expressions are read positions — recurse
         // so a moved owned local inside `${...}` is still caught.

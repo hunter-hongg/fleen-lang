@@ -802,6 +802,8 @@ pub enum TypedExprHir {
     For(TypedExprForHir),
     /// Choose expression
     Choose(TypedExprChooseHir),
+    /// `select` expression (0.1.0 board D, D-T05) — yields the `int` tag.
+    Select(TypedExprSelectHir),
     /// Binary operators
     Or(Box<TypedExprHir>, Box<TypedExprHir>),
     And(Box<TypedExprHir>, Box<TypedExprHir>),
@@ -1057,6 +1059,15 @@ pub enum TypedExprHir {
         channel: Box<TypedExprHir>,
         span: Span,
     },
+    /// `std.concurrent.close(channel)` (0.1.0 board D, D-T05, D26/D36 §1).
+    /// `payload_is_unit` is the static `T = unit` verdict carried to lowering
+    /// for the `ChanClose` `u8 payload_is_unit` operand (D36 §1); close is
+    /// read-only on the handle and idempotent at runtime.
+    ChannelClose {
+        channel: Box<TypedExprHir>,
+        payload_is_unit: bool,
+        span: Span,
+    },
 }
 
 impl TypedExprHir {
@@ -1068,6 +1079,7 @@ impl TypedExprHir {
             TypedExprHir::While(e) => e.ty.clone(),
             TypedExprHir::For(e) => e.ty.clone(),
             TypedExprHir::Choose(e) => e.ty.clone(),
+            TypedExprHir::Select(e) => e.ty.clone(),
             TypedExprHir::Or(_, _) => Type::Bool,
             TypedExprHir::And(_, _) => Type::Bool,
             TypedExprHir::Eq(_, _) => Type::Bool,
@@ -1129,6 +1141,7 @@ impl TypedExprHir {
             TypedExprHir::ChannelSend { .. } => Type::Unit,
             TypedExprHir::ChannelRecv { payload_ty, .. } => payload_ty.clone(),
             TypedExprHir::ChannelSplit { channel, .. } => channel.ty(),
+            TypedExprHir::ChannelClose { .. } => Type::Unit,
         }
     }
 
@@ -1140,6 +1153,7 @@ impl TypedExprHir {
             TypedExprHir::While(e) => e.span,
             TypedExprHir::For(e) => e.span,
             TypedExprHir::Choose(e) => e.span,
+            TypedExprHir::Select(e) => e.span,
             TypedExprHir::Or(l, _) => l.span(),
             TypedExprHir::And(l, _) => l.span(),
             TypedExprHir::Eq(l, _) => l.span(),
@@ -1185,7 +1199,8 @@ impl TypedExprHir {
             TypedExprHir::ChannelNew { span, .. }
             | TypedExprHir::ChannelSend { span, .. }
             | TypedExprHir::ChannelRecv { span, .. }
-            | TypedExprHir::ChannelSplit { span, .. } => *span,
+            | TypedExprHir::ChannelSplit { span, .. }
+            | TypedExprHir::ChannelClose { span, .. } => *span,
             TypedExprHir::Block(b) => b.span,
         }
     }
@@ -1260,6 +1275,28 @@ pub struct TypedExprChooseHir {
 pub struct TypedChooseArmHir {
     pub pattern: TypedPatternHir,
     pub guard: Option<Box<TypedExprHir>>,
+    pub body: TypedBlockHir,
+}
+
+/// `select` expression in Typed HIR (0.1.0 board D, D-T05).
+///
+/// The expression yields the `int` tag (`ty`), while every arm body and the
+/// `otherwise` block is a `unit` statement block (D36 §3). `channel` is the
+/// typed bare-identifier condition; keeping it as an expression preserves
+/// the handle load D-T06 lowers before `Select`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypedExprSelectHir {
+    pub arms: Vec<TypedSelectArmHir>,
+    pub otherwise: Option<TypedBlockHir>,
+    pub ty: Type,
+    pub hir_id: HirId,
+    pub span: Span,
+}
+
+/// A `when` arm in a `select` expression in Typed HIR.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypedSelectArmHir {
+    pub channel: TypedExprHir,
     pub body: TypedBlockHir,
 }
 

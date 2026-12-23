@@ -29,9 +29,9 @@ use crate::parser::ast::*;
 use error::{ResolveError, ResolveErrorKind};
 use hir::{
     BindingId, BlockHir, ChooseArmHir, ConstDeclHir, DeclHir, DestructureMode, EnumDeclHir,
-    EnumVariantHir, ExprChooseHir, ExprForHir, ExprHir, ExprIfHir, ExprWhileHir, FuncBodyHir,
-    FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir, InterpPartHir, ParamHir, PatternHir,
-    PatternSite, StmtHir, StructDeclHir, StructFieldHir, VarBindingHir,
+    EnumVariantHir, ExprChooseHir, ExprForHir, ExprHir, ExprIfHir, ExprSelectHir, ExprWhileHir,
+    FuncBodyHir, FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir, InterpPartHir, ParamHir,
+    PatternHir, PatternSite, SelectArmHir, StmtHir, StructDeclHir, StructFieldHir, VarBindingHir,
 };
 pub use modules::{
     CrateDef, CrateId, ExportKind, ModuleDef, ModuleId, ModuleTable, ROOT_CRATE, STD_CRATE_NAME,
@@ -1421,16 +1421,7 @@ impl Resolver {
             Expr::While(while_expr) => ExprHir::While(self.resolve_while_expr(while_expr)?),
             Expr::For(for_expr) => ExprHir::For(self.resolve_for_expr(for_expr)?),
             Expr::Choose(choose_expr) => ExprHir::Choose(self.resolve_choose_expr(choose_expr)?),
-            // 0.1.0 board D, D-T04: shape-walk only — each arm's channel
-            // expression resolves in the enclosing scope. The place check,
-            // the tag typing and the lowering are D-T05–D-T08's.
-            Expr::Select(select_expr) => {
-                let mut channels = Vec::with_capacity(select_expr.arms.len());
-                for arm in select_expr.arms {
-                    channels.push(self.resolve_expr(arm.channel)?);
-                }
-                ExprHir::Select(channels, select_expr.span)
-            }
+            Expr::Select(select_expr) => ExprHir::Select(self.resolve_select_expr(select_expr)?),
             Expr::Or(lhs, rhs) => {
                 let l = self.resolve_expr(*lhs)?;
                 let r = self.resolve_expr(*rhs)?;
@@ -2577,6 +2568,32 @@ impl Resolver {
             arms,
             hir_id: self.next_hir_id(),
             span: choose_expr.span,
+        })
+    }
+
+    /// Resolve a `select` expression (0.1.0 board D, D-T05).
+    ///
+    /// Each arm's channel expression resolves in the enclosing scope (it is
+    /// a condition, not a new binding scope); each arm body and the optional
+    /// `otherwise` block resolves in its own fresh block scope, mirroring
+    /// the AST shape and the `choose` arm-scope rule. The channel-place
+    /// check, arm-body typing and lowering are typeck/lower's (D36 §3).
+    fn resolve_select_expr(&mut self, select_expr: ExprSelect) -> Result<ExprSelectHir, ()> {
+        let mut arms = Vec::with_capacity(select_expr.arms.len());
+        for arm in select_expr.arms {
+            let channel = self.resolve_expr(arm.channel)?;
+            let body = self.resolve_block(arm.body)?;
+            arms.push(SelectArmHir { channel, body });
+        }
+        let otherwise = match select_expr.otherwise {
+            Some(block) => Some(self.resolve_block(block)?),
+            None => None,
+        };
+        Ok(ExprSelectHir {
+            arms,
+            otherwise,
+            hir_id: self.next_hir_id(),
+            span: select_expr.span,
         })
     }
 

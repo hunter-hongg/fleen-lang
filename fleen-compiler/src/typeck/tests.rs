@@ -5129,3 +5129,344 @@ fn map_write_block_tail_is_the_legal_form() {
     // form (D15): no value consumed, no trailing `;` discarded.
     compile_ok("func main() {\n    m = map { \"a\" -> 1 };\n    { m[\"a\"] = 2 }\n}");
 }
+
+// ========== 0.1.0 D-T05: select + std.concurrent.close typeck ==========
+
+#[test]
+fn select_yields_the_int_tag_and_accepts_channel_places() {
+    // D29/D36 §3: `select` types as the `int` tag; arm conditions are bare
+    // channel identifiers (a parameter and a `const` local both work — the
+    // handle is read-only) and arm bodies/otherwise are `unit` blocks.
+    compile_ok(
+        "func use(c: channel<int>) {\n\
+         const local = channel<unit>(1);\n\
+         select {\n\
+         when c { }\n\
+         when local { }\n\
+         otherwise { }\n\
+         };\n\
+         }",
+    );
+    // The tag flows into an `int` return position.
+    compile_ok("func tag(c: channel<int>): int { select { when c { } } }");
+}
+
+#[test]
+fn select_rejects_non_channel_and_non_place_conditions() {
+    // D36 §3: any non-place expression or non-channel ident is
+    // `SelectNonChannelPlace`.
+    let cases = [
+        // non-channel binding
+        "func main() {\n    n = 1;\n    select { when n { } };\n}",
+        // non-place literal/expression
+        "func main() {\n    select { when 1 + 2 { } };\n}",
+        // channel-valued non-place expression (a recv returns the payload)
+        "func f(c: channel<int>) {\n    select { when c.recv() { } };\n}",
+    ];
+    for src in cases {
+        let errs = compile_err(src);
+        assert!(
+            errkinds_has_select_non_place(&errs),
+            "expected SelectNonChannelPlace for {src:?}, got {errs:?}"
+        );
+    }
+
+    // D-T05 review: a channel-typed non-ident expression reports that the
+    // bare-identifier form is required, not "found channel<int>".
+    let errs = compile_err(
+        "func get(c: channel<int>): channel<int> { move c }\n\
+         func f(c: channel<int>) {\n\
+         select { when get(move c) { } };\n\
+         }",
+    );
+    assert!(
+        errs.iter().any(|e| {
+            let msg = e.to_string();
+            msg.contains("bare identifier") && msg.contains("not a channel-typed expression")
+        }),
+        "expected bare-identifier explanation for a channel-typed expression, got {errs:?}"
+    );
+}
+
+fn errkinds_has_select_non_place(errs: &[TypeckError]) -> bool {
+    errs.iter()
+        .any(|e| matches!(e.kind, TypeckErrorKind::SelectNonChannelPlace { .. }))
+}
+
+#[test]
+fn select_arm_bodies_must_be_unit() {
+    // D36 §3: arm bodies (including `otherwise`) are statement blocks whose
+    // own value is discarded; a non-unit body is `SelectArmTypeMismatch`.
+    let errs = compile_err("func f(c: channel<int>) {\n    select { when c { 1 } };\n}");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            TypeckErrorKind::SelectArmTypeMismatch { ref found } if *found == Type::Int
+        )),
+        "expected SelectArmTypeMismatch(int), got {errs:?}"
+    );
+
+    let errs = compile_err(
+        "func f(c: channel<int>) {\n    select { when c { } otherwise { \"no\" } };\n}",
+    );
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            TypeckErrorKind::SelectArmTypeMismatch { ref found } if *found == Type::String
+        )),
+        "expected SelectArmTypeMismatch(string), got {errs:?}"
+    );
+
+    // A unit-valued tail/statements are accepted.
+    compile_ok(
+        "func f(c: channel<int>) {\n    select { when c { x = c.recv(); } otherwise { } };\n}",
+    );
+}
+
+#[test]
+fn select_typechecks_arm_bodies() {
+    // The D-T04 staging gap is closed: an error inside an arm body reports
+    // its own diagnostic instead of the old `select is not supported yet`.
+    let errs =
+        compile_err("func f(c: channel<int>) {\n    select { when c { x: int = \"s\"; } };\n}");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::TypeMismatch { .. })),
+        "expected the body's TypeMismatch, got {errs:?}"
+    );
+    assert!(
+        !errs
+            .iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::UnsupportedFeature { .. })),
+        "the select staging gate must be gone, got {errs:?}"
+    );
+}
+
+#[test]
+fn select_channel_condition_is_read_only() {
+    // D36 §3: the arm condition reads the handle; it must not move it, so
+    // the channel remains usable after the select.
+    compile_ok(
+        "func f(c: channel<int>) {\n\
+         select { when c { } };\n\
+         c.send(1);\n\
+         }",
+    );
+    compile_ok(
+        "func main() {\n\
+         const c = channel<int>(1);\n\
+         select { when c { } };\n\
+         c.send(1);\n\
+         }",
+    );
+}
+
+#[test]
+fn select_arm_is_a_loop_boundary() {
+    // Like a `choose` arm (0.0.9 D4), a select arm body may not jump across
+    // its boundary to an enclosing loop; a loop declared inside the arm is
+    // legal.
+    let errs = compile_err(
+        "func main() {\n\
+         c = channel<int>(1);\n\
+         while true {\n\
+         select { when c { break; } };\n\
+         };\n\
+         }",
+    );
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::BreakOutsideLoop)),
+        "expected BreakOutsideLoop, got {errs:?}"
+    );
+    compile_ok(
+        "func main() {\n\
+         c = channel<int>(1);\n\
+         while true {\n\
+         select { when c { while true { break; }; } };\n\
+         break;\n\
+         };\n\
+         }",
+    );
+}
+
+#[test]
+fn select_arm_depth_is_restored_after_an_arm_error() {
+    // Mirror of `choose_arm_depth_is_restored_after_an_arm_error`: the arm
+    // error propagates out of the cleared depth, but the enclosing loop's
+    // depth is restored so the `break` after the select stays legal.
+    let errs = compile_err(
+        "func f(c: channel<int>, n: int): int {\n\
+         x = 0;\n\
+         while x < n {\n\
+         select { when c { k: int = \"s\"; } };\n\
+         break;\n\
+         x = x + 1;\n\
+         };\n\
+         x\n\
+         }",
+    );
+    assert_eq!(errs.len(), 1, "got {errs:?}");
+    assert!(matches!(errs[0].kind, TypeckErrorKind::TypeMismatch { .. }));
+}
+
+#[test]
+fn select_ownership_merges_arm_exits() {
+    // Every arm/otherwise branch is a path out of the select; a move of `s`
+    // in both branches makes the post-select use a definite UseAfterMove.
+    let errs = compile_err(
+        "func f(c: channel<int>): string {\n\
+         s = \"x\";\n\
+         select {\n\
+         when c { y = move s; }\n\
+         otherwise { z = move s; }\n\
+         };\n\
+         s\n\
+         }",
+    );
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::UseAfterMove { .. })),
+        "expected UseAfterMove after both select arms move `s`, got {errs:?}"
+    );
+}
+
+#[test]
+fn select_ownership_walks_discarded_unit_tail_expressions() {
+    // D-T05 review: an arm/otherwise body with a unit-typed tail expression
+    // and no semicolon still evaluates that tail at runtime, so a `move`
+    // inside it must be recorded (`walk_block` with `tail_producer = false`
+    // used to skip the tail altogether).
+    for src in [
+        "func put(x: string) { }\n\
+         func f(c: channel<int>): string {\n\
+         s = \"x\";\n\
+         select { when c { put(move s) } };\n\
+         s\n\
+         }",
+        "func put(x: string) { }\n\
+         func f(c: channel<int>): string {\n\
+         s = \"x\";\n\
+         select { when c { } otherwise { put(move s) } };\n\
+         s\n\
+         }",
+        "func put(x: string) { }\n\
+         func f(): int {\n\
+         s = \"x\";\n\
+         while false { put(move s) };\n\
+         s;\n\
+         0\n\
+         }",
+    ] {
+        let errs = compile_err(src);
+        assert!(
+            errs.iter().any(|e| matches!(
+                e.kind,
+                TypeckErrorKind::UseAfterMove { .. }
+                    | TypeckErrorKind::MaybeMovedAfterBranch { .. }
+            )),
+            "expected moved-value use error for tail-expression move in {src:?}, got {errs:?}"
+        );
+    }
+}
+
+/// Typecheck a source file that imports `std.*` against the shipped std
+/// sources, stopping before lowering (via the compiler's own
+/// `typeck_pre_parsed` pipeline prefix) so typeck tests can observe typed
+/// nodes the D-T06 lowerer does not yet encode.
+fn typeck_with_std(source: &str) -> Result<TypedHir, Vec<TypeckError>> {
+    let mut session = crate::Session::new();
+    let root = session.add_file("source", source);
+    let sources = crate::with_std_sources(session.sources()).expect("std sources");
+    let asts = crate::parse_all(&sources).expect("std sources parse");
+    let crates = session.crate_list(root, &sources);
+    match crate::typeck_pre_parsed(&sources, root, &crates, &asts) {
+        Ok(typed) => Ok(typed),
+        Err(crate::CompileError::Typeck(errs)) => Err(errs),
+        Err(other) => panic!("unexpected non-typeck stage failure: {other}"),
+    }
+}
+
+fn find_channel_close_payload_is_unit(typed: &TypedHir) -> Option<bool> {
+    let main = typed.items.iter().find_map(|item| match item {
+        TypedHirItem::Decl(TypedDeclHir::Func(f)) if f.name == "main" => Some(f),
+        _ => None,
+    })?;
+    let TypedFuncBodyHir::Block(body) = &main.body else {
+        return None;
+    };
+    body.stmts.iter().find_map(|stmt| match stmt {
+        TypedStmtHir::Expr(expr, _) => match expr.as_ref() {
+            TypedExprHir::ChannelClose {
+                payload_is_unit, ..
+            } => Some(*payload_is_unit),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+#[test]
+fn close_typeck_rewrites_to_channel_close_with_payload_is_unit() {
+    // D26/D28/D36 §1/§2: the close builtin is a schematic builtin rewritten
+    // to ChannelClose carrying the static `T = unit` verdict.
+    for (src, expected) in [
+        (
+            "import std.concurrent;\nfunc main() {\n    ch = channel<unit>(1);\n    std.concurrent.close(ch);\n}",
+            true,
+        ),
+        (
+            "import std.concurrent;\nfunc main() {\n    ch = channel<int>(1);\n    std.concurrent.close(ch);\n}",
+            false,
+        ),
+    ] {
+        let typed = typeck_with_std(src).expect("close typechecks");
+        assert_eq!(
+            find_channel_close_payload_is_unit(&typed),
+            Some(expected),
+            "payload_is_unit for {src:?}"
+        );
+    }
+}
+
+#[test]
+fn close_typeck_keeps_the_handle_readable_and_idempotent() {
+    // Close does not consume the handle (D36 §2): close twice and send
+    // afterwards all typecheck, as does closing two split handles.
+    typeck_with_std(
+        "import std.concurrent;\n\
+         func main() {\n\
+         ch = channel<int>(1);\n\
+         peer = std.concurrent.split(ch);\n\
+         std.concurrent.close(ch);\n\
+         std.concurrent.close(ch);\n\
+         std.concurrent.close(peer);\n\
+         ch.send(1);\n\
+         }",
+    )
+    .expect("close must not move the handle");
+}
+
+#[test]
+fn close_typeck_rejects_non_channel_and_wrong_arity() {
+    let errs = typeck_with_std(
+        "import std.concurrent;\nfunc main() {\n    n = 1;\n    std.concurrent.close(n);\n}",
+    )
+    .expect_err("non-channel close must fail");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::InvalidOperand { op, .. } if op == "std.concurrent.close"
+        )),
+        "expected InvalidOperand(std.concurrent.close), got {errs:?}"
+    );
+
+    let errs =
+        typeck_with_std("import std.concurrent;\nfunc main() {\n    std.concurrent.close();\n}")
+            .expect_err("wrong close arity must fail");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::ArityMismatch { .. })),
+        "expected ArityMismatch, got {errs:?}"
+    );
+}

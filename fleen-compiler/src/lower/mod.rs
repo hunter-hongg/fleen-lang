@@ -1792,6 +1792,30 @@ impl<'a> FnBodyCx<'a> {
                 self.lower_expr_into(fb, channel)?;
                 fb.emit(MirInstr::new(MirInstrKind::ChannelSplit, *span));
             }
+            // 0.1.0 board D, D-T05: `std.concurrent.close(ch)` is typed and
+            // carries `payload_is_unit`, but its `ChanClose` encoding is
+            // D-T06's (D36 §1/§2) — reject here until that card lands, so no
+            // un-encoded close program escapes lowering (the B-T03 staging
+            // gate shape).
+            TypedExprHir::ChannelClose { span, .. } => {
+                return Err(LowerError::new(
+                    LowerErrorKind::UnsupportedFeature {
+                        feature: "channel close lowering (ChanClose)",
+                    },
+                    *span,
+                ));
+            }
+            // 0.1.0 board D, D-T05: `select` is typed (place check, `unit`
+            // arm bodies, `int` tag) but its CFG lowering / `Select` encoding
+            // is D-T06's — the same staging gate.
+            TypedExprHir::Select(e) => {
+                return Err(LowerError::new(
+                    LowerErrorKind::UnsupportedFeature {
+                        feature: "select lowering (Select)",
+                    },
+                    e.span,
+                ));
+            }
             // 0.0.2 U06: Result constructors.
             TypedExprHir::ResultCtor {
                 ctor, value, span, ..

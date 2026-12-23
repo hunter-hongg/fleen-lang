@@ -331,11 +331,12 @@ pub enum ExprHir {
     /// scope (no new rule). The key whitelist, `is_copy`, and lowering are
     /// typeck / lower's business (T03 / T05).
     MapLit(Vec<(ExprHir, ExprHir)>, Span),
-    /// `select { when ch { … } … }` (0.1.0 board D, D-T04). Each arm's
-    /// channel expression is resolved in the enclosing scope (the
-    /// place check is typeck's, D-T05); the select itself types as the `int`
-    /// tag, so this node carries no id beyond its span.
-    Select(Vec<ExprHir>, Span),
+    /// `select { when ch { … } … }` (0.1.0 board D, D-T04/T05). Each arm's
+    /// channel expression resolves in the enclosing scope (the place check
+    /// is typeck's, D-T05); every arm body and the optional `otherwise` block
+    /// resolve in its own block scope. The select itself types as the `int`
+    /// tag (D29/D36 §3).
+    Select(ExprSelectHir),
     /// Struct literal: `Name { field: expr, ... }` (0.0.3 V02). Initializers
     /// keep source order; whether `Name` is a declared struct and the
     /// field-set rules are typeck's business.
@@ -476,7 +477,7 @@ impl ExprHir {
             ExprHir::While(e) => e.span,
             ExprHir::For(e) => e.span,
             ExprHir::Choose(e) => e.span,
-            ExprHir::Select(_, s) => *s,
+            ExprHir::Select(e) => e.span,
             ExprHir::Or(l, _) => l.span(),
             ExprHir::And(l, _) => l.span(),
             ExprHir::Eq(l, _) => l.span(),
@@ -567,6 +568,29 @@ pub struct ExprChooseHir {
 pub struct ChooseArmHir {
     pub pattern: PatternHir,
     pub guard: Option<Box<ExprHir>>,
+    pub body: BlockHir,
+}
+
+/// `select` expression in HIR (0.1.0 board D, D-T05).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExprSelectHir {
+    /// The `when` arms in declaration order (at least one — parser-enforced,
+    /// D36 §3). Declaration order is the tag order.
+    pub arms: Vec<SelectArmHir>,
+    /// The optional `otherwise` statement block (D36 §3).
+    pub otherwise: Option<BlockHir>,
+    pub hir_id: HirId,
+    pub span: Span,
+}
+
+/// A `when` arm in a `select` expression in HIR.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectArmHir {
+    /// The arm condition — resolved like any expression; typeck enforces the
+    /// bare-identifier channel-place rule (D36 §3).
+    pub channel: ExprHir,
+    /// The arm body: a statement block whose own value is discarded
+    /// (typeck requires `unit`, D36 §3).
     pub body: BlockHir,
 }
 

@@ -43,7 +43,11 @@
 > D-T04 is complete (the `select { when … [otherwise] }` expression form —
 > `ExprSelect`, the `SelectNeedsArm` parser error, and the typeck staging
 > gate that keeps D-T05–D-T08's semantics out of the parser commit);
-> D-T05 is the next card.
+> D-T05 is complete (resolver + typeck for `select` — HIR carries arm bodies
+> and `otherwise`, bare-channel place rule, `unit` arm bodies, `int` tag,
+> read-only channels, arm loop boundary — plus the `std.concurrent.close`
+> builtin row, `ChannelClose` rewrite with `payload_is_unit`, and the lower
+> staging gates for D-T06); D-T06 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2421,17 +2425,17 @@ the pin, not the work).
 
 ### D-T05 — Resolver + typeck: `select`
 
-> **Carried over from D-T04's review:** `ExprHir::Select(Vec<ExprHir>, Span)`\n> is channels-only — D-T05 must first reshape the node to carry the arm\n> bodies and the `otherwise` block (as `ExprSelect` does) before it can own\n> them; today an error inside an arm body never reports (the staging gate\n> rejects first).\n\n- [ ] Each arm's condition must be a channel place (a mutable local /
+> **Carried over from D-T04's review:** `ExprHir::Select(Vec<ExprHir>, Span)`\n> is channels-only — D-T05 must first reshape the node to carry the arm\n> bodies and the `otherwise` block (as `ExprSelect` does) before it can own\n> them; today an error inside an arm body never reports (the staging gate\n> rejects first).\n\n- [x] Each arm's condition must be a channel place (a mutable local /
       global / parameter of channel type); otherwise
       `SelectNonChannelPlace`. *(Place rule superseded by D36 §3 — bare
       `Ident` of channel type, local or parameter; see note below.)*
-- [ ] All arm bodies must have the same type (they all evaluate to the
+- [x] All arm bodies must have the same type (they all evaluate to the
       `int` tag — the arm bodies are statements that end in the tag
       expression; typeck enforces the tag-returning convention). Arm-type
       mismatch is `SelectArmTypeMismatch`. *(Withdrawn by D36 §3 — arm
       bodies are `unit` statement blocks; the select yields the tag; see
       note below.)*
-- [ ] The `otherwise` arm, when present, also returns the tag (`-1`).
+- [x] The `otherwise` arm, when present, also returns the tag (`-1`).
       *(Withdrawn by D36 §3 — `otherwise` is a `unit` block; tag `-1` is the
       select's value; see note below.)*
 
@@ -2444,6 +2448,96 @@ the pin, not the work).
 > builtin row `(channel<T>) -> unit`, rewrite carrying the static
 > `payload_is_unit` flag, read-only ownership walk; the resolver picks the
 > row up automatically.
+>
+> **As-built (this card)** (2026-12-22): resolver + typeck for `select` and
+> the `std.concurrent.close` typeck wiring, closing the D-T04 staging gap
+> (the HIR node now carries the arm bodies and the `otherwise` block).
+> - **Resolver** (`resolver/hir.rs`, `resolver/mod.rs`):
+>   `ExprHir::Select(ExprSelectHir)` replaces the channels-only tuple;
+>   `ExprSelectHir { arms: Vec<SelectArmHir>, otherwise: Option<BlockHir>,
+>   hir_id, span }` and `SelectArmHir { channel, body }`.
+>   `resolve_select_expr` resolves each channel in the enclosing scope and
+>   each body + `otherwise` through `resolve_block` (fresh block scopes).
+>   Probe (`/tmp/dt05/select_body_error.fln`): `select { when c { y =
+>   not_there; } };` → `Compile error: resolve: 1 error(s)` /
+>   "undeclared variable `not_there`" (the D-T04 staging gate previously
+>   reported `select is not supported yet`).
+> - **Typed HIR** (`typeck/typed_hir.rs`): `TypedExprHir::Select(
+>   TypedExprSelectHir)` with `TypedSelectArmHir { channel, body }`,
+>   `otherwise: Option<TypedBlockHir>`, `ty: int`, `hir_id`, `span`; and
+>   `TypedExprHir::ChannelClose { channel, payload_is_unit: bool, span }`
+>   carrying the static `T = unit` verdict for D36 §1.
+> - **Typeck** (`typeck/infer.rs`, `typeck/error.rs`): `typeck_select_expr`
+>   requires each arm condition to be a bare `Ident` of `Type::Channel`
+>   (`SelectNonChannelPlace { found }` otherwise; params and `const` locals
+>   pass, mutability irrelevant) and types each body/`otherwise` through
+>   `typeck_select_block` (a statement block with `expected = None`, loop
+>   depth cleared like a `choose` arm, required to be `unit` or
+>   `SelectArmTypeMismatch { found }`); the select yields `int`. Ownership
+>   (`typeck/ownership.rs`) walks channels read-only and merges
+>   arm/`otherwise` exits with `may_fallthrough = false` (`walk_select` +
+>   the back-edge scan). `std.concurrent.close` is a new Schematic
+>   `(channel<T>) -> unit` Intrinsic row after `std.concurrent.split`;
+>   `typeck_schematic_builtin_call` rewrites it to `ChannelClose` with
+>   `payload_is_unit = matches!(payload_ty, Type::Unit)` (same arity and
+>   `InvalidOperand` diagnostic shape as `split`); the resolver picks the
+>   row up automatically from the builtin table.
+> - **Lower staging** (`lower/mod.rs`, `lower/slots.rs`): no opcode yet —
+>   `ChannelClose` and `Select` reject at lowering with
+>   `UnsupportedFeature { feature: "channel close lowering (ChanClose)" }`
+>   / `{ feature: "select lowering (Select)" }` (D-T06 owns the CFG and
+>   encodings, D36 §2/§4); `slots.rs` walks both new node shapes.
+> - **Tests**: 12 typeck unit tests in `fleen-compiler/src/typeck/tests.rs`
+>   (tag/places, `SelectNonChannelPlace`, `SelectArmTypeMismatch`, body
+>   typeck, read-only channel, arm loop boundary + depth restore, ownership
+>   merge, discarded unit tail-expression moves, `ChannelClose`
+>   `payload_is_unit` true/false, read-only close, close non-channel/arity)
+>   plus `fleen-compiler/tests/resolver_integration.rs::
+>   resolve_select_walks_arm_bodies_and_otherwise`; the `typeck_with_std`
+>   helper runs the compiler's shared `typeck_pre_parsed` prefix so the
+>   close tests can inspect `ChannelClose`. Removed the D-T04 temporary
+>   `tests/typeck/invalid/select_staging_gate.fln` (the gate moved to
+>   lower).
+> - **Review fixes folded**: (1) `ownership.rs` `walk_block` previously
+>   skipped a block's tail expression whenever `tail_producer` was `false`,
+>   which dropped moves/reads inside a unit-typed tail of a `select` arm or
+>   `otherwise` block (and in `while`/`for` bodies); the tail is now walked
+>   with `producer = false` (still discarded as a value). (2) `SelectNonChannelPlace`
+>   with `found: Type::Channel(_)` (a channel-typed non-identifier
+>   expression such as `get(move c)`) now explains that a bare identifier is
+>   required rather than printing "found `channel<int>`". (3) The `split` and
+>   `close` rewrites in `typeck_schematic_builtin_call` share one arm for
+>   arity and non-channel `InvalidOperand` checks. (4) `lib.rs` factors
+>   `typeck_pre_parsed` out of `compile_pre_parsed` so `typeck_with_std`
+>   reuses the compiler's real pipeline prefix.
+> - **Probes** (`fleen-vm --no-color` on `/tmp/dt05/*.fln`): valid select →
+>   "Compile error: lower: unsupported feature: select lowering (Select)";
+>   `when n` / `when 1 + 2` → "select arm condition must be a channel place
+>   — a bare identifier of type `channel<T>`, found `int`"; `when c { 1 }` →
+>   "select arm body must have type `unit`, found `int` — arm bodies are
+>   statement blocks whose value is discarded"; `break` in an arm → the
+>   break diagnostic naming the `choose`/`select` arm boundary; valid close
+>   (const channel, double close, send after close) → "Compile error:
+>   lower: unsupported feature: channel close lowering (ChanClose)" (typeck
+>   + ownership passed); non-channel close → "invalid operand type `int` for
+>   operator `std.concurrent.close`"; `close()` → "expected 1 arguments,
+>   found 0".
+> - **Builtin-table pins regenerated** (50 → 51 builtins): the new row
+>   adds a 26-byte `std.concurrent.close` name constant (20-char name + `02`
+>   tag + 4-byte length) plus an 18-byte builtin function record = +44
+>   bytes. `fleen-compiler/src/codegen/tests.rs` `FLAG_OFF_V7_EXPECTED_HEX`
+>   2159 → 2203 bytes; `fleen-vm/tests/std_byte_identity.rs`
+>   `STD_PROBE_EXPECTED` 2633 → 2677 bytes (version still v8);
+>   `tests/fixtures/v3/aggregate.flnc` 3604 → 3648 bytes (still v3,
+>   regenerated via `regenerate_fixtures`).
+> - **Unowned gap found**: PLAN §4's `std/concurrent.fln` close
+>   documentation row has no owning card; it is not updated here because
+>   close's runtime behavior is not observable until D-T08 (L14 — no
+>   unprobed behavior claims in shipped docs). D-T06–D-T10 or a docs card
+>   should land it.
+> - **Gates**: `cargo fmt --all -- --check`, `cargo clippy --workspace
+>   --all-targets -- -D warnings`, `cargo test --workspace` (all suites `0
+>   failed`) and `cargo doc --workspace --no-deps`.
 
 ### D-T06 — Lower / CFG: `Select`
 

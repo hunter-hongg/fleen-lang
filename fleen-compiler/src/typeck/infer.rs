@@ -12,9 +12,10 @@ use crate::typeck::error::{TypeckError, TypeckErrorKind};
 use crate::typeck::typed_hir::{
     Access, EnumId, EnumInfo, StructId, StructInfo, Type, TypedBlockHir, TypedChooseArmHir,
     TypedConstDeclHir, TypedDeclHir, TypedEnumDef, TypedEnumVariantDef, TypedExprChooseHir,
-    TypedExprForHir, TypedExprHir, TypedExprIfHir, TypedExprWhileHir, TypedFuncBodyHir,
-    TypedFuncDeclHir, TypedHir, TypedHirItem, TypedInterpPart, TypedParamHir, TypedPatternHir,
-    TypedStmtHir, TypedStructDef, TypedVarBindingHir, substitute_params, visit_params,
+    TypedExprForHir, TypedExprHir, TypedExprIfHir, TypedExprSelectHir, TypedExprWhileHir,
+    TypedFuncBodyHir, TypedFuncDeclHir, TypedHir, TypedHirItem, TypedInterpPart, TypedParamHir,
+    TypedPatternHir, TypedSelectArmHir, TypedStmtHir, TypedStructDef, TypedVarBindingHir,
+    substitute_params, visit_params,
 };
 use crate::typeck::unify::{as_func_type, as_result_type, unify, unify_arg, unify_assign};
 use std::collections::{HashMap, HashSet};
@@ -2905,24 +2906,11 @@ impl TypeChecker {
             // needs an annotation (the array-empty rule), and the D5 key
             // whitelist plus the D6 value discipline apply at construction.
             ExprHir::MapLit(pairs, span) => self.typeck_map_lit(pairs, expected, span),
-            // 0.1.0 board D, D-T04: the `select { … }` shape parses and each
-            // arm's channel expression is type-checked so it reports its own
-            // errors; the select itself is rejected until D-T05 (place check,
-            // tag typing) and D-T06 (lowering) land. This keeps the card
-            // parser-scoped and the backend unchanged — the 0.0.11 T02 staging
-            // shape.
-            ExprHir::Select(channels, span) => {
-                for channel in channels {
-                    let _ = self.typeck_expr(channel, None)?;
-                }
-                self.add_error(
-                    TypeckErrorKind::UnsupportedFeature {
-                        feature: "select".into(),
-                    },
-                    span,
-                );
-                Err(())
-            }
+            // 0.1.0 board D, D-T05: `select { when ch { … } [otherwise { … }] }`
+            // — each arm condition must be a bare channel identifier, each
+            // arm body (including `otherwise`) is a `unit` statement block,
+            // and the select expression yields the `int` tag (D29/D36 §3).
+            ExprHir::Select(select_expr) => self.typeck_select_expr(select_expr),
             // 0.0.2 U05: ownership expressions — validated here; the
             // flow-sensitive move analysis runs afterwards in
             // `ownership.rs` over the produced TypedHir.
@@ -3199,6 +3187,73 @@ impl TypeChecker {
     ///
     /// `expected` flows into each arm body's tail (function body context);
     /// the scrutinee never sees it.
+    /// Type-check a `select` expression (0.1.0 board D, D-T05).
+    ///
+    /// **Arm conditions** must be channel *places* (D36 §3): a bare `Ident`
+    /// binding of `channel<T>` type — a local or parameter; channel globals
+    /// cannot exist (`ChannelNotStorable`), `const` channel locals work, and
+    /// mutability is irrelevant because the handle is read-only. Any other
+    /// expression or a non-channel identifier is `SelectNonChannelPlace`.
+    ///
+    /// **Arm bodies** (including `otherwise`) are statement blocks whose own
+    /// value is discarded: each must type as `unit`, otherwise
+    /// `SelectArmTypeMismatch` (the select, not the body, produces the tag).
+    /// Each arm body is a control-flow boundary like a `choose` arm — loop
+    /// depth is cleared so `break`/`continue` cannot cross it. The select
+    /// expression itself yields the `int` tag (`0`-based declaration order,
+    /// `-1` for `otherwise`, D29/D36 §3).
+    fn typeck_select_expr(&mut self, select_expr: ExprSelectHir) -> Result<TypedExprHir, ()> {
+        let mut typed_arms = Vec::with_capacity(select_expr.arms.len());
+        for arm in select_expr.arms {
+            let channel_span = arm.channel.span();
+            let is_bare_ident = matches!(arm.channel, ExprHir::Ident { .. });
+            let typed_channel = self.typeck_expr(arm.channel, None)?;
+            let channel_ty = typed_channel.ty();
+            if !is_bare_ident || !matches!(channel_ty, Type::Channel(_)) {
+                self.add_error(
+                    TypeckErrorKind::SelectNonChannelPlace { found: channel_ty },
+                    channel_span,
+                );
+                return Err(());
+            }
+            let typed_body = self.typeck_select_block(&arm.body)?;
+            typed_arms.push(TypedSelectArmHir {
+                channel: typed_channel,
+                body: typed_body,
+            });
+        }
+        let typed_otherwise = match &select_expr.otherwise {
+            Some(block) => Some(self.typeck_select_block(block)?),
+            None => None,
+        };
+        Ok(TypedExprHir::Select(TypedExprSelectHir {
+            arms: typed_arms,
+            otherwise: typed_otherwise,
+            ty: Type::Int,
+            hir_id: select_expr.hir_id,
+            span: select_expr.span,
+        }))
+    }
+
+    /// Type-check one `select` arm body (or the `otherwise` block): a
+    /// statement block with no expected type, its own value discarded and
+    /// required to be `unit` (D36 §3). The loop depth is cleared for the
+    /// block's extent, the `choose` arm-boundary rule (0.0.9 D4); the
+    /// restore-before-`?` lives in `with_loop_depth`.
+    fn typeck_select_block(&mut self, block: &BlockHir) -> Result<TypedBlockHir, ()> {
+        let typed = self.with_loop_depth(0, |s| s.typeck_block(block, None))?;
+        if !matches!(typed.ty, Type::Unit) {
+            self.add_error(
+                TypeckErrorKind::SelectArmTypeMismatch {
+                    found: typed.ty.clone(),
+                },
+                typed.span,
+            );
+            return Err(());
+        }
+        Ok(typed)
+    }
+
     fn typeck_choose_expr(
         &mut self,
         choose_expr: ExprChooseHir,
@@ -4411,10 +4466,13 @@ impl TypeChecker {
             }
         }
 
-        // 0.0.4 T07d: `std.concurrent.split(ch)` — rewrite to ChannelSplit.
-        // The schematic signature has T0 as the payload type; we bind it and
-        // emit the dedicated node.
-        if name == "std.concurrent.split" {
+        // 0.0.4 T07d `std.concurrent.split(ch)` and 0.1.0 board D D-T05
+        // `std.concurrent.close(ch)` — single-argument channel intrinsics
+        // rewritten to their dedicated node (D36 §1/§2 for close). Close
+        // carries the static `payload_is_unit` verdict the lowering stage
+        // encodes into `ChanClose`'s `u8` operand (D-T05 review: shared
+        // arity/non-channel diagnostic shape for both).
+        if name == "std.concurrent.split" || name == "std.concurrent.close" {
             let expected_arity = 1;
             if arg_types.len() != expected_arity {
                 self.add_error(
@@ -4427,10 +4485,10 @@ impl TypeChecker {
                 return Err(());
             }
             let arg_ty = &arg_types[0];
-            let Type::Channel(_payload_ty) = arg_ty else {
+            let Type::Channel(payload_ty) = arg_ty else {
                 self.add_error(
                     TypeckErrorKind::InvalidOperand {
-                        op: "std.concurrent.split".to_string(),
+                        op: name.to_string(),
                         ty: arg_ty.clone(),
                     },
                     typed_args[0].span(),
@@ -4440,8 +4498,15 @@ impl TypeChecker {
             // The arity check above leaves exactly one argument; the empty
             // arm is impossible (SPEC §4 unreachable).
             let Some(channel) = typed_args.into_iter().next() else {
-                unreachable!("split arity checked to be exactly 1 above")
+                unreachable!("channel builtin arity checked to be exactly 1 above")
             };
+            if name == "std.concurrent.close" {
+                return Ok(TypedExprHir::ChannelClose {
+                    channel: Box::new(channel),
+                    payload_is_unit: matches!(payload_ty.as_ref(), Type::Unit),
+                    span: func_span,
+                });
+            }
             return Ok(TypedExprHir::ChannelSplit {
                 channel: Box::new(channel),
                 span: func_span,

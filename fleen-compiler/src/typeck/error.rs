@@ -380,6 +380,16 @@ pub enum TypeckErrorKind {
     /// generic verdict for a non-bare index receiver (0.1.0 B-T04 moves
     /// its emission to typeck, where the receiver's type is known).
     InvalidAssignmentTarget,
+    // ---- 0.1.0 board D: select family (D29/D31/D36 §3) ----
+    /// A `select` arm condition is not a channel place: it must be a bare
+    /// identifier (local or parameter) whose type is `channel<T>`; any other
+    /// expression or a non-channel binding is rejected (D36 §3). `found` is
+    /// the condition's type for the diagnostic.
+    SelectNonChannelPlace { found: Type },
+    /// A `select` arm body (including `otherwise`) is not `unit`-typed. Arm
+    /// bodies are statement blocks whose own value is discarded; the select
+    /// itself yields the `int` tag (D36 §3).
+    SelectArmTypeMismatch { found: Type },
 }
 
 impl TypeckErrorKind {
@@ -1175,7 +1185,8 @@ impl TypeckErrorKind {
                     f,
                     "`break` outside of a loop; help: `break` exits the innermost \
                      enclosing `while` or `for` body of the current function — \
-                     a `choose` arm or a nested function boundary does not count"
+                     a `choose`/`select` arm or a nested function boundary does \
+                     not count"
                 )
             }
             TypeckErrorKind::ContinueOutsideLoop => {
@@ -1183,8 +1194,37 @@ impl TypeckErrorKind {
                     f,
                     "`continue` outside of a loop; help: `continue` jumps to the \
                      next iteration of the innermost enclosing `while` or `for` \
-                     body of the current function — a `choose` arm or a nested \
-                     function boundary does not count"
+                     body of the current function — a `choose`/`select` arm or a \
+                     nested function boundary does not count"
+                )
+            }
+            TypeckErrorKind::SelectNonChannelPlace { found } => {
+                if matches!(found, Type::Channel(_)) {
+                    // Non-bare channel expression (e.g. `when get_ch() { … }`):
+                    // naming only the type would hide the real reason.
+                    write!(
+                        f,
+                        "select arm condition must be a bare identifier naming a \
+                         channel (a local or parameter, not a channel-typed \
+                         expression such as a call), found a channel expression \
+                         of type `{}`",
+                        found.name_with(curry)
+                    )
+                } else {
+                    write!(
+                        f,
+                        "select arm condition must be a channel place — a bare \
+                         identifier of type `channel<T>`, found `{}`",
+                        found.name_with(curry)
+                    )
+                }
+            }
+            TypeckErrorKind::SelectArmTypeMismatch { found } => {
+                write!(
+                    f,
+                    "select arm body must have type `unit`, found `{}` — arm \
+                     bodies are statement blocks whose value is discarded",
+                    found.name_with(curry)
                 )
             }
         }

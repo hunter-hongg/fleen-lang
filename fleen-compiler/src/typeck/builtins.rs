@@ -196,6 +196,20 @@ pub fn builtins() -> Vec<BuiltinSig> {
             ret: Type::Channel(Box::new(Type::Var(0))),
             lowering: BuiltinLowering::Intrinsic,
         },
+        // 0.1.0 board D (D-T05, D26/D28/D36 §2): `close(ch: channel<T>): unit`
+        // — marks the shared buffer closed (idempotent, does not consume the
+        // handle). Typeck rewrites the call to `TypedExprHir::ChannelClose`
+        // carrying the static `payload_is_unit` flag (D36 §1); lowering and
+        // the VM arm belong to D-T06/D-T08.
+        BuiltinSig {
+            name: "std.concurrent.close",
+            param: BuiltinParam::Schematic {
+                params: vec![Type::Channel(Box::new(Type::Var(0)))],
+                ret: unit(),
+            },
+            ret: unit(),
+            lowering: BuiltinLowering::Intrinsic,
+        },
         // std.str — no Fleen syntax for these (PLAN §3.5.2: intrinsic).
         BuiltinSig {
             name: "std.str.len",

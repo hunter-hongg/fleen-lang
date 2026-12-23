@@ -3062,3 +3062,50 @@ fn reserved_for_var_error_points_at_the_loop_variable() {
         "the diagnostic must point at the `Ok` identifier itself"
     );
 }
+
+#[test]
+fn resolve_select_walks_arm_bodies_and_otherwise() {
+    // 0.1.0 board D, D-T05: the D-T04 staging gap is closed — each arm body
+    // and the otherwise block are resolved (an undeclared name inside them
+    // reports `UndeclaredVariable`), each in its own block scope.
+    let errs = resolve_str(
+        r#"
+func main() {
+    c = channel<int>(1);
+    select {
+        when c { y = not_there; }
+        otherwise { z = also_missing; }
+    };
+}
+"#,
+    )
+    .expect_err("arm-body errors must resolve-report");
+    for missing in ["not_there", "also_missing"] {
+        assert!(
+            errs.iter().any(|e| matches!(
+                &e.kind,
+                ResolveErrorKind::UndeclaredVariable { name } if name == missing
+            )),
+            "expected UndeclaredVariable({missing}), got {errs:?}"
+        );
+    }
+
+    // Bindings declared in an arm body do not leak out of it.
+    let errs = resolve_str(
+        r#"
+func main() {
+    c = channel<int>(1);
+    select { when c { y = 1; } };
+    print(y);
+}
+"#,
+    )
+    .expect_err("arm bindings must stay block-local");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            ResolveErrorKind::UndeclaredVariable { name } if name == "y"
+        )),
+        "expected UndeclaredVariable(y), got {errs:?}"
+    );
+}

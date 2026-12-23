@@ -408,10 +408,25 @@ fn compile_pre_parsed(
     crates: &[CrateDef],
     asts: Vec<parser::ast::Ast>,
 ) -> Result<codegen::Bytecode, CompileError> {
-    let table = build_module_table(crates, sources, &asts).map_err(CompileError::Resolve)?;
+    let typed = typeck_pre_parsed(sources, root, crates, &asts)?;
+    let mir = lower::lower(typed).map_err(CompileError::Lower)?;
+    codegen::codegen(mir).map_err(CompileError::Codegen)
+}
+
+/// The module-table → resolve → typeck prefix of [`compile_pre_parsed`]
+/// (0.1.0 D-T05 review: shared with tests that must observe `TypedHir`
+/// before lowering, such as expressions whose lowering belongs to a later
+/// card, so the pipeline steps are not re-implemented in a test helper).
+fn typeck_pre_parsed(
+    sources: &source_map::SourceMap,
+    root: source_map::FileId,
+    crates: &[CrateDef],
+    asts: &[parser::ast::Ast],
+) -> Result<typeck::typed_hir::TypedHir, CompileError> {
+    let table = build_module_table(crates, sources, asts).map_err(CompileError::Resolve)?;
     // Per-file `#feature` sets for the flag-gated type rules (0.0.8 T05,
     // D1/D5) — consulted per call site through each node's `Span.file`.
-    let features = FeatureTable::from_asts(&asts);
+    let features = FeatureTable::from_asts(asts);
     let mut hirs = Vec::with_capacity(table.modules.len());
     let mut binding_offset = 0u32;
     let mut hir_offset = 0u32;
@@ -440,9 +455,7 @@ fn compile_pre_parsed(
         enums,
         span,
     };
-    let typed = typeck::typeck_with_features(merged, &features).map_err(CompileError::Typeck)?;
-    let mir = lower::lower(typed).map_err(CompileError::Lower)?;
-    codegen::codegen(mir).map_err(CompileError::Codegen)
+    typeck::typeck_with_features(merged, &features).map_err(CompileError::Typeck)
 }
 
 #[cfg(test)]
