@@ -38,9 +38,9 @@ use crate::lower::mir::{Mir, MirBlock, MirInstr, MirInstrKind};
 /// byte-identical to 0.0.10 output, D7). Version 10 (0.1.0 A-T11, PLAN §2)
 /// adds the tuple instructions 0xA7–0xAA and `FieldTypeTag::Tuple = 14` —
 /// likewise **content-driven**: emitted only when at least one v10-trigger
-/// instruction (`TupleNew` today; `MapSet` / `ChanClose` / `Select` are
-/// boards B/D) was encoded, else the module stays at its v7/v8/v9 baseline
-/// (a tuple-free module is byte-identical to 0.0.11 output). Readers
+/// instruction (the full trigger set landed across A-T11, B-T05/B-T06 and
+/// D-T07) was encoded, else the module stays at its v7/v8/v9 baseline
+/// (a v10-trigger-free module is byte-identical to 0.0.11 output). Readers
 /// accept all ten.
 pub const MODULE_VERSION: u16 = 8;
 
@@ -97,17 +97,16 @@ pub fn codegen(mir: Mir) -> Result<Bytecode, CodegenError> {
         || globals.iter().any(|g| instrs_have_partial(&g.init));
     let has_new_map = funcs.iter().any(|f| blocks_have_newmap(&f.blocks))
         || globals.iter().any(|g| instrs_have_newmap(&g.init));
-    // 0.1.0 A-T11 (PLAN §2): the v10 content-driven trigger set is
-    // `MapSet` / `MapSetGlobal` / `TupleNew` / `ChanClose` / `Select`,
-    // decided structurally over the MIR — **not** by a byte scan of the
-    // encoded stream (0.0.11 D7 concern). The map-write and tuple variants
-    // exist in MIR today, so `is_v10_trigger` matches them — the set must
-    // mirror `fleen-verify`'s `V10_OPCODES` gate exactly (A-T15: a tuple
+    // 0.1.0 A-T11 / D-T07 (PLAN §2): the v10 content-driven trigger set is
+    // `MapSet` / `MapSetGlobal` / `TupleNew` / `TupleGet` / `TupleIs` /
+    // `TuplePayload` / `ChanClose` / `Select`, decided structurally over the
+    // MIR — **not** by a byte scan of the encoded stream (0.0.11 D7 concern).
+    // The set must mirror `fleen-verify`'s `V10_OPCODES` gate exactly (A-T15: a tuple
     // pattern emits `TupleIs` / `TuplePayload` and no `TupleNew`, so a
     // `TupleNew`-only set left such a module unverifiable; the B-T05 review
-    // found the same gap for `MapSetGlobal`). Board D adds its `ChanClose` /
-    // `Select` variants (D-T07, once they encode) — the trigger set, not the
-    // version constant, is what grows.
+    // found the same gap for `MapSetGlobal`). D-T07 adds `ChanClose` /
+    // `Select` to the trigger set alongside their bytecode encoding — the
+    // trigger set, not the version constant, is what grows.
     let has_v10_trigger = funcs.iter().any(|f| blocks_have_v10_trigger(&f.blocks))
         || globals.iter().any(|g| instrs_have_v10_trigger(&g.init));
 
@@ -271,10 +270,11 @@ fn instrs_have_newmap(instrs: &[MirInstr]) -> bool {
 }
 
 /// Whether any instruction in these blocks is a v10 content-driven
-/// trigger (0.1.0 A-T11, PLAN §2): the set is `MapSet` / `TupleNew` /
-/// `ChanClose` / `Select`; `MapSet` landed with B-T05/B-T06 (`ChanClose` /
-/// `Select` join this set in D-T07 with their bytecode encoding, D-T06 added
-/// only the MIR variants). The set mirrors `fleen-verify`'s `V10_OPCODES` gate
+/// trigger (0.1.0 A-T11/D-T07, PLAN §2): the full set is `MapSet` /
+/// `MapSetGlobal` / `TupleNew` / `TupleGet` / `TupleIs` / `TuplePayload` /
+/// `ChanClose` / `Select` (`ChanClose` / `Select` join with their bytecode
+/// encoding in D-T07; D-T06 added only the MIR variants). The set mirrors
+/// `fleen-verify`'s `V10_OPCODES` gate
 /// (A-T15 review). Shared by the
 /// function-body scan and the global-initializer scan; structural over
 /// the MIR, never a byte scan of the stream.
@@ -294,6 +294,8 @@ fn is_v10_trigger(kind: &MirInstrKind) -> bool {
             | MirInstrKind::TupleGet
             | MirInstrKind::TupleIs
             | MirInstrKind::TuplePayload(_)
+            | MirInstrKind::ChanClose(_)
+            | MirInstrKind::Select(_)
     )
 }
 

@@ -66,6 +66,17 @@ pub enum VerifyError {
         pc: usize,
         n: u16,
     },
+    /// `ChanClose`'s `u8 payload_is_unit` operand is neither 0 nor 1
+    /// (0.1.0 D-T07, D36 §1 / BYTECODE.md §5.24).
+    ChanClosePayloadIsUnitInvalid {
+        pc: usize,
+        flag: u8,
+    },
+    /// `Select`'s `u16 n` arm-count operand is 0 (0.1.0 D-T07,
+    /// BYTECODE.md §5.25 — there must be at least one `when` arm).
+    SelectArmCountZero {
+        pc: usize,
+    },
     /// Two control-flow predecessors disagree on stack depth.
     StackDepthMismatch {
         pc: usize,
@@ -232,6 +243,15 @@ impl std::fmt::Display for VerifyError {
                     "TupleNew at pc {pc} has arity {n}, below the minimum 2 (there is no one-tuple)"
                 )
             }
+            Self::ChanClosePayloadIsUnitInvalid { pc, flag } => {
+                write!(
+                    f,
+                    "ChanClose at pc {pc} has payload_is_unit {flag}, expected 0 or 1"
+                )
+            }
+            Self::SelectArmCountZero { pc } => {
+                write!(f, "Select at pc {pc} has 0 arms, minimum is 1")
+            }
             Self::StackDepthMismatch {
                 pc,
                 expected,
@@ -341,6 +361,12 @@ pub struct Decoded {
     pub len: usize,
 }
 
+fn u8_at(code: &[u8], pc: usize) -> Result<u8, VerifyError> {
+    code.get(pc + 1)
+        .copied()
+        .ok_or(VerifyError::TruncatedInstruction { pc })
+}
+
 fn u16_at(code: &[u8], pc: usize) -> Result<u16, VerifyError> {
     if pc + 2 > code.len() {
         return Err(VerifyError::TruncatedInstruction { pc });
@@ -412,9 +438,9 @@ pub fn slot_index(code: &[u8], d: &Decoded) -> Result<u16, VerifyError> {
     u16_at(code, d.pc + 1)
 }
 /// The `u16` operand of an instruction whose number names no table slot —
-/// `TupleNew`'s arity, for example (0.1.0 A-T11, BYTECODE.md §5.21). The
-/// reader is the same width as the index readers above; the name states
-/// what the number means at the use site.
+/// `TupleNew`'s arity, for example (0.1.0 A-T11, BYTECODE.md §5.21), or
+/// `Select`'s arm count (D-T07). The reader is the same width as the index
+/// readers above; the name states what the number means at the use site.
 pub fn u16_operand(code: &[u8], d: &Decoded) -> Result<u16, VerifyError> {
     u16_at(code, d.pc + 1)
 }
@@ -425,17 +451,13 @@ pub fn jump_target(code: &[u8], d: &Decoded) -> Result<usize, VerifyError> {
     Ok(u16_at(code, d.pc + 1)? as usize)
 }
 pub fn call_value_argc(code: &[u8], d: &Decoded) -> Result<u8, VerifyError> {
-    code.get(d.pc + 1)
-        .copied()
-        .ok_or(VerifyError::TruncatedInstruction { pc: d.pc })
+    u8_at(code, d.pc)
 }
 
 /// The `u8 k` operand of `PartialApply` — the number of arguments applied
 /// at the partial-application site (0.0.8 T07, BYTECODE.md §5.18).
 pub fn partial_apply_k(code: &[u8], d: &Decoded) -> Result<u8, VerifyError> {
-    code.get(d.pc + 1)
-        .copied()
-        .ok_or(VerifyError::TruncatedInstruction { pc: d.pc })
+    u8_at(code, d.pc)
 }
 
 /// Jump targets of an instruction (absolute byte offsets).
@@ -637,6 +659,16 @@ pub fn stack_effect(code: &[u8], d: &Decoded, module: &Module) -> Result<(i64, i
         Opcode::ChannelRecv => (0, 1),
         // `ChannelSplit`: ch → ch2 (Δ0, min 1).
         Opcode::ChannelSplit => (0, 1),
+        // 0.1.0 D-T07: channel close / select (v10, 0xCF–0xD0; §5.24–§5.25).
+        // `ChanClose`: ch → unit (Δ0, min 1); its u8 operand is a static
+        // discriminant and does not affect the stack shape.
+        Opcode::ChanClose => (0, 1),
+        // `Select`: ch₁…chₙ → tag (Δ 1 - n, min n), with `n ≥ 1` enforced
+        // by the operand pass so `1 - n` can never be positive.
+        Opcode::Select => {
+            let n = u16_operand(code, d)? as i64;
+            (1 - n, n)
+        }
         // 0.0.5 T05: pointers (BYTECODE v5, 0xC8–0xCA).
         // `AddrOf`: → ptr (Δ+1, min 0).
         Opcode::AddrOf => (1, 0),
@@ -696,18 +728,21 @@ fn walk_function(
         // inside an earlier gate's range.
         Only(&'static [Opcode]),
     }
-    // The v10 block. Boards B/D own `MapSet` / `MapSetGlobal` / `ChanClose` /
-    // `Select`: `MapSet` (0xA6) and `MapSetGlobal` (0xAB) land with B-T05;
-    // `ChanClose` (0xCF) / `Select` (0xD0) sit above `V8_OPCODE_BASE` (0xCE),
-    // where no base byte separates them from v8's `PartialApply`, so they join
-    // the list with D-T07 instead of getting a range gate.
-    const V10_OPCODES: [Opcode; 6] = [
+    // The v10 block, mirroring `codegen::is_v10_trigger` (A-T15). Boards B/D
+    // own `MapSet` / `MapSetGlobal` / `ChanClose` / `Select`: `MapSet` (0xA6)
+    // and `MapSetGlobal` (0xAB) landed with B-T05; `ChanClose` (0xCF) /
+    // `Select` (0xD0) sit above `V8_OPCODE_BASE` (0xCE), where no base byte
+    // separates them from v8's `PartialApply`, so they join the list with
+    // D-T07 instead of getting a range gate.
+    const V10_OPCODES: [Opcode; 8] = [
         Opcode::MapSet,
         Opcode::MapSetGlobal,
         Opcode::TupleNew,
         Opcode::TupleGet,
         Opcode::TupleIs,
         Opcode::TuplePayload,
+        Opcode::ChanClose,
+        Opcode::Select,
     ];
     // The fn-pointer tuple trips clippy's type-complexity lint; the shape is
     // intentional (one entry per gated version), so the lint is allowed here
@@ -787,6 +822,23 @@ fn walk_function(
                 let n = u16_operand(code, d)?;
                 if n < 2 {
                     return Err(VerifyError::TupleArityBelowTwo { pc: d.pc, n });
+                }
+            }
+            Opcode::ChanClose => {
+                // D36 §1 / BYTECODE §5.24: the static `payload_is_unit`
+                // discriminant is a boolean encoded as 0 or 1.
+                let flag = u8_at(code, d.pc)?;
+                if flag > 1 {
+                    return Err(VerifyError::ChanClosePayloadIsUnitInvalid { pc: d.pc, flag });
+                }
+            }
+            Opcode::Select => {
+                // BYTECODE §5.25: `select {}` is a parse error, so forged
+                // bytecode must not slip through with `n = 0`. The stack-
+                // effect pass independently checks the `min n` depth.
+                let n = u16_operand(code, d)?;
+                if n == 0 {
+                    return Err(VerifyError::SelectArmCountZero { pc: d.pc });
                 }
             }
             Opcode::Const => {

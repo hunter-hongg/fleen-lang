@@ -856,7 +856,11 @@ the existing range-comparison pattern (0.0.11 §8 precedent):
   `TuplePayload` in a v1–v9 module → `V10OpcodeInV1V2V3V4V5V6V7V8V9Module`
   (the `0xA6–0xAB` block sits inside the v2 range, so a range gate cannot
   express it — the membership set is explicit).
-- `ChanClose` / `Select` in a v1–v9 module → same.
+- `ChanClose` / `Select` (`0xCF` / `0xD0`, above `V8_OPCODE_BASE`) also join
+  the v10 membership set: v8–v9 reject them with
+  `V10OpcodeInV1V2V3V4V5V6V7V8V9Module`, while v1–v7 trip the ascending
+  v2–v8 range gates first (`V2OpcodeInV1Module` …
+  `V8OpcodeInV1V2V3V4V5V6V7Module`, BYTECODE §8 as-built order).
 
 `Select` verify additionally checks the arm count operand `n ≥ 1` and the
 stack shape (`pops n channels, pushes 1 int`). `TupleNew` verify checks

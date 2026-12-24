@@ -1343,6 +1343,8 @@ The stack-depth analysis is based on a static table (`n` is the operand count):
 | `TupleGet` | −1 (`t i → v`) | 2 |
 | `TupleIs` | 0 (`t → t`) | 1 |
 | `TuplePayload(index)` | 0 (`t → v`) | 1 |
+| `ChanClose` | 0 (`ch → unit`) | 1 |
+| `Select(n)` | `1 − n` (`ch₁…chₙ → int tag`) | n |
 | `Return` | treated as a path terminator | 1 (the return value is on the stack top) |
 
 > **U07 erratum**: `AllocBox`'s net effect is **0** (`v → b`: the value is replaced by the box),

@@ -165,6 +165,9 @@ impl Encoder {
             MirInstrKind::TupleNew(n) => self.emit_u16(*n),
             MirInstrKind::TuplePayload(idx) => self.emit_u16(*idx),
             MirInstrKind::MapSetGlobal(gid) => self.emit_u16(*gid),
+            // 0.1.0 D-T07 (§5.24–§5.25): `u8` 0/1 discriminant, `u16` arm count.
+            MirInstrKind::ChanClose(payload_is_unit) => self.emit_u8(u8::from(*payload_is_unit)),
+            MirInstrKind::Select(n) => self.emit_u16(*n),
             _ => {}
         }
         let written = self.code.len() - before;
@@ -321,16 +324,10 @@ fn mir_opcode(kind: &MirInstrKind) -> Result<Opcode, CodegenError> {
         MirInstrKind::TupleGet => Opcode::TupleGet,
         MirInstrKind::TupleIs => Opcode::TupleIs,
         MirInstrKind::TuplePayload(_) => Opcode::TuplePayload,
-        // 0.1.0 board D (D-T06): the MIR `ChanClose` / `Select` instructions
-        // are lowered, but their bytecode opcodes (0xCF / 0xD0, v10) land in
-        // D-T07. Rejecting here keeps codegen total and makes the staging
-        // gate loud instead of mis-encoding (the A-T10 precedent).
-        MirInstrKind::ChanClose(_) | MirInstrKind::Select(_) => {
-            return Err(CodegenError {
-                message: "channel close / select opcodes (ChanClose/Select) land in D-T07"
-                    .to_string(),
-            });
-        }
+        // 0.1.0 D-T07: channel close / select encode as 0xCF / 0xD0
+        // (content-driven v10 triggers, BYTECODE.md §5.24–§5.25).
+        MirInstrKind::ChanClose(_) => Opcode::ChanClose,
+        MirInstrKind::Select(_) => Opcode::Select,
     };
     Ok(op)
 }

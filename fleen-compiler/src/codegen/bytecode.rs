@@ -447,6 +447,19 @@ pub enum Opcode {
     /// driven version: its presence in a module lifts the module to v8
     /// (D13); captures are runtime-only and never serialized (D14).
     PartialApply = 0xCE,
+    // 0xCF–0xD0 channel close / select (0.1.0 D-T07, bytecode v10).
+    /// Close the channel on top and push `unit`: ch → unit (Δ0, min 1).
+    /// Operand `u8 payload_is_unit` (`1` = unit payload, `0` = non-unit;
+    /// D36 §1 / BYTECODE.md §5.24) lets the VM distinguish a closed-drained
+    /// `unit` EOF from the `RecvOnClosedChannelTypeMismatch` backstop without
+    /// touching v1–v9 `ChannelRecv`. Content-driven v10 trigger.
+    ChanClose = 0xCF,
+    /// Pop `n` channels (arm 0 deepest) and push the ready arm's `int` tag
+    /// (0-based), `-1` for `otherwise`, or suspend in the VM when no arm is
+    /// ready and there is no `otherwise`: ch₁…chₙ → tag (Δ 1 - n, min n).
+    /// Operand `u16 n` (`n ≥ 1`; BYTECODE.md §5.25). Content-driven v10
+    /// trigger.
+    Select = 0xD0,
     // 0xAF map instruction (0.0.11 T05, bytecode v9).
     /// Construct a map value: k₁ v₁ … kₙ vₙ → m. Operand `u16 n` — the
     /// number of key/value pairs (pops `2n` values, pushes one map).
@@ -543,6 +556,10 @@ impl Opcode {
             Opcode::TupleNew | Opcode::TuplePayload => 2,
             // 0.1.0 board B: `MapSetGlobal` carries the global id.
             Opcode::MapSetGlobal => 2,
+            // 0.1.0 D-T07 (§5.24–§5.25): `ChanClose` carries the u8
+            // `payload_is_unit` discriminant; `Select` the u16 arm count.
+            Opcode::ChanClose => 1,
+            Opcode::Select => 2,
             _ => 0,
         }
     }
@@ -642,6 +659,9 @@ impl Opcode {
             0xCD => Opcode::EnumPayload,
             // 0.0.8 (v8): partial application (T07).
             0xCE => Opcode::PartialApply,
+            // 0.1.0 (v10): channel close / select (D-T07).
+            0xCF => Opcode::ChanClose,
+            0xD0 => Opcode::Select,
             0xAF => Opcode::NewMap,
             _ => return None,
         })

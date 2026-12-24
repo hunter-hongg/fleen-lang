@@ -2601,37 +2601,243 @@ fn operand_bytes_0xcf_and_0xd0_decode_as_operands_not_opcodes() {
     assert_eq!(code[1], 0xCF);
 }
 
+// ---------------- 0.1.0 D-T07: ChanClose / Select decode + verify --------
+
+/// A v10 module (the content-driven version emitted when a v10 opcode was
+/// encoded; BYTECODE.md §2 / §9).
+fn v10_module(
+    constants: Vec<Const>,
+    functions: Vec<Func>,
+    globals: Vec<Global>,
+    entry: u32,
+) -> Module {
+    Module {
+        version: 10,
+        ..module(constants, functions, globals, entry)
+    }
+}
+
+fn v10_code(code: Vec<u8>) -> Module {
+    v10_module(
+        vec![Const::Str("main".into())],
+        vec![func(ConstId(0), 0, 0, code)],
+        vec![],
+        0,
+    )
+}
+
 #[test]
-fn a_0xcf_byte_on_an_instruction_boundary_is_a_bad_opcode() {
-    // The complement: 0xCF / 0xD0 are *unallocated*, so when the decode walk
-    // does land on one (a real boundary, not operand data) the module is
-    // rejected as `BadOpcode` today — the decoder says out loud that the
-    // slots are free.
-    //
-    // Unlike the neighbouring `0xD1–0xDF` bytes, these two have a named
-    // owner, so pinning the current state is a deliberate, temporary pin:
-    // **D-T07 replaces this test** with the `ChanClose` / `Select` decode
-    // case when it allocates the bytes. `0xD1–0xDF` is left unpinned for the
-    // opposite reason — no card owns it, and a pin would have to be edited
-    // the day one is legitimately taken, with no card to say so.
-    let m = module(
+fn dt07_chan_close_and_select_decode_and_verify_in_v10() {
+    // D-T02's "unallocated" pin is replaced: on an instruction boundary
+    // 0xCF / 0xD0 now decode to ChanClose / Select with their operand widths,
+    // and verify checks their stack shapes (§5.24–§5.25, §8).
+    let code = vec![
+        UNIT, // stands in for a channel handle (verify checks depth only)
+        Opcode::ChanClose as u8,
+        1, // payload_is_unit = 1 (channel<unit>)
+        POP,
+        UNIT,
+        Opcode::ChanClose as u8,
+        0, // payload_is_unit = 0 (non-unit payload)
+        POP,
+        Opcode::LoadLocal as u8,
+        0,
+        0,
+        Opcode::LoadLocal as u8,
+        1,
+        0,
+        Opcode::Select as u8,
+        2,
+        0, // n = 2; pops 2 channels, pushes int tag
+        POP,
+        UNIT,
+        RETURN,
+    ];
+    assert_eq!(verify::decode(&code, 1).unwrap().opcode, Opcode::ChanClose);
+    assert_eq!(verify::decode(&code, 1).unwrap().len, 2);
+    assert_eq!(verify::decode(&code, 14).unwrap().opcode, Opcode::Select);
+    assert_eq!(verify::decode(&code, 14).unwrap().len, 3);
+    let m = v10_module(
         vec![Const::Str("main".into())],
-        vec![func(ConstId(0), 0, 0, vec![0xCF, UNIT, RETURN])],
+        vec![func(ConstId(0), 0, 2, code)],
         vec![],
         0,
     );
-    match verify::verify(&m) {
-        Err(VerifyError::BadOpcode { pc: 0, byte: 0xCF }) => {}
-        other => panic!("expected BadOpcode for 0xCF, got {other:?}"),
+    assert_eq!(verify::verify(&m), Ok(()));
+    // flnc round trip keeps the decoded shape.
+    let bytes = to_bytes(&m);
+    assert_eq!(from_bytes(&bytes), Ok(m));
+}
+
+#[test]
+fn dt07_chan_close_and_select_rejected_in_v1_to_v9_modules() {
+    for version in 1..=9 {
+        for (opcode, operand) in [
+            (Opcode::ChanClose, vec![0u8, 1]),
+            (Opcode::Select, vec![1, 0]),
+        ] {
+            let mut code = vec![opcode as u8];
+            code.extend_from_slice(&operand);
+            code.extend_from_slice(&[POP, UNIT, RETURN]);
+            let m = Module {
+                version,
+                ..module(
+                    vec![Const::Str("main".into())],
+                    vec![func(ConstId(0), 0, 0, code)],
+                    vec![],
+                    0,
+                )
+            };
+            let err = verify::verify(&m).expect_err("v10 opcode in v1–v9 module");
+            if version >= 8 {
+                // 0xCF / 0xD0 sit above V8_OPCODE_BASE, so no range gate
+                // catches them in v8/v9 — the V10 set gate must.
+                assert_eq!(
+                    err,
+                    VerifyError::V10OpcodeInV1V2V3V4V5V6V7V8V9Module {
+                        pc: 0,
+                        byte: opcode as u8
+                    },
+                    "version {version}, opcode {opcode:?}"
+                );
+            } else {
+                // Ascending gate order: the first gate whose minimum version
+                // exceeds this module fires before the V10 membership gate.
+                let expected = match version {
+                    1 => VerifyError::V2OpcodeInV1Module {
+                        pc: 0,
+                        byte: opcode as u8,
+                    },
+                    2 => VerifyError::V3OpcodeInV1V2Module {
+                        pc: 0,
+                        byte: opcode as u8,
+                    },
+                    3 => VerifyError::V4OpcodeInV1V2V3Module {
+                        pc: 0,
+                        byte: opcode as u8,
+                    },
+                    4 => VerifyError::V5OpcodeInV1V2V3V4Module {
+                        pc: 0,
+                        byte: opcode as u8,
+                    },
+                    5 => VerifyError::V6OpcodeInV1V2V3V4V5Module {
+                        pc: 0,
+                        byte: opcode as u8,
+                    },
+                    _ => VerifyError::V8OpcodeInV1V2V3V4V5V6V7Module {
+                        pc: 0,
+                        byte: opcode as u8,
+                    },
+                };
+                assert_eq!(err, expected, "version {version}, opcode {opcode:?}");
+            }
+        }
     }
-    let m = module(
-        vec![Const::Str("main".into())],
-        vec![func(ConstId(0), 0, 0, vec![0xD0, UNIT, RETURN])],
-        vec![],
-        0,
+}
+
+#[test]
+fn dt07_operand_validation_for_chan_close_and_select() {
+    // `ChanClose`'s u8 `payload_is_unit` is a boolean discriminant (D36 §1).
+    for bad in [2u8, 0xFF] {
+        let m = v10_code(vec![Opcode::ChanClose as u8, bad, POP, UNIT, RETURN]);
+        assert_eq!(
+            verify::verify(&m),
+            Err(VerifyError::ChanClosePayloadIsUnitInvalid { pc: 0, flag: bad })
+        );
+    }
+    // `Select` requires n ≥ 1 (there is no empty select).
+    let m = v10_code(vec![Opcode::Select as u8, 0, 0, POP, UNIT, RETURN]);
+    assert_eq!(
+        verify::verify(&m),
+        Err(VerifyError::SelectArmCountZero { pc: 0 })
     );
-    match verify::verify(&m) {
-        Err(VerifyError::BadOpcode { pc: 0, byte: 0xD0 }) => {}
-        other => panic!("expected BadOpcode for 0xD0, got {other:?}"),
+    // Truncated operands are rejected as `TruncatedInstruction`.
+    for code in [vec![Opcode::ChanClose as u8], vec![Opcode::Select as u8, 1]] {
+        let m = v10_code(code);
+        assert_eq!(
+            verify::verify(&m),
+            Err(VerifyError::TruncatedInstruction { pc: 0 })
+        );
     }
+}
+
+#[test]
+fn dt07_stack_shape_checks_for_chan_close_and_select() {
+    // `ChanClose`: ch → unit (min 1).
+    let m = v10_code(vec![Opcode::ChanClose as u8, 0, RETURN]);
+    assert_eq!(
+        verify::verify(&m),
+        Err(VerifyError::StackUnderflow {
+            pc: 0,
+            needed: 1,
+            actual: 0
+        })
+    );
+    // `Select` with n = 2 needs 2 channels on the stack (min 2).
+    let m = v10_code(vec![UNIT, Opcode::Select as u8, 2, 0, RETURN]);
+    assert_eq!(
+        verify::verify(&m),
+        Err(VerifyError::StackUnderflow {
+            pc: 1,
+            needed: 2,
+            actual: 1
+        })
+    );
+    // `Select` delta is 1 - n: with 3 stack items before Select(2), Return
+    // sees 2 items instead of 1.
+    let m = v10_code(vec![UNIT, UNIT, UNIT, Opcode::Select as u8, 2, 0, RETURN]);
+    assert_eq!(
+        verify::verify(&m),
+        Err(VerifyError::ReturnDepthWrong { pc: 6, depth: 2 })
+    );
+}
+
+#[test]
+fn dt07_compile_close_and_select_sources_verify_end_to_end() {
+    // First full lower → codegen → decode → verify coverage for board D's
+    // emitted bytecode (D-T06 only checked MIR-level stack consistency).
+    let select_src = r#"
+func f(a: channel<int>, b: channel<int>, c: bool): int {
+    r = 0;
+    if select { when a { } otherwise { } } == 0 { r = 1; } else { r = 2; };
+    while select { when b { } otherwise { } } != 1 { r = r + 1; };
+    r
+}
+
+func g(a: channel<int>, c: bool): bool {
+    select { when a { } otherwise { } } == 0 and c
+}
+
+func main(): int {
+    ch = channel<int>(1);
+    select { when ch { } };
+    0
+}
+"#;
+    let m = fleen_compiler::compile(select_src).expect("compile");
+    assert_eq!(m.version, 10);
+    assert!(
+        m.functions
+            .iter()
+            .any(|f| f.code.contains(&(Opcode::Select as u8)))
+    );
+    verify::verify(&m).expect("select program verifies");
+
+    let close_src = r#"
+import std.concurrent;
+func main() {
+    ch = channel<int>(1);
+    std.concurrent.close(ch);
+    ch2 = channel<unit>(1);
+    std.concurrent.close(ch2);
+}
+"#;
+    let m = fleen_compiler::compile(close_src).expect("compile");
+    assert_eq!(m.version, 10);
+    assert!(
+        m.functions
+            .iter()
+            .any(|f| f.code.contains(&(Opcode::ChanClose as u8)))
+    );
+    verify::verify(&m).expect("close program verifies");
 }

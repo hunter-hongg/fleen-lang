@@ -3143,6 +3143,12 @@ impl Vm {
                     _ => return Err(RuntimeErrorKind::StackShape),
                 }
             }
+            // 0.1.0 D-T07: `ChanClose` (0xCF) / `Select` (0xD0) are encoded
+            // and verified by this card; their execution lands in D-T08.
+            // These are known opcodes, so report `Unimplemented` (the
+            // existing staged-opcode error) rather than `InvalidOpcode`.
+            Opcode::ChanClose => return Err(RuntimeErrorKind::Unimplemented("ChanClose")),
+            Opcode::Select => return Err(RuntimeErrorKind::Unimplemented("Select")),
         }
         self.frames
             .last_mut()

@@ -4610,9 +4610,9 @@ func g(a: channel<int>, c: bool): bool {
 }
 
 #[test]
-fn dt06_chan_close_and_select_hit_the_d_t07_codegen_staging_gate() {
-    // Each MIR kind on its own must be rejected by `mir_opcode` until D-T07
-    // assigns the `Opcode` encoding — never silently mis-encoded.
+fn dt07_chan_close_and_select_encode_to_v10() {
+    // D-T06's staging gate is replaced by D-T07's real encoding: each lower
+    // path on its own produces a v10 module with its opcode and operand.
     let close_src = r#"
 import std.concurrent;
 func main() {
@@ -4621,11 +4621,14 @@ func main() {
 }
 "#;
     let close_mir = lower_src_with_std(close_src);
-    let err = crate::codegen::codegen(close_mir).expect_err("close encoding is D-T07's");
+    let close_module = crate::codegen::codegen(close_mir).expect("close codegen");
+    assert_eq!(close_module.version, crate::codegen::MODULE_VERSION_V10);
     assert!(
-        err.message.contains("D-T07"),
-        "staging gate names D-T07, got: {}",
-        err.message
+        close_module
+            .functions
+            .iter()
+            .any(|f| f.code.contains(&(crate::codegen::Opcode::ChanClose as u8))),
+        "close must encode ChanClose (0xCF)"
     );
 
     let select_src = r#"
@@ -4635,10 +4638,13 @@ func main() {
 }
 "#;
     let select_mir = lower_src(select_src);
-    let err = crate::codegen::codegen(select_mir).expect_err("select encoding is D-T07's");
+    let select_module = crate::codegen::codegen(select_mir).expect("select codegen");
+    assert_eq!(select_module.version, crate::codegen::MODULE_VERSION_V10);
     assert!(
-        err.message.contains("D-T07"),
-        "staging gate names D-T07, got: {}",
-        err.message
+        select_module
+            .functions
+            .iter()
+            .any(|f| f.code.contains(&(crate::codegen::Opcode::Select as u8))),
+        "select must encode Select (0xD0)"
     );
 }

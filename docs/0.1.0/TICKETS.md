@@ -52,7 +52,9 @@
 > static `payload_is_unit` flag; `Select(n)` followed by a tag-dispatch
 > chain over physically adjacent arm blocks converging on `merge` with the
 > tag on stack, no MIR `Suspend`, and a loud D-T07 codegen staging gate);
-> D-T07 is the next card.
+> D-T07 is complete (`ChanClose` 0xCF / `Select` 0xD0 encoding, operand and
+> stack-shape verification, v1–v9 rejection, and the v10 trigger set); D-T08
+> is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2671,13 +2673,13 @@ the pin, not the work).
 
 ### D-T07 — Bytecode v10: `ChanClose` + `Select` + verify
 
-- [ ] `ChanClose` **`0xCF`**: stack `ch → unit`. Verify checks the stack
+- [x] `ChanClose` **`0xCF`**: stack `ch → unit`. Verify checks the stack
       shape.
-- [ ] `Select` **`0xD0`**: operand `u16 n`, then `n` channel operands are
+- [x] `Select` **`0xD0`**: operand `u16 n`, then `n` channel operands are
       popped (`−n+1`); pushes the `int` tag. Verify checks `n ≥ 1` and the
       stack shape.
-- [ ] Both are rejected in v1–v9 modules (`OpcodeNotAllowedInVersion`).
-- [ ] The v10 content-driven trigger set includes both (PLAN §2).
+- [x] Both are rejected in v1–v9 modules (`OpcodeNotAllowedInVersion`).
+- [x] The v10 content-driven trigger set includes both (PLAN §2).
 
 > **Added by D-T01** (D36 §1): `ChanClose` carries an added operand — a
 > `u8 payload_is_unit` boolean discriminant (`0`/`1`, `verify` validates
@@ -2705,6 +2707,36 @@ the pin, not the work).
 > - Verify: `V10_OPCODES` membership (v1–v9 rejection), `ChanClose` operand
 >   `0`/`1` + `pops 1, pushes 1`, `Select` `n ≥ 1` + `pops n, pushes 1`
 >   (BYTECODE §5.24–§5.25, §8).
+
+> **As-built (2026-12-24)**: `Opcode::ChanClose = 0xCF` (`operand_len = 1`,
+> `u8 payload_is_unit` emitted as `u8::from(bool)`) and `Opcode::Select =
+> 0xD0` (`operand_len = 2`, `u16 n`) were added to `from_byte`; `mir_opcode`
+> replaced D-T06's loud staging gate with the two variants. `codegen::mod::is_v10_trigger`
+> gained `ChanClose(_)` / `Select(_)` in the same commit as `fleen-verify`'s
+> `V10_OPCODES` (now 8 members, A-T15 symmetry); v1–v7 trip the ascending V8
+> range gate first, v8–v9 the V10 membership gate. Verify's new errors are
+> `ChanClosePayloadIsUnitInvalid { pc, flag }` and `SelectArmCountZero { pc }`
+> (with a private `u8_at` helper alongside `u16_at`), and `stack_effect` is
+> `(0, 1)` for `ChanClose` and `(1 - n, n)` for `Select`. `fleen-vm`'s
+> exhaustive dispatch gained a loud `Unimplemented("ChanClose")` /
+> `Unimplemented("Select")` staging arm — execution is D-T08.
+> All five staged pins were inverted/replaced: `chan_close_and_select_slots_are_allocated_to_0xcf_and_0xd0`,
+> the `0xCF` assertions in the v6/v8 numbering tests,
+> `dt07_chan_close_and_select_encode_to_v10`, and D-T02's verify boundary
+> pin (now six verify tests covering decode, v1–v9 rejection, operand
+> validation, stack shape, and full source→bytecode→verify for close/select).
+> `cargo fmt -- --check`, `cargo clippy --workspace --all-targets -- -D
+> warnings`, `cargo test --workspace` (all suites 0 failed), and `cargo doc
+> --no-deps` all pass; flag-off `.flnc` byte-identity snapshot unchanged.
+>
+> **Review fold (2026-12-24)**: folded both review axes — deduplicated the u8
+> operand readers behind `u8_at` and removed the redundant `u8_operand`
+> wrapper; collapsed the repeated `v10_module` test boilerplate into
+> `v10_code` and dropped `compile_src` in favour of `fleen_compiler::compile`;
+> switched the VM staging arm from `InvalidOpcode` (which means an unknown
+> byte) to `RuntimeErrorKind::Unimplemented`; added the `ChanClose` / `Select`
+> rows to BYTECODE §8's Δdepth table; and reconciled PLAN §2 with BYTECODE §8's
+> ascending range-gate order for v1–v7 rejection of `0xCF` / `0xD0`.
 
 ### D-T08 — VM: closed-channel state, EOF sentinel, `SendOnClosedChannel`
 

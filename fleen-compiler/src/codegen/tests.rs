@@ -277,6 +277,9 @@ fn all_instructions_encode_with_expected_opcode_and_width() {
             Opcode::EnumPayload,
             4,
         ),
+        // 0.1.0 D-T07: channel close / select (v10, 0xCF–0xD0).
+        (instr(MirInstrKind::ChanClose(false)), Opcode::ChanClose, 1),
+        (instr(MirInstrKind::Select(2)), Opcode::Select, 2),
     ];
     for (instr, expected_op, operand_len) in cases {
         let f = main_func(vec![MirBlock {
@@ -1452,14 +1455,14 @@ func main(): int {
 #[test]
 fn enum_opcode_numbers_lock_the_v6_range() {
     // The three enum instructions own 0xCB–0xCD and nothing else; the v8
-    // group starts at 0xCE (0.0.8 T07) and 0xCF stays unallocated
+    // group starts at 0xCE (0.0.8 T07) and 0xCF belongs to D-T07's v10 pair
     // (BYTECODE §10 append-only rule).
     assert_eq!(Opcode::EnumNew as u8, 0xCB);
     assert_eq!(Opcode::EnumIs as u8, 0xCC);
     assert_eq!(Opcode::EnumPayload as u8, 0xCD);
     assert_eq!(V6_OPCODE_BASE, 0xCB);
     assert_eq!(Opcode::from_byte(0xCE), Some(Opcode::PartialApply));
-    assert_eq!(Opcode::from_byte(0xCF), None);
+    assert_eq!(Opcode::from_byte(0xCF), Some(Opcode::ChanClose));
     for op in [Opcode::EnumNew, Opcode::EnumIs, Opcode::EnumPayload] {
         assert_eq!(Opcode::from_byte(op as u8), Some(op));
     }
@@ -1475,11 +1478,14 @@ fn enum_opcode_numbers_lock_the_v6_range() {
 #[test]
 fn partial_apply_opcode_numbers_lock_the_v8_range() {
     // `PartialApply` owns the first slot of the reserved 0xCE–0xDF group
-    // (BYTECODE §4.2); the rest of the group stays unallocated.
+    // (BYTECODE §4.2); 0xCF–0xD0 are D-T07's v10 pair, and 0xD1–0xDF stay
+    // unallocated.
     assert_eq!(Opcode::PartialApply as u8, 0xCE);
     assert_eq!(V8_OPCODE_BASE, 0xCE);
     assert_eq!(Opcode::from_byte(0xCE), Some(Opcode::PartialApply));
-    assert_eq!(Opcode::from_byte(0xCF), None);
+    assert_eq!(Opcode::from_byte(0xCF), Some(Opcode::ChanClose));
+    assert_eq!(Opcode::from_byte(0xD0), Some(Opcode::Select));
+    assert_eq!(Opcode::from_byte(0xD1), None);
     // Operand width (PLAN D13): one `u8 k` — the applied-argument count.
     assert_eq!(Opcode::PartialApply.operand_len(), 1);
 }
@@ -2057,32 +2063,58 @@ fn reader_accepts_every_version_one_through_ten() {
     }
 }
 
-// ------------------- 0.1.0 D-T02: 0xCF / 0xD0 stay free -------------------
+// ---------------- 0.1.0 D-T07: 0xCF / 0xD0 are allocated ----------------
 
 #[test]
-fn chan_close_and_select_slots_are_unallocated() {
-    // D-T02 bullet 1 (code side): `ChanClose` takes 0xCF and `Select` 0xD0.
-    // BYTECODE §4.2 gives the pair its own row — `0xCF–0xD0  channel close /
-    // select` — so they are reserved *for board D*, not part of a blanket
-    // reserved block. `from_byte` is the authority the reader and the VM
-    // call; it returns `None` for both today, so board D is claiming two
-    // genuinely free slots and the test fails the moment either byte is
-    // taken by something else.
-    assert_eq!(
-        Opcode::from_byte(0xCF),
-        None,
-        "0xCF must be free for ChanClose"
-    );
-    assert_eq!(
-        Opcode::from_byte(0xD0),
-        None,
-        "0xD0 must be free for Select"
-    );
-    // 0xCE — the one allocated byte of the 0xCE–0xDF block — is still
-    // `PartialApply`, so the two new slots sit *beside* the v8 opcode
-    // rather than on it.
+fn chan_close_and_select_slots_are_allocated_to_0xcf_and_0xd0() {
+    // D-T02 reserved 0xCF / 0xD0 for board D and D-T07 claims them:
+    // BYTECODE §4.2's `0xCF–0xD0  channel close / select` row, §5.24–§5.25.
+    // `from_byte` is the authority the reader and the VM call, and
+    // `operand_len` is what `decode`/`stack_effect` rely on.
+    assert_eq!(Opcode::ChanClose as u8, 0xCF);
+    assert_eq!(Opcode::Select as u8, 0xD0);
+    assert_eq!(Opcode::from_byte(0xCF), Some(Opcode::ChanClose));
+    assert_eq!(Opcode::from_byte(0xD0), Some(Opcode::Select));
+    assert_eq!(Opcode::ChanClose.operand_len(), 1); // u8 payload_is_unit
+    assert_eq!(Opcode::Select.operand_len(), 2); // u16 n
+    // 0xCE — the v8 byte — is untouched, and 0xD1–0xDF remain reserved.
     assert_eq!(Opcode::from_byte(0xCE), Some(Opcode::PartialApply));
     assert_eq!(Opcode::PartialApply as u8, V8_OPCODE_BASE);
+    assert_eq!(Opcode::from_byte(0xD1), None);
+}
+
+#[test]
+fn chan_close_and_select_encode_operands_and_lift_to_v10() {
+    // D-T07: `ChanClose(bool)` → `0xCF u8(0|1)` and `Select(u16 n)` →
+    // `0xD0 u16 n`, and either one alone lifts the module to v10
+    // (content-driven, A-T15 symmetry with `fleen-verify::V10_OPCODES`).
+    let enc = |kind| {
+        let f = main_func(vec![MirBlock {
+            id: BlockId(0),
+            instrs: vec![instr(kind), instr(MirInstrKind::Pop)],
+            terminator: Terminator::Return,
+        }]);
+        codegen(Mir {
+            structs: Vec::new(),
+            enums: Vec::new(),
+            funcs: vec![f],
+            globals: vec![],
+        })
+        .expect("codegen")
+    };
+    let unit_close = enc(MirInstrKind::ChanClose(true));
+    assert_eq!(unit_close.version, MODULE_VERSION_V10);
+    assert_eq!(&unit_close.functions[0].code[..3], &[0xCF, 0x01, 0x04]);
+    assert_eq!(from_bytes(&to_bytes(&unit_close)), Ok(unit_close.clone()));
+
+    let non_unit_close = enc(MirInstrKind::ChanClose(false));
+    assert_eq!(non_unit_close.version, MODULE_VERSION_V10);
+    assert_eq!(&non_unit_close.functions[0].code[..3], &[0xCF, 0x00, 0x04]);
+
+    let select = enc(MirInstrKind::Select(0x0103));
+    assert_eq!(select.version, MODULE_VERSION_V10);
+    assert_eq!(&select.functions[0].code[..4], &[0xD0, 0x03, 0x01, 0x04]);
+    assert_eq!(from_bytes(&to_bytes(&select)), Ok(select.clone()));
 }
 
 #[test]
@@ -2092,9 +2124,9 @@ fn operand_bytes_equal_to_0xcf_or_0xd0_do_not_lift_the_version() {
     // ordinary instruction must not lift the module. `LoadLocal(0xCF)` and
     // `LoadLocal(0xD0)` encode as `0x10 CF 00` / `0x10 D0 00`, putting both
     // bytes in the stream while the MIR holds no v10 opcode at all.
-    // This pin only starts discriminating once D-T07 puts `ChanClose` /
-    // `Select` into the trigger set — until then `is_v10_trigger` has no arm
-    // for either byte, so a byte scan would not trip on them yet either.
+    // D-T07 put `ChanClose` / `Select` into the trigger set, so this pin now
+    // discriminates: a byte scan of the encoded stream would misread the
+    // operand bytes as v10 triggers and lift the version.
     let f = MirFunc {
         func_id: FuncId(0),
         name: "main".to_string(),
