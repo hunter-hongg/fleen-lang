@@ -3493,18 +3493,16 @@ impl Vm {
             return Err(RuntimeErrorKind::StackShape);
         }
         let base = stack_len - n;
-        let mut handles = Vec::with_capacity(n);
-        for v in &self.stack[base..] {
+        for (tag, v) in self.stack[base..].iter().enumerate() {
             match v {
-                Value::Channel(inner) => handles.push(Rc::clone(inner)),
+                Value::Channel(inner) => {
+                    if channel_is_recv_ready(&inner.borrow()) {
+                        self.stack.truncate(base);
+                        self.stack.push(Value::Int(tag as i64));
+                        return Ok(false);
+                    }
+                }
                 _ => return Err(RuntimeErrorKind::ChannelExpected),
-            }
-        }
-        for (tag, inner) in handles.iter().enumerate() {
-            if channel_is_recv_ready(&inner.borrow()) {
-                self.stack.truncate(base);
-                self.stack.push(Value::Int(tag as i64));
-                return Ok(false);
             }
         }
         if has_otherwise {
@@ -3516,6 +3514,14 @@ impl Vm {
         // Handles stay on the operand stack: `suspend_chain` moves them into
         // the innermost frame's `operands`, and `resume_frame` puts them back
         // in place before `resume_pc = select_pc` re-executes `Select`.
+        // Only clone the `Rc` handles on the parking branch.
+        let handles = self.stack[base..]
+            .iter()
+            .map(|v| match v {
+                Value::Channel(inner) => Rc::clone(inner),
+                _ => unreachable!("select operands were checked above"),
+            })
+            .collect();
         let chain = self.park_on_channel(select_pc)?;
         self.select_waiters.push(SelectWaiter {
             channels: handles,

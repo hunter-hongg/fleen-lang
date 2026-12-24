@@ -2905,6 +2905,14 @@ the pin, not the work).
 > - **Gates**: `cargo fmt --all -- --check`, `cargo clippy --workspace
 >   --all-targets -- -D warnings`, `cargo test --workspace` (all suites
 >   `0 failed`), and `cargo doc --workspace --no-deps` all pass.
+> - **Review fold (2026-12-24)**: folded the Standards axis findings —
+>   `do_select` now polls `self.stack[base..]` directly and clones the `Rc`
+>   handles only on the parking branch (removing the per-poll `Vec` allocation
+>   on the two non-parking paths, AGENTS.md hot-path rule); synchronized
+>   `PLAN.md` §2's `Select` row and verify summary with `BYTECODE.md` §5.25's
+>   `u8 has_otherwise` operand; collapsed the `run_v10_src` /
+>   `run_v10_captured` / `run_v10_full` test-helper chain into `run_v10_full`
+>   alone. Spec axis had no findings.
 
 ### D-T09 — Concurrency invalid fixtures
 

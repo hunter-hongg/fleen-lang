@@ -811,7 +811,7 @@ the whole v10 opcode set.
 | `TupleIs` | **`0xA9`** | `t → t` | Board A | §5.23 |
 | `TuplePayload` | **`0xAA`** | `t → v` | Board A | §5.23 |
 | `ChanClose` | **`0xCF`** | `ch → unit` | Board D | §5.24 |
-| `Select` | **`0xD0`** | `−n+1` (`u16 n`, then `n` channels) | Board D | §5.25 |
+| `Select` | **`0xD0`** | `−n+1` (`u16 n, u8 has_otherwise`, then `n` channels) | Board D | §5.25 |
 
 All eight slots were **reserved and unused** before 0.1.0 (verified against
 BYTECODE.md §4.2: `0xA6–0xAE` sit inside the v2-block gap between `0xA5 ToStr`
@@ -862,8 +862,8 @@ the existing range-comparison pattern (0.0.11 §8 precedent):
   v2–v8 range gates first (`V2OpcodeInV1Module` …
   `V8OpcodeInV1V2V3V4V5V6V7Module`, BYTECODE §8 as-built order).
 
-`Select` verify additionally checks the arm count operand `n ≥ 1` and the
-stack shape (`pops n channels, pushes 1 int`). `TupleNew` verify checks
+`Select` verify additionally checks the arm count operand `n ≥ 1`,
+`has_otherwise ∈ {0, 1}` and the stack shape (`pops n channels, pushes 1 int`). `TupleNew` verify checks
 `n ≥ 2` (D1). `TupleGet` verify checks the index operand `0 ≤ i < n` when
 the tuple's arity is statically known from the type table; otherwise the
 VM re-checks at runtime (`TupleIndexOutOfRange`).

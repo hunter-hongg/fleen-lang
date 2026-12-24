@@ -5843,14 +5843,6 @@ fn map_set_global_pushes_nothing() {
 // compile → verify → execute (v10 content-driven module version).
 // ---------------------------------------------------------------------------
 
-fn run_v10_src(src: &str) -> Result<Value, RuntimeError> {
-    run_v10_captured(src).0
-}
-
-fn run_v10_captured(src: &str) -> (Result<Value, RuntimeError>, String) {
-    run_v10_full(src).0
-}
-
 /// Returns `((run result, captured stdout), parked select waiter count after
 /// run, single-channel waiter root count after run)`.
 fn run_v10_full(src: &str) -> ((Result<Value, RuntimeError>, String), usize, usize) {
@@ -5914,7 +5906,7 @@ func main() {
     std.concurrent.close(peer);
 }
 "#;
-    assert_eq!(run_v10_src(src).unwrap(), Value::Unit);
+    assert_eq!(run_v10_full(src).0.0.unwrap(), Value::Unit);
 
     let send_after_peer_close = r#"
 import std.concurrent;
@@ -5925,7 +5917,10 @@ func main() {
     ch.send(1);
 }
 "#;
-    let err = run_v10_src(send_after_peer_close).expect_err("send after close fails");
+    let err = run_v10_full(send_after_peer_close)
+        .0
+        .0
+        .expect_err("send after close fails");
     assert_eq!(err.kind, RuntimeErrorKind::SendOnClosedChannel);
 
     let send_after_second_close = r#"
@@ -5937,7 +5932,10 @@ func main() {
     ch.send(1);
 }
 "#;
-    let err = run_v10_src(send_after_second_close).expect_err("send after second close fails");
+    let err = run_v10_full(send_after_second_close)
+        .0
+        .0
+        .expect_err("send after second close fails");
     assert_eq!(err.kind, RuntimeErrorKind::SendOnClosedChannel);
 }
 
@@ -5957,7 +5955,7 @@ func main(): int {
     x + y
 }
 "#;
-    assert_eq!(run_v10_src(drain_only).unwrap(), Value::Int(30));
+    assert_eq!(run_v10_full(drain_only).0.0.unwrap(), Value::Int(30));
 
     let third_recv = r#"
 import std.concurrent;
@@ -5971,7 +5969,10 @@ func main() {
     ch.recv();
 }
 "#;
-    let err = run_v10_src(third_recv).expect_err("non-unit EOF raises mismatch");
+    let err = run_v10_full(third_recv)
+        .0
+        .0
+        .expect_err("non-unit EOF raises mismatch");
     assert_eq!(err.kind, RuntimeErrorKind::RecvOnClosedChannelTypeMismatch);
 }
 
@@ -5992,7 +5993,7 @@ func main(): int {
     7
 }
 "#;
-    assert_eq!(run_v10_src(src).unwrap(), Value::Int(7));
+    assert_eq!(run_v10_full(src).0.0.unwrap(), Value::Int(7));
 }
 
 #[test]
@@ -6021,7 +6022,7 @@ func main() {
     std.async.run([sender(move c), closer_and_consumer(move p)]);
 }
 "#;
-    let (res, out) = run_v10_captured(src);
+    let (res, out) = run_v10_full(src).0;
     res.expect("pre-close parked sender is delivered without deadlock");
     assert_eq!(
         out, "got\n42\nsend-done\n",
@@ -6081,7 +6082,7 @@ func main() {
     std.async.run([r(move c), closer(move p)]);
 }
 "#;
-    let (res, out) = run_v10_captured(src);
+    let (res, out) = run_v10_full(src).0;
     let err = res.expect_err("parked non-unit receiver at close fails at close");
     assert_eq!(err.kind, RuntimeErrorKind::RecvOnClosedChannelTypeMismatch);
     assert_eq!(out, "", "neither close nor recv ran to its following line");
@@ -6121,7 +6122,7 @@ func main(): int {
     t1 * 100 + t2 * 10 + (t3 + 1)
 }
 "#;
-    assert_eq!(run_v10_src(src).unwrap(), Value::Int(100));
+    assert_eq!(run_v10_full(src).0.0.unwrap(), Value::Int(100));
 }
 
 #[test]
@@ -6142,7 +6143,7 @@ func main(): int {
     tag
 }
 "#;
-    assert_eq!(run_v10_src(src).unwrap(), Value::Int(1));
+    assert_eq!(run_v10_full(src).0.0.unwrap(), Value::Int(1));
 }
 
 #[test]
@@ -6205,7 +6206,7 @@ func main() {
     std.async.run([consumer(move a, move b), sender(move pb)]);
 }
 "#;
-    let (res, out) = run_v10_captured(src);
+    let (res, out) = run_v10_full(src).0;
     res.expect("parked rendezvous sender readies select");
     assert_eq!(out, "55\n1\nsend-done\n");
 }
@@ -6252,7 +6253,10 @@ func main() {
     select { when a { } when b { } };
 }
 "#;
-    let err = run_v10_src(sync_src).expect_err("sync select cannot block");
+    let err = run_v10_full(sync_src)
+        .0
+        .0
+        .expect_err("sync select cannot block");
     assert_eq!(err.kind, RuntimeErrorKind::ChannelDeadlock);
 
     // One parked select task, no timer and no runnable task:
@@ -6269,7 +6273,10 @@ func main() {
     std.async.run([waiter(move a, move b)]);
 }
 "#;
-    let err = run_v10_src(one_parked).expect_err("lone select waiter deadlocks");
+    let err = run_v10_full(one_parked)
+        .0
+        .0
+        .expect_err("lone select waiter deadlocks");
     assert_eq!(err.kind, RuntimeErrorKind::ChannelDeadlock);
 
     // Two select waiters on disjoint channel pairs — nobody can ever send.
@@ -6287,7 +6294,10 @@ func main() {
     std.async.run([w(move a, move b), w(move c, move d)]);
 }
 "#;
-    let err = run_v10_src(two_parked).expect_err("all select waiters blocked deadlock");
+    let err = run_v10_full(two_parked)
+        .0
+        .0
+        .expect_err("all select waiters blocked deadlock");
     assert_eq!(err.kind, RuntimeErrorKind::ChannelDeadlock);
 }
 
@@ -6353,5 +6363,5 @@ func main(): int {
     42
 }
 "#;
-    assert_eq!(run_v10_src(src).unwrap(), Value::Int(42));
+    assert_eq!(run_v10_full(src).0.0.unwrap(), Value::Int(42));
 }
