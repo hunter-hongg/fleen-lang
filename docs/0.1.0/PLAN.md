@@ -886,7 +886,7 @@ The existing rows (scalars, `string`, `[T]`, structs, enums, `map[K, V]`,
 | Module | Change |
 |--------|--------|
 | `std/map.fln` | gains `std.map.entries(m) -> [(K, V)]` (ninth intrinsic, D17). Documentation-only for the existing eight |
-| `std/concurrent.fln` | gains `std.concurrent.close(ch) -> unit` documentation (the builtin lives in the compiler table, D28) |
+| `std/concurrent.fln` | gains `std.concurrent.close(ch) -> unit` documentation (the builtin lives in the compiler table, D28) — landed in D-T08 |
 | `std/str.fln` | gains `substring` / `slice` / `chars` documentation (intrinsics live in the VM, D25) |
 | `std/collection/iter.fln` | unchanged (lazy iterators are 0.1.1) |
 | `std/result.fln` | unchanged |

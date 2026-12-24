@@ -77,6 +77,12 @@ pub enum VerifyError {
     SelectArmCountZero {
         pc: usize,
     },
+    /// `Select`'s `u8 has_otherwise` operand is neither 0 nor 1 (0.1.0 D-T08,
+    /// BYTECODE.md §5.25).
+    SelectHasOtherwiseInvalid {
+        pc: usize,
+        flag: u8,
+    },
     /// Two control-flow predecessors disagree on stack depth.
     StackDepthMismatch {
         pc: usize,
@@ -251,6 +257,12 @@ impl std::fmt::Display for VerifyError {
             }
             Self::SelectArmCountZero { pc } => {
                 write!(f, "Select at pc {pc} has 0 arms, minimum is 1")
+            }
+            Self::SelectHasOtherwiseInvalid { pc, flag } => {
+                write!(
+                    f,
+                    "Select at pc {pc} has_otherwise operand is {flag}, expected 0 or 1"
+                )
             }
             Self::StackDepthMismatch {
                 pc,
@@ -839,6 +851,15 @@ fn walk_function(
                 let n = u16_operand(code, d)?;
                 if n == 0 {
                     return Err(VerifyError::SelectArmCountZero { pc: d.pc });
+                }
+                // D-T08 added `u8 has_otherwise` (0/1) after `u16 n` so the VM
+                // distinguishes `otherwise` (`-1`) from suspension.
+                let flag = code
+                    .get(d.pc + 3)
+                    .copied()
+                    .ok_or(VerifyError::TruncatedInstruction { pc: d.pc })?;
+                if flag > 1 {
+                    return Err(VerifyError::SelectHasOtherwiseInvalid { pc: d.pc, flag });
                 }
             }
             Opcode::Const => {

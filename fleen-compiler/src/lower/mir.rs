@@ -380,7 +380,9 @@ pub enum MirInstrKind {
     /// the ready arm's `int` tag (0-based), `-1` for `otherwise`, or suspend
     /// in the VM when no arm is ready and there is no `otherwise` (D36 §4 —
     /// suspension lives inside the opcode, not in MIR `Suspend`). u16 = arm
-    /// count `n` (`n ≥ 1` by parser/typeck). Stack effect: ch₁…chₙ → tag
+    /// count `n` (`n ≥ 1` by parser/typeck); `bool` = `has_otherwise`, encoded
+    /// as the `u8 has_otherwise` operand so the VM can tell push-`-1` from
+    /// suspend on a no-ready poll (D-T08). Stack effect: ch₁…chₙ → tag
     /// (delta 1 - n, min n).
-    Select(u16),
+    Select(u16, bool),
 }

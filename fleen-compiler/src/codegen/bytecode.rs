@@ -556,10 +556,12 @@ impl Opcode {
             Opcode::TupleNew | Opcode::TuplePayload => 2,
             // 0.1.0 board B: `MapSetGlobal` carries the global id.
             Opcode::MapSetGlobal => 2,
-            // 0.1.0 D-T07 (§5.24–§5.25): `ChanClose` carries the u8
-            // `payload_is_unit` discriminant; `Select` the u16 arm count.
+            // 0.1.0 D-T07/D-T08 (§5.24–§5.25): `ChanClose` carries the u8
+            // `payload_is_unit` discriminant; `Select` the u16 arm count plus
+            // the u8 `has_otherwise` discriminant (added by D-T08 so the VM
+            // can tell `otherwise` `-1` from no-`otherwise` suspension).
             Opcode::ChanClose => 1,
-            Opcode::Select => 2,
+            Opcode::Select => 3,
             _ => 0,
         }
     }

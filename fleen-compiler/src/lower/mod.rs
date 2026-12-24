@@ -2867,8 +2867,8 @@ impl<'a> FnBodyCx<'a> {
     /// Lower `select { when ch … { body } … [otherwise { … }] }` (0.1.0 D-T06,
     /// D36 §3/§4, BYTECODE §5.25).
     ///
-    /// The `Select(n)` opcode itself polls the `n` handles, suspends inside
-    /// the VM when no arm is ready and `otherwise` is absent (D-T08's
+    /// The `Select(n, has_otherwise)` opcode itself polls the `n` handles,
+    /// suspends inside the VM when no arm is ready and `otherwise` is absent (D-T08's
     /// multi-channel waiter registry), and pushes the winning `int` tag
     /// (`-1` when `otherwise` applies). Lowering therefore emits **no**
     /// `Suspend` instruction and keeps the tag on the stack as the select's
@@ -2909,7 +2909,10 @@ impl<'a> FnBodyCx<'a> {
             // Declaration order: arm 0 deepest. Read-only handle load.
             self.lower_expr_into(fb, &arm.channel)?;
         }
-        fb.emit(MirInstr::new(MirInstrKind::Select(n), e.span));
+        fb.emit(MirInstr::new(
+            MirInstrKind::Select(n, e.otherwise.is_some()),
+            e.span,
+        ));
 
         let mut body_jumps: Vec<BlockId> = Vec::with_capacity(e.arms.len());
         for (i, arm) in e.arms.iter().enumerate() {

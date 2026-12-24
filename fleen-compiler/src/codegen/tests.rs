@@ -279,7 +279,7 @@ fn all_instructions_encode_with_expected_opcode_and_width() {
         ),
         // 0.1.0 D-T07: channel close / select (v10, 0xCF–0xD0).
         (instr(MirInstrKind::ChanClose(false)), Opcode::ChanClose, 1),
-        (instr(MirInstrKind::Select(2)), Opcode::Select, 2),
+        (instr(MirInstrKind::Select(2, true)), Opcode::Select, 3),
     ];
     for (instr, expected_op, operand_len) in cases {
         let f = main_func(vec![MirBlock {
@@ -2076,7 +2076,7 @@ fn chan_close_and_select_slots_are_allocated_to_0xcf_and_0xd0() {
     assert_eq!(Opcode::from_byte(0xCF), Some(Opcode::ChanClose));
     assert_eq!(Opcode::from_byte(0xD0), Some(Opcode::Select));
     assert_eq!(Opcode::ChanClose.operand_len(), 1); // u8 payload_is_unit
-    assert_eq!(Opcode::Select.operand_len(), 2); // u16 n
+    assert_eq!(Opcode::Select.operand_len(), 3); // u16 n + u8 has_otherwise
     // 0xCE — the v8 byte — is untouched, and 0xD1–0xDF remain reserved.
     assert_eq!(Opcode::from_byte(0xCE), Some(Opcode::PartialApply));
     assert_eq!(Opcode::PartialApply as u8, V8_OPCODE_BASE);
@@ -2085,9 +2085,10 @@ fn chan_close_and_select_slots_are_allocated_to_0xcf_and_0xd0() {
 
 #[test]
 fn chan_close_and_select_encode_operands_and_lift_to_v10() {
-    // D-T07: `ChanClose(bool)` → `0xCF u8(0|1)` and `Select(u16 n)` →
-    // `0xD0 u16 n`, and either one alone lifts the module to v10
-    // (content-driven, A-T15 symmetry with `fleen-verify::V10_OPCODES`).
+    // D-T07/D-T08: `ChanClose(bool)` → `0xCF u8(0|1)` and
+    // `Select(u16 n, bool has_otherwise)` → `0xD0 u16 n u8(0|1)`, and either
+    // one alone lifts the module to v10 (content-driven, A-T15 symmetry with
+    // `fleen-verify::V10_OPCODES`).
     let enc = |kind| {
         let f = main_func(vec![MirBlock {
             id: BlockId(0),
@@ -2111,10 +2112,19 @@ fn chan_close_and_select_encode_operands_and_lift_to_v10() {
     assert_eq!(non_unit_close.version, MODULE_VERSION_V10);
     assert_eq!(&non_unit_close.functions[0].code[..3], &[0xCF, 0x00, 0x04]);
 
-    let select = enc(MirInstrKind::Select(0x0103));
+    let select = enc(MirInstrKind::Select(0x0103, false));
     assert_eq!(select.version, MODULE_VERSION_V10);
-    assert_eq!(&select.functions[0].code[..4], &[0xD0, 0x03, 0x01, 0x04]);
+    assert_eq!(
+        &select.functions[0].code[..5],
+        &[0xD0, 0x03, 0x01, 0x00, 0x04]
+    );
     assert_eq!(from_bytes(&to_bytes(&select)), Ok(select.clone()));
+
+    let select_otherwise = enc(MirInstrKind::Select(0x0103, true));
+    assert_eq!(
+        &select_otherwise.functions[0].code[..5],
+        &[0xD0, 0x03, 0x01, 0x01, 0x04]
+    );
 }
 
 #[test]

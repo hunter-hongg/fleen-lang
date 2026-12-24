@@ -782,12 +782,13 @@ Rules:
 
 | Instruction | Operand | Delta | Effect |
 |---|---|---|---|
-| `Select` | `u16 n` | −n+1 | Pop `n` channels (declaration order, arm `0` deepest); poll each for **recv-readiness** (D30, D36 §4: buffer non-empty, parked sender, or closed); the first ready arm wins. Push the winning arm's **tag** as an `int` (`0`-based), or `-1` if the `otherwise` arm was taken. If no arm is ready: with `otherwise` → push `-1`; without → **suspend** the task (multi-channel waiter registry; D36 §4). |
+| `Select` | `u16 n, u8 has_otherwise` | −n+1 | Pop `n` channels (declaration order, arm `0` deepest); poll each for **recv-readiness** (D30, D36 §4: buffer non-empty, parked sender, or closed); the first ready arm wins. Push the winning arm's **tag** as an `int` (`0`-based), or `-1` if the `otherwise` arm was taken. If no arm is ready: `has_otherwise == 1` → push `-1`; `has_otherwise == 0` → **suspend** the task (multi-channel waiter registry; D36 §4). |
 
 - `Select` takes the **free slot `0xD0`** (§4.2)
 - One of the **v10 content-driven triggers** (§2 / §9)
 - `select` is a **reserved word** (§0.3 breaking set); the arm body is a `unit` statement block responsible for the actual `recv` / `send` (D31/D36 §3) — the select expression, not the body, yields the tag
-- Verify validates `n ≥ 1` and the stack shape (`pops n, pushes 1`) and keeps the opcode out of v1–v9 modules (§8)
+- Verify validates `n ≥ 1`, `has_otherwise ∈ {0, 1}` and the stack shape (`pops n, pushes 1`) and keeps the opcode out of v1–v9 modules (§8)
+- **As-built correction (D-T08)**: `Select` gained a trailing `u8 has_otherwise` operand (D-T07 had only `u16 n`, `operand_len` 2 → 3). Without it, with-`otherwise` and without-`otherwise` selects emit identical `0xD0 u16` bytes while requiring opposite VM behaviour on a no-ready poll (push `-1` vs suspend); neither the tag nor the popped handles can tell the VM which rule applies. On suspension the task resumes **at** the `Select` instruction with the `n` channel handles still on its operand stack, so the opcode re-polls from scratch on wake (the arm body performs the actual `recv`, D31).
 - A run in which every task is blocked in a no-`otherwise` `Select` with no other runnable task is a `ChannelDeadlock` runtime error (D32, the 0.0.4 T07b extension)
 
 ---

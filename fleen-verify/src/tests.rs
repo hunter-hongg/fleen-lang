@@ -2648,7 +2648,8 @@ fn dt07_chan_close_and_select_decode_and_verify_in_v10() {
         0,
         Opcode::Select as u8,
         2,
-        0, // n = 2; pops 2 channels, pushes int tag
+        0,
+        1, // n = 2, has_otherwise = 1; pops 2 channels, pushes int tag
         POP,
         UNIT,
         RETURN,
@@ -2656,7 +2657,7 @@ fn dt07_chan_close_and_select_decode_and_verify_in_v10() {
     assert_eq!(verify::decode(&code, 1).unwrap().opcode, Opcode::ChanClose);
     assert_eq!(verify::decode(&code, 1).unwrap().len, 2);
     assert_eq!(verify::decode(&code, 14).unwrap().opcode, Opcode::Select);
-    assert_eq!(verify::decode(&code, 14).unwrap().len, 3);
+    assert_eq!(verify::decode(&code, 14).unwrap().len, 4);
     let m = v10_module(
         vec![Const::Str("main".into())],
         vec![func(ConstId(0), 0, 2, code)],
@@ -2674,7 +2675,7 @@ fn dt07_chan_close_and_select_rejected_in_v1_to_v9_modules() {
     for version in 1..=9 {
         for (opcode, operand) in [
             (Opcode::ChanClose, vec![0u8, 1]),
-            (Opcode::Select, vec![1, 0]),
+            (Opcode::Select, vec![1, 0, 1]),
         ] {
             let mut code = vec![opcode as u8];
             code.extend_from_slice(&operand);
@@ -2746,13 +2747,25 @@ fn dt07_operand_validation_for_chan_close_and_select() {
         );
     }
     // `Select` requires n ≥ 1 (there is no empty select).
-    let m = v10_code(vec![Opcode::Select as u8, 0, 0, POP, UNIT, RETURN]);
+    let m = v10_code(vec![Opcode::Select as u8, 0, 0, 0, POP, UNIT, RETURN]);
     assert_eq!(
         verify::verify(&m),
         Err(VerifyError::SelectArmCountZero { pc: 0 })
     );
+    // `Select`'s u8 `has_otherwise` is a boolean discriminant (D-T08).
+    for bad in [2u8, 0xFF] {
+        let m = v10_code(vec![Opcode::Select as u8, 1, 0, bad, POP, UNIT, RETURN]);
+        assert_eq!(
+            verify::verify(&m),
+            Err(VerifyError::SelectHasOtherwiseInvalid { pc: 0, flag: bad })
+        );
+    }
     // Truncated operands are rejected as `TruncatedInstruction`.
-    for code in [vec![Opcode::ChanClose as u8], vec![Opcode::Select as u8, 1]] {
+    for code in [
+        vec![Opcode::ChanClose as u8],
+        vec![Opcode::Select as u8, 1],
+        vec![Opcode::Select as u8, 1, 0],
+    ] {
         let m = v10_code(code);
         assert_eq!(
             verify::verify(&m),
@@ -2774,7 +2787,7 @@ fn dt07_stack_shape_checks_for_chan_close_and_select() {
         })
     );
     // `Select` with n = 2 needs 2 channels on the stack (min 2).
-    let m = v10_code(vec![UNIT, Opcode::Select as u8, 2, 0, RETURN]);
+    let m = v10_code(vec![UNIT, Opcode::Select as u8, 2, 0, 1, RETURN]);
     assert_eq!(
         verify::verify(&m),
         Err(VerifyError::StackUnderflow {
@@ -2785,10 +2798,19 @@ fn dt07_stack_shape_checks_for_chan_close_and_select() {
     );
     // `Select` delta is 1 - n: with 3 stack items before Select(2), Return
     // sees 2 items instead of 1.
-    let m = v10_code(vec![UNIT, UNIT, UNIT, Opcode::Select as u8, 2, 0, RETURN]);
+    let m = v10_code(vec![
+        UNIT,
+        UNIT,
+        UNIT,
+        Opcode::Select as u8,
+        2,
+        0,
+        0,
+        RETURN,
+    ]);
     assert_eq!(
         verify::verify(&m),
-        Err(VerifyError::ReturnDepthWrong { pc: 6, depth: 2 })
+        Err(VerifyError::ReturnDepthWrong { pc: 7, depth: 2 })
     );
 }
 

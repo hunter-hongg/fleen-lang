@@ -95,6 +95,15 @@ pub struct ChannelInner {
     /// otherwise surface delayed and mislocated at the receiver's next typed
     /// instruction.
     pub payload_kind: Option<PayloadKind>,
+    /// Set by `ChanClose` (0.1.0 D-T08, D36 §2), shared by all `split`
+    /// handles, idempotent. Sends attempted after this flag is set fail
+    /// with `SendOnClosedChannel`; pre-close parked senders stay deliverable.
+    pub closed: bool,
+    /// Static payload type verdict recorded by `ChanClose` (D36 §1): `true`
+    /// when the channel's payload is `unit`. Decides closed-and-drained
+    /// `recv`: `Value::Unit` when `true`, `RecvOnClosedChannelTypeMismatch`
+    /// when `false`. Meaningful once `closed` is set.
+    pub payload_is_unit: bool,
 }
 
 /// The runtime "kind" of a [`Value`] at the granularity of one variant per

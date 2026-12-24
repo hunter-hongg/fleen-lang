@@ -118,6 +118,14 @@ pub enum RuntimeErrorKind {
     /// survive a suspension snapshot — typeck rejects `ch.send(s)` with
     /// `s: ref T` (`ChannelPayloadBorrowed`).
     ChannelPayloadBorrowed,
+    /// `ChannelSend` attempted on a channel after `ChanClose` set its closed
+    /// flag (0.1.0 D-T08, D26 / D36 §2). Pre-close parked senders are not
+    /// rejected — they are already in flight and stay deliverable by `recv`.
+    SendOnClosedChannel,
+    /// Closed-and-drained `recv` (or a receiver parked at close time) on a
+    /// channel whose static payload type is not `unit` (0.1.0 D-T08, D27 /
+    /// D36 §1): the EOF sentinel `unit` cannot flow into a non-unit `T`.
+    RecvOnClosedChannelTypeMismatch,
     /// A nested join cannot complete: the scheduler is empty, no timer is
     /// pending, no task is blocked on a channel, but a `std.async.run` join
     /// still waits for spawned task ids (0.0.4 review fix). Defensive — the
@@ -233,6 +241,16 @@ impl std::fmt::Display for RuntimeErrorKind {
                     f,
                     "a borrowed value cannot be sent through a channel — a `ref` \
                      handle cannot cross a task boundary"
+                )
+            }
+            RuntimeErrorKind::SendOnClosedChannel => {
+                write!(f, "send on closed channel")
+            }
+            RuntimeErrorKind::RecvOnClosedChannelTypeMismatch => {
+                write!(
+                    f,
+                    "receive on closed and drained channel: EOF yields `unit`, \
+                     which does not match the channel's non-unit payload type"
                 )
             }
             RuntimeErrorKind::PtrNotClonable => {

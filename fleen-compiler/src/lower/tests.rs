@@ -921,7 +921,7 @@ fn stack_delta(
         // 0.1.0 board D (D-T06): `ChanClose` is ch → unit (Δ0); `Select` pops
         // n channel handles and pushes the int tag (Δ 1-n).
         MirInstrKind::ChanClose(_) => 0,
-        MirInstrKind::Select(n) => 1 - *n as i64,
+        MirInstrKind::Select(n, _) => 1 - *n as i64,
     }
 }
 
@@ -4374,20 +4374,23 @@ func f(a: channel<int>, b: channel<int>): int {
         .filter(|(_, b)| {
             b.instrs
                 .iter()
-                .any(|i| matches!(i.kind, MirInstrKind::Select(2)))
+                .any(|i| matches!(i.kind, MirInstrKind::Select(2, true)))
         })
         .map(|(pos, _)| pos)
         .collect();
-    assert_eq!(sel_blocks.len(), 1, "exactly one Select(2)");
+    assert_eq!(sel_blocks.len(), 1, "exactly one Select(2, true)");
     let p0 = sel_blocks[0];
     let b0 = &f.blocks[p0];
 
     // Arm channels pushed in declaration order, arm 0 deepest, immediately
-    // before `Select(2)` — and read-only (`LoadLocal`).
+    // before `Select(2, true)` — and read-only (`LoadLocal`).
     let n = b0.instrs.len();
     assert!(matches!(b0.instrs[n - 6].kind, MirInstrKind::LoadLocal(0)));
     assert!(matches!(b0.instrs[n - 5].kind, MirInstrKind::LoadLocal(1)));
-    assert!(matches!(b0.instrs[n - 4].kind, MirInstrKind::Select(2)));
+    assert!(matches!(
+        b0.instrs[n - 4].kind,
+        MirInstrKind::Select(2, true)
+    ));
 
     // Arm 0 test at the end of `b0`: `Dup; ConstInt(0); Eq; JumpIfFalse(test1)`
     // — untaken edge falls through to the physically next block (arm 0 body).
@@ -4503,7 +4506,7 @@ func f(a: channel<int>): int {
     let ins = flat(f);
     assert!(
         ins.iter()
-            .any(|i| matches!(i.kind, MirInstrKind::Select(1)))
+            .any(|i| matches!(i.kind, MirInstrKind::Select(1, false)))
     );
     assert!(
         !ins.iter()
@@ -4518,7 +4521,7 @@ func f(a: channel<int>): int {
         .position(|b| {
             b.instrs
                 .iter()
-                .any(|i| matches!(i.kind, MirInstrKind::Select(1)))
+                .any(|i| matches!(i.kind, MirInstrKind::Select(1, false)))
         })
         .expect("Select block");
     let Terminator::JumpIfFalse(last_test_id) = f.blocks[sel_pos].terminator else {
@@ -4562,14 +4565,14 @@ func f(a: channel<int>, b: channel<int>, cond: bool): int {
     let mir = lower_src(src);
     let f = find_func(&mir, "f");
     assert_all_jumps_known(f);
-    let selects: Vec<u16> = flat(f)
+    let selects: Vec<(u16, bool)> = flat(f)
         .iter()
         .filter_map(|i| match i.kind {
-            MirInstrKind::Select(n) => Some(n),
+            MirInstrKind::Select(n, has_otherwise) => Some((n, has_otherwise)),
             _ => None,
         })
         .collect();
-    assert_eq!(selects, vec![2, 1]);
+    assert_eq!(selects, vec![(2, true), (1, true)]);
     assert!(
         !flat(f)
             .iter()
@@ -4603,7 +4606,7 @@ func g(a: channel<int>, c: bool): bool {
         assert!(f.blocks.iter().any(|b| {
             b.instrs
                 .iter()
-                .any(|i| matches!(i.kind, MirInstrKind::Select(1)))
+                .any(|i| matches!(i.kind, MirInstrKind::Select(1, true)))
         }));
     }
     assert_consistent_stack_depths(&mir);

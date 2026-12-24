@@ -165,9 +165,12 @@ impl Encoder {
             MirInstrKind::TupleNew(n) => self.emit_u16(*n),
             MirInstrKind::TuplePayload(idx) => self.emit_u16(*idx),
             MirInstrKind::MapSetGlobal(gid) => self.emit_u16(*gid),
-            // 0.1.0 D-T07 (§5.24–§5.25): `u8` 0/1 discriminant, `u16` arm count.
+            // 0.1.0 D-T07/D-T08 (§5.24–§5.25): `u8` 0/1 discriminants, `u16` arm count.
             MirInstrKind::ChanClose(payload_is_unit) => self.emit_u8(u8::from(*payload_is_unit)),
-            MirInstrKind::Select(n) => self.emit_u16(*n),
+            MirInstrKind::Select(n, has_otherwise) => {
+                self.emit_u16(*n);
+                self.emit_u8(u8::from(*has_otherwise));
+            }
             _ => {}
         }
         let written = self.code.len() - before;
@@ -327,7 +330,7 @@ fn mir_opcode(kind: &MirInstrKind) -> Result<Opcode, CodegenError> {
         // 0.1.0 D-T07: channel close / select encode as 0xCF / 0xD0
         // (content-driven v10 triggers, BYTECODE.md §5.24–§5.25).
         MirInstrKind::ChanClose(_) => Opcode::ChanClose,
-        MirInstrKind::Select(_) => Opcode::Select,
+        MirInstrKind::Select(_, _) => Opcode::Select,
     };
     Ok(op)
 }

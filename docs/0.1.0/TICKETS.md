@@ -53,8 +53,12 @@
 > chain over physically adjacent arm blocks converging on `merge` with the
 > tag on stack, no MIR `Suspend`, and a loud D-T07 codegen staging gate);
 > D-T07 is complete (`ChanClose` 0xCF / `Select` 0xD0 encoding, operand and
-> stack-shape verification, v1–v9 rejection, and the v10 trigger set); D-T08
-> is the next card.
+> stack-shape verification, v1–v9 rejection, and the v10 trigger set);
+> D-T08 is complete (VM `ChanClose` closed state + EOF/mismatch + receiver
+> wake, `Select` recv-readiness poll / `otherwise` `-1` / multi-channel
+> waiter registry re-poll suspension / `ChannelDeadlock` counting, plus a
+> `u8 has_otherwise` operand added to `Select` to close a D-T06/D-T07
+> encoding gap); D-T09 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2737,13 +2741,21 @@ the pin, not the work).
 > byte) to `RuntimeErrorKind::Unimplemented`; added the `ChanClose` / `Select`
 > rows to BYTECODE §8's Δdepth table; and reconciled PLAN §2 with BYTECODE §8's
 > ascending range-gate order for v1–v7 rejection of `0xCF` / `0xD0`.
+>
+> **Updated by D-T08**: `Select` gained a second operand, `u8 has_otherwise`
+> (so `Opcode::Select.operand_len()` is `3`, MIR is `Select(u16, bool)`, and
+> verify rejects `has_otherwise` values outside `0`/`1` with
+> `SelectHasOtherwiseInvalid`). D-T07's `u16 n`-only encoding could not tell
+> the VM whether to push `-1` or suspend on a no-ready poll. `ChanClose`'s
+> encoding and both v10 gates are unchanged; the `Unimplemented` staging
+> arms in `fleen-vm` were replaced by real execution in D-T08.
 
 ### D-T08 — VM: closed-channel state, EOF sentinel, `SendOnClosedChannel`
 
-- [ ] A channel value gains a `closed: bool` flag (set by `ChanClose`,
+- [x] A channel value gains a `closed: bool` flag (set by `ChanClose`,
       idempotent).
-- [ ] `send` on a closed channel → runtime error `SendOnClosedChannel`.
-- [ ] `recv` on a closed channel: drains residuals first; once empty,
+- [x] `send` on a closed channel → runtime error `SendOnClosedChannel`.
+- [x] `recv` on a closed channel: drains residuals first; once empty,
       returns `unit` (D26). The `recv` signature in the type system is
       unchanged (D27) — the `unit` sentinel is a runtime fact, and the
       `RecvOnClosedChannelTypeMismatch` backstop fires only when a
@@ -2751,7 +2763,7 @@ the pin, not the work).
       D36 §1 — EOF yields `Unit` only on `channel<unit>`; on a non-unit
       channel closed-drained `recv` raises `RecvOnClosedChannelTypeMismatch`
       at the recv, or at close for a parked receiver; see note below.)*
-- [ ] `select` polls each arm's channel for readiness (D30); the first
+- [x] `select` polls each arm's channel for readiness (D30); the first
       ready arm in declaration order wins; no-ready + `otherwise` → tag
       `-1`; no-ready + no `otherwise` → suspend (D30). *(Readiness is
       recv-readiness only, D36 §4 — see note below.)*
@@ -2767,6 +2779,132 @@ the pin, not the work).
 > multi-channel registry rooted like `channel_waiters`, pruned, and counted
 > by `has_blocked_channel_tasks`; a sync-frame no-ready no-`otherwise`
 > select is the immediate `ChannelDeadlock`.
+
+> **As-built (2026-12-24)**: VM execution of `ChanClose` (`0xCF`) and
+> `Select` (`0xD0`) replaces D-T07's `Unimplemented` staging arms, plus the
+> `has_otherwise` operand fix and the `std/concurrent.fln` doc row (the PLAN
+> §4 row that previously had no owning card).
+> - **Integration seam closed — `Select` encoding**: D-T07 encoded
+>   `Select(n)` as `u16 n` and D-T06 emitted those identical bytes whether
+>   or not `otherwise` existed, yet BYTECODE §5.25 makes the no-ready action
+>   differ (push `-1` vs suspend). Added trailing `u8 has_otherwise` (`1` iff
+>   `e.otherwise.is_some()`): `MirInstrKind::Select(u16, bool)`,
+>   `Opcode::Select.operand_len()` `2 → 3` (encoder emits `emit_u16(n)` then
+>   `emit_u8(0|1)`; stack effect `1 - n` unchanged), `lower_select` emits
+>   `Select(n, e.otherwise.is_some())`, and verify validates the byte (`0`/`1`)
+>   via new `VerifyError::SelectHasOtherwiseInvalid { pc, flag }` (its
+>   Display is `Select at pc {pc} has_otherwise operand is {flag}, expected 0 or 1`).
+>   BYTECODE §5.25 table + as-built correction updated; D-T06/D-T07 pins and
+>   D-T07's verify tests updated to the 4-byte encoding (all still reject
+>   `0xD0` in v1–v9 and keep `V10_OPCODES` membership unchanged). Only v10
+>   `Select` bytes changed; non-feature modules remain byte-identical
+>   (`std_byte_identity` pin and all e2e snapshots unchanged).
+> - **`ChannelInner` state** (`fleen-vm/src/value.rs`): added `closed: bool`
+>   and `payload_is_unit: bool` (both `false` at `ChannelNew`; shared by all
+>   `Rc`/`split` handles, no serialized tag — `Value::Channel` runtime
+>   layout only).
+> - **Runtime errors** (`fleen-vm/src/error.rs`): `SendOnClosedChannel`
+>   (Display `send on closed channel`) and `RecvOnClosedChannelTypeMismatch`
+>   (Display text equals the `runtime error: ` suffix of the exact
+>   `recv_type_mismatch.fln` stderr line quoted below).
+> - **`ChanClose` execution** (`do_chan_close`): pops `ch` (`ChannelExpected`
+>   on a non-channel), marks `closed = true` and records `payload_is_unit`
+>   under one `borrow_mut` (idempotent), then handles `ch.receivers`: for
+>   `payload_is_unit == true` each parked chain is popped FIFO with
+>   `Value::Unit` injected after its `ChannelRecv` and pushed to scheduler
+>   ready; for `payload_is_unit == false` a non-empty `receivers` queue makes
+>   `close` itself return `RecvOnClosedChannelTypeMismatch` (D36 §1 — error
+>   span is the `close` call, verified; queued chains are then released by
+>   `release_channel_waiters` on the run-abort path). Pushes `Value::Unit`
+>   (`ch → unit`). Select waiters on the closed channel see `closed` on the
+>   next scheduling boundary. `do_channel_send` rejects with
+>   `SendOnClosedChannel` right after borrowing `ch` when `ch.closed` (before
+>   `payload_kind` mutation), leaving pre-close `ch.senders` untouched;
+>   `do_channel_recv` keeps its existing buffer → parked-sender order and
+>   only when both are empty and `ch.closed` pushes `Value::Unit` (unit) or
+>   returns `RecvOnClosedChannelTypeMismatch` (non-unit) — never parking.
+> - **`Select` execution and multi-channel registry** (`do_select`,
+>   `SelectWaiter { channels, chain }` on `Vm::select_waiters`): reads `u16 n`
+>   and `u8 has_otherwise`; polls handles in declaration order (slice
+>   `[stack_len - n ..]`, arm 0 deepest) with `channel_is_recv_ready`
+>   (`closed || !buffer.is_empty() || !senders.is_empty()` — parked receivers
+>   are not readiness). Ready → truncate the `n` handles and push `Int(tag)`;
+>   no-ready + `has_otherwise` → truncate and push `Int(-1)`; no-ready without
+>   `otherwise` → leaves the `n` handles on the operand stack and calls the
+>   existing `park_on_channel(select_pc)` guard (so sync frames fail
+>   immediately with `ChannelDeadlock` and a parking `Select` returns early
+>   from `step` without advancing `ip`). The detached innermost chain
+>   resumes at `select_pc` (the `Select` instruction itself) with those `n`
+>   handles restored on top of its operands, so it **re-polls from scratch**
+>   on wake. `wake_ready_select_waiters` runs at the top of each `drive_join`
+>   and `join_spawn_ids` loop body (just before `scheduler.next_task()`):
+>   every waiter with at least one recv-ready channel is removed from
+>   `select_waiters` and enqueued FIFO (`ready_at_ms: None`); re-polling on
+>   resume handles competing consumers draining the channel first (loser
+>   re-parks cleanly). `has_blocked_channel_tasks` returns `true` when
+>   `select_waiters` is non-empty (so an all-select-blocked run raises
+>   `ChannelDeadlock` instead of hanging or silently exiting the join);
+>   `release_channel_waiters` also clears `select_waiters` on abort, and a
+>   `#[cfg(test)] select_waiter_count()` observation point mirrors
+>   `channel_waiter_count()`. Entries are removed on wake (not lazily pruned
+>   by liveness), which keeps the registry exact while tasks are running.
+> - **Tests**: 15 new `dt08_*` tests in `fleen-vm/src/tests.rs` (plus the
+>   existing compiler/verify `Select` pins updated for `has_otherwise`,
+>   including `SelectHasOtherwiseInvalid` for `2`/`0xFF` and 2-byte vs
+>   3-byte `Select` operand truncation). New source tests run full
+>   `compile → fleen_verify::verify → Vm::run` (asserting v10) with captured
+>   stdout / return value / post-run registry counts. Covered: `const`
+>   handle close, idempotent close, `split`-visible close, send-on-closed,
+>   buffer drain before mismatch (pins `10`, `20` then error), repeatable
+>   `channel<unit>` EOF into `unit`-typed slots in sync `main`, pre-close
+>   rendezvous parked sender delivered after close (`got` / `42` /
+>   `send-done` lines in that order), two parked unit receivers both woken
+>   by close, non-unit parked receiver failing at the `close` source line,
+>   tag tiebreak/`-1`/arm-body dispatch, closed arm ready + unit EOF recv in
+>   arm body, park+wake on later send, park+wake on parked rendezvous sender,
+>   park+wake on close, sync select `ChannelDeadlock` + one/two-task parked
+>   select `ChannelDeadlock`, contending select consumers both receiving
+>   without duplicate/lost values and both registries draining to 0, and
+>   statement-position `select` stack balance. A hand-built v10 module test
+>   pins the `Select` `has_otherwise` byte offset in the VM decoder directly.
+> - **L14 CLI probes** (run with `./target/debug/fleen-vm --no-color` on
+>   `/tmp/dt08/*.fln`, built from this tree):
+>   - `send_on_closed.fln` (`close` then `ch.send(1)`): exit 1, stderr
+>     first line `runtime error: send on closed channel` (span `ch.send(1)`).
+>   - `select_deadlock.fln` (one task parked in no-`otherwise` `select`,
+>     nothing else runnable): exit 1, stderr first line
+>     `runtime error: channel deadlock: all tasks blocked with no ready task and no pending timer`.
+>     Note for D-T09: this multi-task deadlock is detected in `drive_join`
+>     after chains detached, so its span points at `main`'s `std.async.run`
+>     line, whereas a sync-frame select fails at `park_on_channel` and its
+>     span points at the `select` itself (both probed).
+>   - `recv_type_mismatch.fln` (`close` non-unit then `ch.recv()`): exit 1,
+>     stderr first line `runtime error: receive on closed and drained channel: EOF yields \`unit\`, which does not match the channel's non-unit payload type`
+>     (span `ch.recv()`).
+>   - `merge_ok.fln` (two producers sending `10,11` and `20,21` on buffered
+>     channels, consumer looping 4 times on a no-`otherwise` two-arm select
+>     that recvs in its arm body): exit 0, stdout lines `a`, `10`, `a`, `11`,
+>     `b`, `20`, `b`, `21` in that exact order (declaration-order tiebreak
+>     drains arm 0 before arm 1). All outputs above were observed in this run.
+> - **`std/concurrent.fln` doc row (PLAN §4)**: updated the header note
+>   (`split` / `close` builtins) and replaced "There is no `close`" with the
+>   verified `close` / `recv`-EOF / `select` behavior above. Comment-only;
+>   `fleen-vm/tests/std_byte_identity.rs` (`std_probe_dump_is_pinned`) and
+>   the `FLAG_OFF_V7_EXPECTED_HEX` compiler pin pass unchanged.
+> - **Files changed by this card**: `docs/BYTECODE.md`, `docs/DESIGN.md`,
+>   `docs/0.1.0/TICKETS.md`, `docs/0.1.0/PLAN.md` (§4 row status marker only),
+>   `std/concurrent.fln`, `fleen-compiler/src/codegen/{bytecode,encoder,mod,tests}.rs`,
+>   `fleen-compiler/src/lower/{mir,mod,tests}.rs`,
+>   `fleen-verify/src/{verify,tests}.rs`, and
+>   `fleen-vm/src/{error,value,vm,tests}.rs` (L13 full-file accounting).
+> - **Deliberately not in scope**: D-T09's `tests/e2e/invalid/{send_on_closed,select_deadlock,recv_type_mismatch}.*`
+>   fixtures and D-T10's `tests/e2e/valid/{select_demo,select_otherwise,close_drain}.*`
+>   fixtures are owned by those cards (`std/concurrent.fln`'s PLAN §4 doc row
+>   is closed here). DESIGN §17's `close`/`select` matrix cells already read
+>   `✅` (pre-existing).
+> - **Gates**: `cargo fmt --all -- --check`, `cargo clippy --workspace
+>   --all-targets -- -D warnings`, `cargo test --workspace` (all suites
+>   `0 failed`), and `cargo doc --workspace --no-deps` all pass.
 
 ### D-T09 — Concurrency invalid fixtures
 
@@ -2791,6 +2929,17 @@ the pin, not the work).
 > non-unit `channel<int>` closed-drained `recv` path; a `channel<unit>`
 > closed-drained `recv` is valid (`Value::Unit`), not this error.
 
+> **Added by D-T08** (verified stderr from the D-T08 L14 probes — `.stderr`
+> matching is substring-based, so pin these lowercase phrases, not the Rust
+> variant names): `send_on_closed.fln` → `send on closed channel`;
+> `select_deadlock.fln` → `channel deadlock`; `recv_type_mismatch.fln` →
+> `receive on closed and drained channel`. All three exit with code `1`.
+> For `select_deadlock.fln`, a single task parked in `select` (or all tasks
+> parked in `select`) raises `ChannelDeadlock` in `drive_join` whose span
+> sits on the join caller's `std.async.run` line; an immediate sync-frame
+> `select` without `otherwise` raises `ChannelDeadlock` at the `select`
+> span. Both carry the `channel deadlock` needle.
+
 ### D-T10 — Concurrency valid e2e
 
 - [ ] `tests/e2e/valid/select_demo.fln` + `.expected`: two channels, one
@@ -2804,6 +2953,17 @@ the pin, not the work).
 > **Added by D-T01** (D36 §1): the unit EOF is type-correct only on
 > `channel<unit>`, so `close_drain.fln` uses `channel<unit>` — or observes
 > only the residuals and the no-deadlock completion.
+
+> **Added by D-T08** (probe note for `select_demo.fln`'s deterministic-output
+> requirement): in `/tmp/dt08/merge_ok.fln` (D-T08 probe, verified exit 0),
+> two buffered producers pre-send `10,11` and `20,21` and a consumer loops
+> `while n < 4` with a `select` arm 0 on `a` / arm 1 on `b` — output was
+> deterministically arm 0's two items then arm 1's (`a, 10, a, 11, b, 20,
+> b, 21`) because declaration-order tiebreak favors arm 0 while ready and
+> the loop's arm bodies run without yielding between poll and `recv`. A
+> producer/consumer fixture that interleaves tasks across a shared join
+> should pin interleaving that was observed, not assume round-robin FIFO
+> task start implies alternating channel arrivals.
 
 ---
 

@@ -5836,3 +5836,522 @@ fn map_set_global_pushes_nothing() {
         RuntimeErrorKind::StackUnderflow
     );
 }
+
+// ---------------------------------------------------------------------------
+// 0.1.0 board D, D-T08: VM execution of `ChanClose` (0xCF) and `Select` (0xD0)
+// (D26–D32, D36 §1–§4, BYTECODE §5.24–§5.25). Source tests run through
+// compile → verify → execute (v10 content-driven module version).
+// ---------------------------------------------------------------------------
+
+fn run_v10_src(src: &str) -> Result<Value, RuntimeError> {
+    run_v10_captured(src).0
+}
+
+fn run_v10_captured(src: &str) -> (Result<Value, RuntimeError>, String) {
+    run_v10_full(src).0
+}
+
+/// Returns `((run result, captured stdout), parked select waiter count after
+/// run, single-channel waiter root count after run)`.
+fn run_v10_full(src: &str) -> ((Result<Value, RuntimeError>, String), usize, usize) {
+    let module = fleen_compiler::compile(src).expect("compile board-D source");
+    assert_eq!(module.version, MODULE_VERSION_V10);
+    fleen_verify::verify(&module).expect("board-D bytecode verifies");
+    let mut vm = Vm::new(module).with_capture_output();
+    let result = vm.run();
+    let out = vm.take_output();
+    (
+        (result, out),
+        vm.select_waiter_count(),
+        vm.channel_waiter_count(),
+    )
+}
+
+#[test]
+fn dt08_select_opcode_reads_trailing_has_otherwise_byte() {
+    // Hand-built v10 bytecode: two empty channels + `Select 2` with
+    // `has_otherwise = 1` returns `-1` without parking; with `0` a sync entry
+    // hits the immediate `ChannelDeadlock` guard. Pins the operand offset
+    // (`u16 n` then `u8 has_otherwise`) directly in the VM decoder.
+    let select_with_otherwise = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(3)), // cap 0
+        (Opcode::ChannelNew, vec![]),
+        (Opcode::Const, u32b(3)),
+        (Opcode::ChannelNew, vec![]),
+        (Opcode::Select, vec![2, 0, 1]),
+        (Opcode::Return, vec![]),
+    ]));
+    assert_eq!(
+        Vm::new(select_with_otherwise).run().unwrap(),
+        Value::Int(-1)
+    );
+
+    let select_without_otherwise = v10_module_with_entry(enc(&[
+        (Opcode::Const, u32b(3)),
+        (Opcode::ChannelNew, vec![]),
+        (Opcode::Const, u32b(3)),
+        (Opcode::ChannelNew, vec![]),
+        (Opcode::Select, vec![2, 0, 0]),
+        (Opcode::Return, vec![]),
+    ]));
+    assert_eq!(
+        Vm::new(select_without_otherwise).run().unwrap_err().kind,
+        RuntimeErrorKind::ChannelDeadlock
+    );
+}
+
+#[test]
+fn dt08_close_is_idempotent_shared_across_split_and_const_handle() {
+    // `const` handle close works (read-only channel op), second close is a
+    // no-op, and close through one `split` handle marks every handle closed.
+    let src = r#"
+import std.concurrent;
+func main() {
+    const ch = channel<int>(2);
+    peer = std.concurrent.split(ch);
+    u: unit = std.concurrent.close(ch);
+    std.concurrent.close(ch);
+    std.concurrent.close(peer);
+}
+"#;
+    assert_eq!(run_v10_src(src).unwrap(), Value::Unit);
+
+    let send_after_peer_close = r#"
+import std.concurrent;
+func main() {
+    ch = channel<int>(2);
+    peer = std.concurrent.split(ch);
+    std.concurrent.close(peer);
+    ch.send(1);
+}
+"#;
+    let err = run_v10_src(send_after_peer_close).expect_err("send after close fails");
+    assert_eq!(err.kind, RuntimeErrorKind::SendOnClosedChannel);
+
+    let send_after_second_close = r#"
+import std.concurrent;
+func main() {
+    ch = channel<int>(2);
+    std.concurrent.close(ch);
+    std.concurrent.close(ch);
+    ch.send(1);
+}
+"#;
+    let err = run_v10_src(send_after_second_close).expect_err("send after second close fails");
+    assert_eq!(err.kind, RuntimeErrorKind::SendOnClosedChannel);
+}
+
+#[test]
+fn dt08_non_unit_close_drains_buffer_then_raises_mismatch_at_recv() {
+    // Residuals come out first (values pinned: a close that dropped the
+    // buffer would fail on the first recv or return different numbers).
+    let drain_only = r#"
+import std.concurrent;
+func main(): int {
+    ch = channel<int>(3);
+    ch.send(10);
+    ch.send(20);
+    std.concurrent.close(ch);
+    x = ch.recv();
+    y = ch.recv();
+    x + y
+}
+"#;
+    assert_eq!(run_v10_src(drain_only).unwrap(), Value::Int(30));
+
+    let third_recv = r#"
+import std.concurrent;
+func main() {
+    ch = channel<int>(3);
+    ch.send(10);
+    ch.send(20);
+    std.concurrent.close(ch);
+    ch.recv();
+    ch.recv();
+    ch.recv();
+}
+"#;
+    let err = run_v10_src(third_recv).expect_err("non-unit EOF raises mismatch");
+    assert_eq!(err.kind, RuntimeErrorKind::RecvOnClosedChannelTypeMismatch);
+}
+
+#[test]
+fn dt08_unit_channel_closed_eof_returns_unit_without_parking_in_sync_main() {
+    // A synchronous `main` receiving EOF from an empty closed `channel<unit>`
+    // must complete in place (never hit `park_on_channel`'s deadlock guard),
+    // repeatedly. Receiving into a `unit`-typed slot proves `Value::Unit` was
+    // pushed (a missing push or wrong type breaks the slot/stack).
+    let src = r#"
+import std.concurrent;
+func main(): int {
+    ch = channel<unit>(1);
+    std.concurrent.close(ch);
+    x: unit = ch.recv();
+    y: unit = ch.recv();
+    z: unit = ch.recv();
+    7
+}
+"#;
+    assert_eq!(run_v10_src(src).unwrap(), Value::Int(7));
+}
+
+#[test]
+fn dt08_preclose_parked_sender_remains_deliverable_after_close() {
+    // Sender parks on a rendezvous channel before close; close leaves that
+    // in-flight handoff queued, and a later `recv` takes the 42 payload (not
+    // EOF) and unblocks the sender — the program then finishes normally.
+    let src = r#"
+import std.async;
+import std.concurrent;
+import std.io;
+async func sender(c: channel<int>) {
+    c.send(42);
+    std.io.println("send-done");
+}
+async func closer_and_consumer(c: channel<int>) {
+    std.io.sleep(10);
+    std.concurrent.close(c);
+    x = c.recv();
+    std.io.println("got");
+    std.io.println(x as string);
+}
+func main() {
+    c = channel<int>(0);
+    p = std.concurrent.split(c);
+    std.async.run([sender(move c), closer_and_consumer(move p)]);
+}
+"#;
+    let (res, out) = run_v10_captured(src);
+    res.expect("pre-close parked sender is delivered without deadlock");
+    assert_eq!(
+        out, "got\n42\nsend-done\n",
+        "close drains pre-close parked sender"
+    );
+}
+
+#[test]
+fn dt08_close_wakes_all_parked_unit_receivers_and_prunes_roots() {
+    let src = r#"
+import std.async;
+import std.concurrent;
+import std.io;
+async func recv_unit(c: channel<unit>) {
+    x: unit = c.recv();
+    std.io.println("recv-ok");
+}
+async func closer(c: channel<unit>) {
+    std.io.sleep(10);
+    std.concurrent.close(c);
+}
+func main() {
+    c = channel<unit>(0);
+    p = std.concurrent.split(c);
+    q = std.concurrent.split(c);
+    std.async.run([recv_unit(move c), recv_unit(move p), closer(move q)]);
+}
+"#;
+    let ((res, out), select_waiters, channel_waiters) = run_v10_full(src);
+    res.expect("close wakes every parked receiver (no stranded deadlock)");
+    assert_eq!(out, "recv-ok\nrecv-ok\n");
+    assert_eq!(select_waiters, 0);
+    assert_eq!(channel_waiters, 0, "woken receiver roots pruned");
+}
+
+#[test]
+fn dt08_close_with_parked_non_unit_receiver_raises_mismatch_at_close() {
+    // D36 §1: a receiver *already parked* on a non-unit channel at close time
+    // raises `RecvOnClosedChannelTypeMismatch` AT the close instruction (the
+    // closer's `close` line), not at the receiver's `recv` line.
+    let src = r#"
+import std.async;
+import std.concurrent;
+import std.io;
+async func r(c: channel<int>) {
+    x = c.recv();
+    std.io.println("recv-resumed");
+}
+async func closer(c: channel<int>) {
+    std.io.sleep(10);
+    std.concurrent.close(c);
+    std.io.println("close-returned");
+}
+func main() {
+    c = channel<int>(0);
+    p = std.concurrent.split(c);
+    std.async.run([r(move c), closer(move p)]);
+}
+"#;
+    let (res, out) = run_v10_captured(src);
+    let err = res.expect_err("parked non-unit receiver at close fails at close");
+    assert_eq!(err.kind, RuntimeErrorKind::RecvOnClosedChannelTypeMismatch);
+    assert_eq!(out, "", "neither close nor recv ran to its following line");
+    let expected_line = src
+        .lines()
+        .position(|l| l.contains("std.concurrent.close(c);"))
+        .expect("close line exists")
+        + 1;
+    let line = err
+        .span
+        .map(|(s, _)| src[..s as usize].matches('\n').count() + 1)
+        .expect("located error span");
+    assert_eq!(
+        line, expected_line,
+        "error span is the close(c) call line, got {line}"
+    );
+}
+
+#[test]
+fn dt08_select_ready_order_otherwise_and_tag_dispatch() {
+    // t1: only b ready -> 1 (arm b body drains b's value); t2: both a and b
+    // freshly ready -> declaration-order tiebreak picks arm 0 (a); t3: fresh
+    // empty channels c1/c2 + `otherwise` in a SYNC main -> -1 immediately.
+    let src = r#"
+import std.concurrent;
+func main(): int {
+    a = channel<int>(1);
+    b = channel<int>(1);
+    b.send(9);
+    t1 = select { when a { } when b { x = b.recv(); } otherwise { } };
+    a.send(8);
+    b.send(7);
+    t2 = select { when a { x = a.recv(); } when b { y = b.recv(); } };
+    c1 = channel<int>(1);
+    c2 = channel<int>(1);
+    t3 = select { when c1 { } when c2 { } otherwise { } };
+    t1 * 100 + t2 * 10 + (t3 + 1)
+}
+"#;
+    assert_eq!(run_v10_src(src).unwrap(), Value::Int(100));
+}
+
+#[test]
+fn dt08_select_closed_channel_is_ready_and_unit_arm_can_recv_eof() {
+    // Closed channel is always recv-ready even with an empty buffer: arm 1
+    // (closed) wins over arm 0 (open but empty). Its arm body recvs the unit
+    // EOF and the select still yields the arm's tag 1.
+    let src = r#"
+import std.concurrent;
+func main(): int {
+    open_c = channel<unit>(1);
+    closed_c = channel<unit>(1);
+    std.concurrent.close(closed_c);
+    tag = select {
+        when open_c { }
+        when closed_c { x: unit = closed_c.recv(); }
+    };
+    tag
+}
+"#;
+    assert_eq!(run_v10_src(src).unwrap(), Value::Int(1));
+}
+
+#[test]
+fn dt08_select_without_otherwise_parks_and_wakes_on_later_send() {
+    let src = r#"
+import std.async;
+import std.concurrent;
+import std.io;
+async func consumer(a: channel<int>, b: channel<int>) {
+    tag = select {
+        when a { x = a.recv(); std.io.println("arm-a"); }
+        when b { y = b.recv(); std.io.println("arm-b"); std.io.println(y as string); }
+    };
+    std.io.println("tag");
+    std.io.println(tag as string);
+}
+async func producer(b: channel<int>) {
+    std.io.sleep(10);
+    b.send(77);
+}
+func main() {
+    a = channel<int>(1);
+    b = channel<int>(1);
+    pb = std.concurrent.split(b);
+    std.async.run([consumer(move a, move b), producer(move pb)]);
+}
+"#;
+    let ((res, out), select_waiters, _) = run_v10_full(src);
+    res.expect("parked select wakes on send and completes");
+    assert_eq!(out, "arm-b\n77\ntag\n1\n");
+    assert_eq!(
+        select_waiters, 0,
+        "woken select waiter removed from registry"
+    );
+}
+
+#[test]
+fn dt08_select_wakes_on_parked_rendezvous_sender() {
+    // A parked sender on a rendezvous channel is recv-ready (D36 §4) even
+    // though the buffer is empty: the select must wake and its arm recv it.
+    let src = r#"
+import std.async;
+import std.concurrent;
+import std.io;
+async func consumer(a: channel<int>, b: channel<int>) {
+    tag = select {
+        when a { x = a.recv(); std.io.println("wrong-a"); }
+        when b { y = b.recv(); std.io.println(y as string); }
+    };
+    std.io.println(tag as string);
+}
+async func sender(b: channel<int>) {
+    b.send(55);
+    std.io.println("send-done");
+}
+func main() {
+    a = channel<int>(0);
+    b = channel<int>(0);
+    pb = std.concurrent.split(b);
+    std.async.run([consumer(move a, move b), sender(move pb)]);
+}
+"#;
+    let (res, out) = run_v10_captured(src);
+    res.expect("parked rendezvous sender readies select");
+    assert_eq!(out, "55\n1\nsend-done\n");
+}
+
+#[test]
+fn dt08_select_wakes_on_close_without_deadlock() {
+    let src = r#"
+import std.async;
+import std.concurrent;
+import std.io;
+async func consumer(a: channel<unit>, b: channel<unit>) {
+    tag = select {
+        when a { }
+        when b { x: unit = b.recv(); }
+    };
+    std.io.println("tag");
+    std.io.println(tag as string);
+}
+async func closer(b: channel<unit>) {
+    std.io.sleep(10);
+    std.concurrent.close(b);
+}
+func main() {
+    a = channel<unit>(1);
+    b = channel<unit>(1);
+    pb = std.concurrent.split(b);
+    std.async.run([consumer(move a, move b), closer(move pb)]);
+}
+"#;
+    let ((res, out), select_waiters, _) = run_v10_full(src);
+    res.expect("closed arm readies parked select");
+    assert_eq!(out, "tag\n1\n");
+    assert_eq!(select_waiters, 0);
+}
+
+#[test]
+fn dt08_select_deadlock_sync_guard_and_all_tasks_parked() {
+    // Sync frame without `otherwise`: immediate ChannelDeadlock at Select.
+    let sync_src = r#"
+import std.concurrent;
+func main() {
+    a = channel<int>(1);
+    b = channel<int>(1);
+    select { when a { } when b { } };
+}
+"#;
+    let err = run_v10_src(sync_src).expect_err("sync select cannot block");
+    assert_eq!(err.kind, RuntimeErrorKind::ChannelDeadlock);
+
+    // One parked select task, no timer and no runnable task:
+    // `has_blocked_channel_tasks` must see the multi-channel registry.
+    let one_parked = r#"
+import std.async;
+import std.concurrent;
+async func waiter(a: channel<int>, b: channel<int>) {
+    select { when a { } when b { } };
+}
+func main() {
+    a = channel<int>(1);
+    b = channel<int>(1);
+    std.async.run([waiter(move a, move b)]);
+}
+"#;
+    let err = run_v10_src(one_parked).expect_err("lone select waiter deadlocks");
+    assert_eq!(err.kind, RuntimeErrorKind::ChannelDeadlock);
+
+    // Two select waiters on disjoint channel pairs — nobody can ever send.
+    let two_parked = r#"
+import std.async;
+import std.concurrent;
+async func w(c1: channel<int>, c2: channel<int>) {
+    select { when c1 { } when c2 { } };
+}
+func main() {
+    a = channel<int>(1);
+    b = channel<int>(1);
+    c = channel<int>(1);
+    d = channel<int>(1);
+    std.async.run([w(move a, move b), w(move c, move d)]);
+}
+"#;
+    let err = run_v10_src(two_parked).expect_err("all select waiters blocked deadlock");
+    assert_eq!(err.kind, RuntimeErrorKind::ChannelDeadlock);
+}
+
+#[test]
+fn dt08_select_contending_waiters_repoll_and_registry_prunes() {
+    // Two select waiters park on the same channel; the first wake consumes
+    // readiness for one value, the other re-polls, finds no-ready and parks
+    // again cleanly until the second send arrives — no lost value, no stale
+    // `select_waiters` entries at join completion.
+    let src = r#"
+import std.async;
+import std.concurrent;
+import std.io;
+async func consumer(ch: channel<int>, name: string) {
+    tag = select {
+        when ch { v = ch.recv(); std.io.println(name); std.io.println(v as string); }
+    };
+}
+async func producer(ch: channel<int>) {
+    ch.send(10);
+    std.io.sleep(10);
+    ch.send(20);
+}
+func main() {
+    ch = channel<int>(1);
+    p1 = std.concurrent.split(ch);
+    p2 = std.concurrent.split(ch);
+    std.async.run([
+        consumer(move ch, "c1"),
+        consumer(move p1, "c2"),
+        producer(move p2)
+    ]);
+}
+"#;
+    let ((res, out), select_waiters, channel_waiters) = run_v10_full(src);
+    res.expect("contending select consumers both receive and complete");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines.len(),
+        4,
+        "two consumer blocks of name/value, got {out:?}"
+    );
+    let mut received: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| if i % 2 == 1 { Some(*l) } else { None })
+        .collect();
+    received.sort_unstable();
+    assert_eq!(received, vec!["10", "20"]);
+    assert_eq!(select_waiters, 0);
+    assert_eq!(channel_waiters, 0);
+}
+
+#[test]
+fn dt08_select_as_statement_discards_tag_and_keeps_stack_balanced() {
+    let src = r#"
+import std.concurrent;
+func main(): int {
+    ch = channel<int>(2);
+    ch.send(3);
+    select { when ch { } };
+    select { when ch { } otherwise { } };
+    42
+}
+"#;
+    assert_eq!(run_v10_src(src).unwrap(), Value::Int(42));
+}

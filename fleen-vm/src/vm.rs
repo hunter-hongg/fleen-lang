@@ -220,6 +220,14 @@ pub struct Vm {
     /// task. It also roots the T07b deadlock scan. Deduplicated by inner
     /// pointer, so it is bounded by the number of distinct channels.
     channel_waiters: Vec<Value>,
+    /// Tasks parked inside a no-`otherwise` `Select` with no recv-ready arm
+    /// (0.1.0 D-T08, D36 §4). Unlike single-channel `senders`/`receivers`
+    /// queues, one entry spans `n` channels: it holds the `Rc` handles (rooting
+    /// those `ChannelInner`s while the task's chain is detached) and the
+    /// suspended chain, which resumes *at* its `Select` instruction to re-poll.
+    /// Entries are removed when woken (or on abort), so the list contains only
+    /// currently parked select tasks.
+    select_waiters: Vec<SelectWaiter>,
     /// Counter for `std.async.run`'s task ids (0.0.4 T06). Ids are unique per
     /// VM instance and never reused, so a completed task's id can never be
     /// mistaken for a later spawn.
@@ -237,6 +245,23 @@ struct JoinWait {
     /// task's root-frame id — never against a sibling completing at the same
     /// boundary.  Empty means the join is already satisfied.
     pending: Vec<u64>,
+}
+
+/// A task suspended on a no-`otherwise` `Select` (0.1.0 D-T08, D36 §4).
+#[derive(Debug)]
+struct SelectWaiter {
+    /// The arm channel handles in declaration order (kept so wake checks can
+    /// poll recv-readiness without touching the suspended frame's stack).
+    channels: Vec<Rc<RefCell<ChannelInner>>>,
+    /// Suspended frame chain, resuming at the `Select` instruction's own `ip`
+    /// with the `n` channel handles still on its innermost operands.
+    chain: Vec<FutureFrame>,
+}
+
+/// Whether a `recv` on this channel could complete right now (D36 §4): buffer
+/// non-empty, a parked sender to take from, or closed (residual drain or EOF).
+fn channel_is_recv_ready(ch: &ChannelInner) -> bool {
+    ch.closed || !ch.buffer.is_empty() || !ch.senders.is_empty()
 }
 
 impl Vm {
@@ -268,6 +293,7 @@ impl Vm {
             waiting_join: Vec::new(),
             suspended_on_channel: false,
             channel_waiters: Vec::new(),
+            select_waiters: Vec::new(),
             next_task_id: 0,
         }
     }
@@ -355,6 +381,7 @@ impl Vm {
                 ch.buffer.clear();
             }
         }
+        self.select_waiters.clear();
     }
 
     fn run_inner(&mut self) -> Result<Value, RuntimeErrorKind> {
@@ -441,6 +468,7 @@ impl Vm {
             // lifetime (one stale `Rc` per channel ever parked on), pinning
             // `ChannelInner` buffers that are otherwise unreachable.
             self.prune_channel_waiters();
+            self.wake_ready_select_waiters();
             // Ready tasks always win; only when nothing is runnable does the
             // scheduler block on the earliest pending timer (see
             // `Scheduler::next_task`), so a task that has not yet reached its
@@ -536,6 +564,14 @@ impl Vm {
         self.channel_waiters.len()
     }
 
+    /// Number of currently parked `Select` waiters — test observation point
+    /// for wake-removal (D-T08: entries leave the registry on wake, never
+    /// linger pinning channels after their task resumed).
+    #[cfg(test)]
+    pub(crate) fn select_waiter_count(&self) -> usize {
+        self.select_waiters.len()
+    }
+
     /// Count a completed task against the nested-join waiter waiting for it
     /// (0.0.4 T06).  A task's identity is its root frame's `task_id`, which
     /// survives every park/wake cycle; the waiter whose `pending` set contains
@@ -602,6 +638,7 @@ impl Vm {
         // count returns to this depth.
         let base_depth = self.frames.len();
         while !pending.is_empty() {
+            self.wake_ready_select_waiters();
             let Some(task) = self.scheduler.next_task() else {
                 if self.has_blocked_channel_tasks() {
                     return Err(RuntimeErrorKind::ChannelDeadlock);
@@ -665,6 +702,11 @@ impl Vm {
             .iter()
             .any(|v| self.value_has_blocked_channel(v))
         {
+            return true;
+        }
+        // Multi-channel `Select` parkers are not in any single channel's
+        // `senders`/`receivers` queues (D36 §4) — their registry is the scan.
+        if !self.select_waiters.is_empty() {
             return true;
         }
         // Scan the operand stack.
@@ -2963,6 +3005,8 @@ impl Vm {
                     senders: std::collections::VecDeque::new(),
                     receivers: std::collections::VecDeque::new(),
                     payload_kind: None,
+                    closed: false,
+                    payload_is_unit: false,
                 }));
                 self.stack.push(Value::Channel(inner));
             }
@@ -3143,12 +3187,26 @@ impl Vm {
                     _ => return Err(RuntimeErrorKind::StackShape),
                 }
             }
-            // 0.1.0 D-T07: `ChanClose` (0xCF) / `Select` (0xD0) are encoded
-            // and verified by this card; their execution lands in D-T08.
-            // These are known opcodes, so report `Unimplemented` (the
-            // existing staged-opcode error) rather than `InvalidOpcode`.
-            Opcode::ChanClose => return Err(RuntimeErrorKind::Unimplemented("ChanClose")),
-            Opcode::Select => return Err(RuntimeErrorKind::Unimplemented("Select")),
+            // 0.1.0 board D: `ChanClose` (0xCF, D-T08) and `Select` (0xD0,
+            // D-T08). Both leave their result on the stack and fall through
+            // to advance `ip` past the instruction; a parking `Select`
+            // returns early (its chain was detached with `frame.ip` still at
+            // the `Select` itself for re-poll on wake).
+            Opcode::ChanClose => {
+                let s = take!(1);
+                let payload_is_unit = s[0] != 0;
+                self.do_chan_close(payload_is_unit)?;
+            }
+            Opcode::Select => {
+                let n = {
+                    let s = take!(2);
+                    u16::from_le_bytes([s[0], s[1]]) as usize
+                };
+                let has_otherwise = take!(1)[0] != 0;
+                if self.do_select(n, has_otherwise, frame.ip)? {
+                    return Ok(());
+                }
+            }
         }
         self.frames
             .last_mut()
@@ -3197,6 +3255,12 @@ impl Vm {
         let value = self.stack.pop().ok_or(RuntimeErrorKind::StackUnderflow)?;
         let inner = self.pop_channel_handle()?;
         let mut ch = inner.borrow_mut();
+
+        // D36 §2: close rejects only sends attempted after the flag was set;
+        // senders already parked in `ch.senders` stay deliverable.
+        if ch.closed {
+            return Err(RuntimeErrorKind::SendOnClosedChannel);
+        }
 
         // 0.0.4 review-fix backstop: a borrow handle never crosses a channel
         // (D4). A `Value::Ref` stores an absolute operand-stack index that
@@ -3351,6 +3415,18 @@ impl Vm {
             return Ok(false);
         }
 
+        // Closed and drained (buffer and pre-close parked senders both
+        // exhausted above): `unit` EOF on a unit channel, mismatch backstop
+        // on a non-unit channel (D36 §1). Checked *after* residual draining
+        // so close never discards already-accepted payloads.
+        if ch.closed {
+            if ch.payload_is_unit {
+                self.stack.push(Value::Unit);
+                return Ok(false);
+            }
+            return Err(RuntimeErrorKind::RecvOnClosedChannelTypeMismatch);
+        }
+
         // Nothing to receive: park the receiver. On wake a sender injects the
         // payload into the innermost frame's operands (the resume is *after*
         // this instruction, with the channel handle already popped).
@@ -3358,6 +3434,118 @@ impl Vm {
         self.remember_channel_waiter(&inner);
         ch.receivers.push_back(chain);
         Ok(true)
+    }
+
+    /// 0.1.0 D-T08: `ChanClose` — mark the shared `ChannelInner` closed
+    /// (idempotent; every `split` handle aliases it) and record the static
+    /// `payload_is_unit` verdict (D36 §1/§2). Pops `ch`, pushes `unit`.
+    ///
+    /// Parked receivers are woken now: a closed channel is recv-ready, and
+    /// leaving them queued would strand them into a false `ChannelDeadlock`.
+    /// On a `channel<unit>` each wakes with `Value::Unit` injected after its
+    /// `ChannelRecv`; on a non-unit channel a receiver parked before close
+    /// raises `RecvOnClosedChannelTypeMismatch` *at close* (D36 §1) — close
+    /// aborts and `release_channel_waiters` drops the still-queued chains.
+    fn do_chan_close(&mut self, payload_is_unit: bool) -> Result<(), RuntimeErrorKind> {
+        let inner = self.pop_channel_handle()?;
+        {
+            let mut ch = inner.borrow_mut();
+            ch.closed = true;
+            ch.payload_is_unit = payload_is_unit;
+            if !payload_is_unit && !ch.receivers.is_empty() {
+                return Err(RuntimeErrorKind::RecvOnClosedChannelTypeMismatch);
+            }
+            while let Some(receiver_chain) = ch.receivers.pop_front() {
+                let chain = Self::inject_value_into_chain(receiver_chain, Value::Unit);
+                self.scheduler.push_ready(Task {
+                    chain,
+                    ready_at_ms: None,
+                });
+            }
+        }
+        // Select waiters watching this channel see `closed` on the next
+        // scheduling boundary (`wake_ready_select_waiters`); no immediate
+        // scan is needed here because a running task never yields to the
+        // scheduler until it suspends or returns.
+        self.stack.push(Value::Unit);
+        Ok(())
+    }
+
+    /// 0.1.0 D-T08: `Select` — poll `n` channel handles on top of the stack
+    /// (arm 0 deepest) for **recv-readiness** (buffer non-empty, parked
+    /// sender, or closed; a parked receiver is not readiness). First ready
+    /// arm in declaration order wins; pushes its `0`-based `int` tag.
+    ///
+    /// On no-ready: `has_otherwise` pops the handles and pushes `-1` (the tag
+    /// dispatch then enters `otherwise`); without `otherwise` the task parks
+    /// in `select_waiters` and resumes **at `select_pc`** (this `Select`'s own
+    /// `ip`) with the `n` handles still on its operand stack, so wake re-runs
+    /// this poll from scratch rather than committing to a channel a peer may
+    /// already have drained (D31). Returns `Ok(true)` when parked.
+    fn do_select(
+        &mut self,
+        n: usize,
+        has_otherwise: bool,
+        select_pc: usize,
+    ) -> Result<bool, RuntimeErrorKind> {
+        let stack_len = self.stack.len();
+        if n == 0 || stack_len < n {
+            return Err(RuntimeErrorKind::StackShape);
+        }
+        let base = stack_len - n;
+        let mut handles = Vec::with_capacity(n);
+        for v in &self.stack[base..] {
+            match v {
+                Value::Channel(inner) => handles.push(Rc::clone(inner)),
+                _ => return Err(RuntimeErrorKind::ChannelExpected),
+            }
+        }
+        for (tag, inner) in handles.iter().enumerate() {
+            if channel_is_recv_ready(&inner.borrow()) {
+                self.stack.truncate(base);
+                self.stack.push(Value::Int(tag as i64));
+                return Ok(false);
+            }
+        }
+        if has_otherwise {
+            self.stack.truncate(base);
+            self.stack.push(Value::Int(-1));
+            return Ok(false);
+        }
+
+        // Handles stay on the operand stack: `suspend_chain` moves them into
+        // the innermost frame's `operands`, and `resume_frame` puts them back
+        // in place before `resume_pc = select_pc` re-executes `Select`.
+        let chain = self.park_on_channel(select_pc)?;
+        self.select_waiters.push(SelectWaiter {
+            channels: handles,
+            chain,
+        });
+        Ok(true)
+    }
+
+    /// Move every parked `Select` waiter that has gained at least one
+    /// recv-ready arm channel into the scheduler's ready queue (D36 §4).
+    /// Waking does not choose the arm — the resumed task re-executes `Select`
+    /// and polls in declaration order, so a racing consumer that drained the
+    /// channel first simply causes a re-park, never a lost payload.
+    fn wake_ready_select_waiters(&mut self) {
+        let mut i = 0;
+        while i < self.select_waiters.len() {
+            let ready = self.select_waiters[i]
+                .channels
+                .iter()
+                .any(|inner| channel_is_recv_ready(&inner.borrow()));
+            if ready {
+                let waiter = self.select_waiters.remove(i);
+                self.scheduler.push_ready(Task {
+                    chain: waiter.chain,
+                    ready_at_ms: None,
+                });
+            } else {
+                i += 1;
+            }
+        }
     }
 
     fn int_binop(&mut self, f: impl Fn(&i64, &i64) -> Option<i64>) -> Result<(), RuntimeErrorKind> {

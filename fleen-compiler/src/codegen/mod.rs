@@ -295,7 +295,7 @@ fn is_v10_trigger(kind: &MirInstrKind) -> bool {
             | MirInstrKind::TupleIs
             | MirInstrKind::TuplePayload(_)
             | MirInstrKind::ChanClose(_)
-            | MirInstrKind::Select(_)
+            | MirInstrKind::Select(_, _)
     )
 }
 
