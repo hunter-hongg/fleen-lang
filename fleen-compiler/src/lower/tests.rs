@@ -925,12 +925,18 @@ fn stack_delta(
     }
 }
 
+fn block_pos(func: &MirFunc, id: BlockId) -> usize {
+    func.blocks
+        .iter()
+        .position(|b| b.id == id)
+        .expect("block id exists")
+}
+
 /// Thread stack depths from block 0 across every edge of every non-builtin
 /// function: conditional fallthrough is the physically next block, every
 /// predecessor of a merge must agree on the entry depth, no block may
-/// underflow, and every `Return` leaves exactly one value. Extracted from
-/// `lower_block_entry_stack_depths_are_consistent` so D-T06's select/close
-/// shapes check with the same rule.
+/// underflow, and every `Return` leaves exactly one value. Shared by the
+/// U06 ownership checks and D-T06's select/close CFG checks.
 fn assert_consistent_stack_depths(mir: &Mir) {
     let func_params: std::collections::HashMap<FuncId, u16> =
         mir.funcs.iter().map(|f| (f.func_id, f.params)).collect();
@@ -956,11 +962,7 @@ fn assert_consistent_stack_depths(mir: &Mir) {
             continue;
         }
         let mut entry_depth: Vec<Option<i64>> = vec![None; func.blocks.len()];
-        let entry_pos = func
-            .blocks
-            .iter()
-            .position(|b| b.id == func.entry)
-            .expect("entry block exists");
+        let entry_pos = block_pos(func, func.entry);
         entry_depth[entry_pos] = Some(0);
         let mut worklist = vec![entry_pos];
         while let Some(pos) = worklist.pop() {
@@ -972,11 +974,7 @@ fn assert_consistent_stack_depths(mir: &Mir) {
                 assert!(d >= 0, "stack underflow in {:?} at {:?}", func.name, i);
             }
             let mut set = |target: BlockId, val: i64| {
-                let p = func
-                    .blocks
-                    .iter()
-                    .position(|b| b.id == target)
-                    .expect("jump target exists");
+                let p = block_pos(func, target);
                 match entry_depth[p] {
                     None => {
                         entry_depth[p] = Some(val);
@@ -2027,81 +2025,7 @@ fn u06_global_box_deref_assign_is_rejected() {
 /// lowering paths. This is the contract U07's `fleen-verify` will enforce
 /// (BYTECODE.md §8 rule 4), so it must hold at MIR level already.
 fn assert_stack_depths_consistent(src: &str) {
-    let mir = lower_src(src);
-    let func_params: std::collections::HashMap<FuncId, u16> =
-        mir.funcs.iter().map(|f| (f.func_id, f.params)).collect();
-    let struct_fields: std::collections::HashMap<u16, usize> = mir
-        .structs
-        .iter()
-        .enumerate()
-        .map(|(i, s)| (i as u16, s.field_types.len()))
-        .collect();
-    let enum_variants: std::collections::HashMap<u32, Vec<usize>> = mir
-        .enums
-        .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            (
-                i as u32,
-                e.variants.iter().map(|v| v.payload_types.len()).collect(),
-            )
-        })
-        .collect();
-    for func in &mir.funcs {
-        if func.is_builtin {
-            continue;
-        }
-        let mut entry_depth: Vec<Option<i64>> = vec![None; func.blocks.len()];
-        let entry_pos = func
-            .blocks
-            .iter()
-            .position(|b| b.id == func.entry)
-            .expect("entry block exists");
-        entry_depth[entry_pos] = Some(0);
-        let mut worklist = vec![entry_pos];
-        while let Some(pos) = worklist.pop() {
-            let Some(d0) = entry_depth[pos] else { continue };
-            let block = &func.blocks[pos];
-            let mut d = d0;
-            for i in &block.instrs {
-                d += stack_delta(i, &func_params, &struct_fields, &enum_variants);
-                assert!(d >= 0, "stack underflow in {:?} at {:?}", func.name, i);
-            }
-            let mut set = |target: BlockId, val: i64| {
-                let p = func
-                    .blocks
-                    .iter()
-                    .position(|b| b.id == target)
-                    .expect("jump target exists");
-                match entry_depth[p] {
-                    None => {
-                        entry_depth[p] = Some(val);
-                        worklist.push(p);
-                    }
-                    Some(existing) => assert_eq!(
-                        existing, val,
-                        "inconsistent entry depth at {target:?} in {}",
-                        func.name
-                    ),
-                }
-            };
-            match block.terminator {
-                Terminator::Return => assert_eq!(
-                    d, 1,
-                    "{} must return 1 value at block {:?}",
-                    func.name, block.id
-                ),
-                Terminator::Jump(t) => set(t, d),
-                Terminator::JumpIfFalse(t) | Terminator::JumpIfTrue(t) => {
-                    set(t, d - 1);
-                    if pos + 1 < func.blocks.len() {
-                        let next_id = func.blocks[pos + 1].id;
-                        set(next_id, d - 1);
-                    }
-                }
-            }
-        }
-    }
+    assert_consistent_stack_depths(&lower_src(src));
 }
 
 #[test]
@@ -4344,21 +4268,8 @@ func f(): int {
 /// and lower the typed program, so `std.concurrent.close` tests observe the
 /// `ChannelClose` rewrite the single-file `lower_src` chain cannot resolve.
 fn lower_src_with_std(source: &str) -> Mir {
-    let mut session = crate::Session::new();
-    let root = session.add_file("source", source);
-    let sources = crate::with_std_sources(session.sources()).expect("std sources");
-    let asts = crate::parse_all(&sources).expect("std sources parse");
-    let crates = session.crate_list(root, &sources);
-    let typed =
-        crate::typeck_pre_parsed(&sources, root, &crates, &asts).expect("typeck should succeed");
+    let typed = crate::typeck_with_std(source).expect("typeck should succeed");
     super::lower(typed).expect("lower should succeed")
-}
-
-fn block_pos(func: &MirFunc, id: BlockId) -> usize {
-    func.blocks
-        .iter()
-        .position(|b| b.id == id)
-        .expect("block id exists")
 }
 
 fn assert_all_jumps_known(func: &MirFunc) {
@@ -4664,6 +4575,37 @@ func f(a: channel<int>, b: channel<int>, cond: bool): int {
             .iter()
             .any(|i| matches!(i.kind, MirInstrKind::Suspend))
     );
+    assert_consistent_stack_depths(&mir);
+}
+
+#[test]
+fn dt06_select_with_otherwise_in_condition_positions_stays_stack_balanced() {
+    // Regression: `merge` used to be allocated before `otherwise`, leaving
+    // `otherwise` physically after `merge`; a caller's `JumpIfFalse` in
+    // `merge` then fell through into the `otherwise` body with the wrong
+    // stack depth (D-T06 review).
+    let src = r#"
+func f(a: channel<int>, b: channel<int>): int {
+    r = 0;
+    if select { when a { } otherwise { } } == 0 { r = 1; } else { r = 2; };
+    while select { when b { } otherwise { } } != 1 { r = r + 1; };
+    r
+}
+
+func g(a: channel<int>, c: bool): bool {
+    select { when a { } otherwise { } } == 0 and c
+}
+"#;
+    let mir = lower_src(src);
+    for name in ["f", "g"] {
+        let f = find_func(&mir, name);
+        assert_all_jumps_known(f);
+        assert!(f.blocks.iter().any(|b| {
+            b.instrs
+                .iter()
+                .any(|i| matches!(i.kind, MirInstrKind::Select(1)))
+        }));
+    }
     assert_consistent_stack_depths(&mir);
 }
 

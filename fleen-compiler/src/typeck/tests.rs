@@ -6,6 +6,7 @@ use crate::resolver::resolve;
 use crate::typeck::error::{TypeckError, TypeckErrorKind};
 use crate::typeck::typeck;
 use crate::typeck::typed_hir::*;
+use crate::typeck_with_std;
 
 /// Helper: compile source to TypedHir.
 fn compile_to_typed(source: &str) -> Result<TypedHir, Vec<TypeckError>> {
@@ -5374,19 +5375,6 @@ fn select_ownership_walks_discarded_unit_tail_expressions() {
 /// sources, stopping before lowering (via the compiler's own
 /// `typeck_pre_parsed` pipeline prefix) so typeck tests can observe typed
 /// nodes whose bytecode encoding (D-T07) is not part of typeck tests.
-fn typeck_with_std(source: &str) -> Result<TypedHir, Vec<TypeckError>> {
-    let mut session = crate::Session::new();
-    let root = session.add_file("source", source);
-    let sources = crate::with_std_sources(session.sources()).expect("std sources");
-    let asts = crate::parse_all(&sources).expect("std sources parse");
-    let crates = session.crate_list(root, &sources);
-    match crate::typeck_pre_parsed(&sources, root, &crates, &asts) {
-        Ok(typed) => Ok(typed),
-        Err(crate::CompileError::Typeck(errs)) => Err(errs),
-        Err(other) => panic!("unexpected non-typeck stage failure: {other}"),
-    }
-}
-
 fn find_channel_close_payload_is_unit(typed: &TypedHir) -> Option<bool> {
     let main = typed.items.iter().find_map(|item| match item {
         TypedHirItem::Decl(TypedDeclHir::Func(f)) if f.name == "main" => Some(f),

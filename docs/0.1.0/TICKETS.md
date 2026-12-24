@@ -2547,12 +2547,14 @@ the pin, not the work).
 ### D-T06 — Lower / CFG: `Select`
 
 - [x] `Select` lowers to a CFG block that emits `Select n` (the arm count),
-      then a jump table over the tag; each arm's body is a CFG block; the
-      `otherwise` arm is the default target.
-- [x] No-ready-and-no-`otherwise` lowers to the suspension path (the same
-      `Suspend` machinery as `recv` on an empty channel, 0.0.4 T07a).
-      *(Superseded by D36 §4 — a select waiter spans all arms and needs the
-      multi-channel registry, not the single-channel park; see note below.)*
+      then tag dispatch over the tag; each arm's body is a CFG block; the
+      `otherwise` arm is the default target. *(Planning text said "jump
+      table"; a `Dup`/`ConstInt`/`Eq`/`JumpIfFalse` chain replaces it — no
+      jump-table opcode exists. See As-built below.)*
+- [x] No-ready-and-no-`otherwise` takes the `Select` suspension path.
+      *(Superseded by D36 §4 — suspension runs inside the VM `Select` opcode
+      via D-T08's multi-channel waiter registry, not MIR `Suspend` emitted
+      by lowering; see note below.)*
 
 > **Added by D-T01** (D36 §2/§4): **this card also owns `std.concurrent.close`
 > lowering** — emit `ChanClose` with the `u8 payload_is_unit` operand from
@@ -2633,6 +2635,39 @@ the pin, not the work).
 > - **Gates**: `cargo fmt --all -- --check`, `cargo clippy --workspace
 >   --all-targets -- -D warnings`, `cargo test --workspace` (all suites `0
 >   failed`) and `cargo doc --workspace --no-deps` all pass.
+
+> **Review fixes** (2026-12-24, folded after the two-axis review of `cdcf2ba`):
+> - **HIGH — `merge`/`otherwise` physical block order** (`lower/mod.rs`):
+>   `lower_select` used to allocate `merge` before `ob` and return on `merge`,
+>   leaving `otherwise` (and any blocks its body created) physically *after*
+>   `merge`. A caller such as `lower_if` emits `JumpIfFalse` into the block
+>   `lower_select` leaves current without spilling afterwards, so when a
+>   select-with-`otherwise` sat in condition/scrutinee position (`if`/`while`
+>   condition, `and` LHS), `merge`'s untaken fallthrough landed in the
+>   `otherwise` body and re-entered `merge` at stack depth 0 instead of 1
+>   (reproduced by the new regression test on the pre-fix layout:
+>   `inconsistent entry depth at BlockId(3) in f`). Fixed by emitting
+>   `otherwise` (with a deferred `jump_later` to `merge`) *before* allocating
+>   `merge`, so `merge` is physically last and is the block left current.
+> - **`n == 0` guard**: the defensive `UnsupportedFeature` return described
+>   above is replaced by `unreachable!` with the parser/typeck invariant
+>   comment (SPEC §4 invariant-violation rule). `u16::try_from` for > 65535
+>   arms stays `UnsupportedFeature`.
+> - **Doc comment**: `lower_select`'s doc no longer claims `-1` is on the
+>   stack on the no-`otherwise` default edge — on a real no-ready poll the VM
+>   suspends inside `Select`; that edge is a defensive fallback only.
+> - **Test helpers de-duplicated**: `typeck_with_std` moved to `lib.rs`
+>   (`#[cfg(test)] pub(crate)`) and is shared by `typeck/tests.rs` and
+>   `lower/tests.rs`; `block_pos` is shared with `assert_consistent_stack_depths`,
+>   and the older `assert_stack_depths_consistent` now delegates to
+>   `assert_consistent_stack_depths` (it was the copied worklist source, not a
+>   `lower_block_entry_stack_depths_are_consistent` extraction as stated above).
+> - **Tests**: added a sixth test,
+>   `dt06_select_with_otherwise_in_condition_positions_stays_stack_balanced`
+>   (`if` condition, `while` condition, `and` LHS). The two D-T06 checkboxes
+>   above now carry their inline amendments ("jump table" → tag-dispatch
+>   chain; `Suspend` → VM `Select` suspension), and the `docs/DESIGN.md` §18
+>   status string restores the accidentally dropped `D-T05 complete`.
 
 ### D-T07 — Bytecode v10: `ChanClose` + `Select` + verify
 

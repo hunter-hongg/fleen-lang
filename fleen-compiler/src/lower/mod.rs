@@ -2881,8 +2881,9 @@ impl<'a> FnBodyCx<'a> {
     ///   physically adjacent arm block, which runs its `unit` body and
     ///   `Pop`s that `unit` before jumping to `merge` (still `[..., tag]`);
     /// - the last test block's default edge (`Jump`) targets the `otherwise`
-    ///   block (body + `Pop` + `Jump(merge)`, tag = `-1`) or, without
-    ///   `otherwise`, `merge` directly (tag = `-1` already on the stack).
+    ///   block (`body` + `Pop` + `Jump(merge)`); without `otherwise` it jumps
+    ///   to `merge` only as a defensive fallback — on a real no-ready poll
+    ///   the VM's `Select` suspends and never returns `-1` (BYTECODE §5.25).
     fn lower_select(
         &mut self,
         fb: &mut FnBuilder,
@@ -2898,12 +2899,7 @@ impl<'a> FnBodyCx<'a> {
         })?;
         if n == 0 {
             // Parser (`SelectNeedsArm`) and typeck both require n ≥ 1.
-            return Err(LowerError::new(
-                LowerErrorKind::UnsupportedFeature {
-                    feature: "select with zero arms",
-                },
-                e.span,
-            ));
+            unreachable!("parser (SelectNeedsArm) and typeck enforce select n >= 1");
         }
 
         // `JumpIfFalse` below must fall through to its own arm block, never
@@ -2935,14 +2931,24 @@ impl<'a> FnBodyCx<'a> {
         }
 
         let last_test = fb.current();
-        let merge = fb.new_block();
-        let default_target = match &e.otherwise {
+        let otherwise_part = match &e.otherwise {
             Some(otherwise) => {
                 let ob = fb.new_block();
                 fb.start(ob);
                 self.lower_block(fb, otherwise)?;
                 fb.emit(MirInstr::new(MirInstrKind::Pop, e.span));
-                fb.jump(merge);
+                Some((ob, fb.jump_later()))
+            }
+            None => None,
+        };
+        // Allocate `merge` last so it is physically after `otherwise` and any
+        // blocks its body created. Callers like `lower_if` emit a conditional
+        // in the block `lower_select` leaves current without spilling again,
+        // so `merge` itself must be the physically last block on return.
+        let merge = fb.new_block();
+        let default_target = match otherwise_part {
+            Some((ob, j)) => {
+                fb.resolve(j, merge);
                 ob
             }
             None => merge,

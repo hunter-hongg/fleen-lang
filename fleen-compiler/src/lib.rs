@@ -458,5 +458,23 @@ fn typeck_pre_parsed(
     typeck::typeck_with_features(merged, &features).map_err(CompileError::Typeck)
 }
 
+/// Typeck `source` against the shipped std sources, returning `TypedHir`
+/// (or the type errors) without lowering — shared by typeck and lower tests.
+#[cfg(test)]
+pub(crate) fn typeck_with_std(
+    source: &str,
+) -> Result<typeck::typed_hir::TypedHir, Vec<typeck::error::TypeckError>> {
+    let mut session = Session::new();
+    let root = session.add_file("source", source);
+    let sources = with_std_sources(session.sources()).expect("std sources");
+    let asts = parse_all(&sources).expect("std sources parse");
+    let crates = session.crate_list(root, &sources);
+    match typeck_pre_parsed(&sources, root, &crates, &asts) {
+        Ok(typed) => Ok(typed),
+        Err(CompileError::Typeck(errs)) => Err(errs),
+        Err(other) => panic!("unexpected non-typeck stage failure: {other}"),
+    }
+}
+
 #[cfg(test)]
 mod tests;
