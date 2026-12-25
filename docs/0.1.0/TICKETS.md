@@ -3239,8 +3239,18 @@ the pin, not the work).
 - [x] Pattern grouping — `grouped_pattern` / `(p)` is the pattern `p`
       (A-T13 settled it as D34). *(landed)*
 - [x] `select` expression (D-T04 dependency). *(landed with D-T04:\n      `select_expr` now requires at least one `select_arm`, per D36 §3 —\n      the production had allowed zero arms; D-T04's as-built records it)*
-- [ ] The four escapes in the string-literal production (C-T02 dependency).
-- [ ] The `for` loop-variable irrefutable-pattern slot (D17).
+- [x] The four escapes in the string-literal production (C-T02 dependency).
+- [x] The `for` loop-variable irrefutable-pattern slot (D17).
+
+> **As-built (2026-12-25)**: both productions landed with `b8e1518` —
+> `escape` (line 681) includes `0` / `b` / `f` / `u hex hex hex hex`, with
+> `\xHH` explicitly dropped (D20); `for_binding = ident | irrefutable_pattern`
+> (line 435) and `irrefutable_pattern` (line 497) cover the D17 `for (k, v)`
+> slot. A-T16's as-built records the parser/typeck nuance (the parser
+> accepts the full pattern shape there and typeck rejects refutable ones with
+> `NonExhaustiveDestructure`). **Gates**: `node scripts/decisions.js` green;
+> `website npm test` retains only the pre-existing 8 grammar/std failures
+> owned by the website/grammar cards, with no new failures.
 
 ### E-T09 — `CHANGELOG.md [0.1.0]` + version bump
 
