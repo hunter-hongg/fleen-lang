@@ -1,4 +1,4 @@
-# Fleen 0.1.0 · Feature Completion (codename pending)
+# Fleen 0.1.0 · Capstone Crane 🏗️
 
 The feature-completion release: four boards — tuples, mutable map write +
 `std.map.entries`, string escapes + `std.str` intrinsics, and channel `close`
@@ -16,13 +16,6 @@ a reserved word** and **`\0` `\b` `\f` `\uXXXX` become valid escapes**.
 **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0
 is. The items needing generics / traits / closures move to 0.1.1
 (`docs/0.1.0/PLAN.md §0.1` / `§0.2`).
-
-**Publication status (E-T09 / R-T01)**: implementation and docs are complete
-and the version is bumped to 0.1.0 across `Cargo.toml`, `std/VERSION`,
-`CHANGELOG.md`, `release/0.1.0/` and `lang_docs/0.1.0/`. Codename, emoji,
-the `v0.1.0` tag and the six target archives are settled at the release gate
-(`docs/0.1.0/TICKETS.md` R-T01); `artifact_count` is `0` until those archives
-are built.
 
 ## Highlights
 
@@ -44,3 +37,31 @@ are built.
   `select { when ch { … } [otherwise { … }] }` returns the ready arm's `int`
   tag (`-1` for `otherwise`) and suspends when no arm is ready and there is
   no `otherwise`.
+
+## Assets
+
+The release workflow (`.github/workflows/release.yml`, triggered by pushing
+the `v0.1.0` tag) builds and publishes these assets:
+
+| Asset | Platform |
+|---|---|
+| `fleen-0.1.0-x86_64-linux-gnu.tar.gz` | Linux x86_64 (glibc) |
+| `fleen-0.1.0-x86_64-linux-musl.tar.gz` | Linux x86_64 (musl) |
+| `fleen-0.1.0-aarch64-linux.tar.gz` | Linux aarch64 (glibc) |
+| `fleen-0.1.0-x86_64-macos.tar.gz` | macOS Intel |
+| `fleen-0.1.0-aarch64-macos.tar.gz` | macOS Apple Silicon |
+| `fleen-0.1.0-x86_64-windows.zip` | Windows x86_64 |
+
+Each archive ships `bin/` (`fleen-vm`, `fleen-compiler`, `fleen-verify`,
+`flint-cli`) and the version-pinned `std/` tree, with a `.sha256` sidecar.
+(`tar.gz`/`zip` binaries are gitignored under `release/`; the `.sha256`
+sidecars are tracked.)
+
+## Docs
+
+- `docs/0.1.0/PLAN.md` — decisions D1–D36
+- `docs/0.1.0/TICKETS.md` — 59 cards
+- `docs/DESIGN.md` — §17 matrix / §18 roadmap / §9.11 tuples / §3.10 destructuring
+- `docs/BYTECODE.md` — v10 opcodes (§5.20–§5.25) and the generalized content-driven rule
+- `lang_docs/0.1.0/` — the 0.1.0 language reference (English + Chinese)
+- `CHANGELOG.md` `[0.1.0]` — the full entry

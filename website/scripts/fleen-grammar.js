@@ -96,7 +96,7 @@ export function crossCheckIsKeyword(tokenRsSource, keywords) {
 // here fails the build until the generator is updated.
 
 const CONTROL_FLOW = new Set([
-  'if', 'elif', 'else', 'while', 'for', 'in', 'choose', 'when', 'otherwise',
+  'if', 'elif', 'else', 'while', 'for', 'in', 'choose', 'when', 'otherwise', 'select',
   'break', 'continue', 'return', // return not a lexer keyword in Fleen, but keep set honest; filtered below
 ]);
 const DECLARATION = new Set([

@@ -92,6 +92,7 @@ const INLINE_EXPORTS = {
   ],
   concurrent: [
     { name: 'split', kind: 'func', signature: '(channel<T>) -> channel<T>', qualified: 'std.concurrent.split', intrinsic: true, source: 'intrinsic' },
+    { name: 'close', kind: 'func', signature: '(channel<T>) -> unit', qualified: 'std.concurrent.close', intrinsic: true, source: 'intrinsic' },
   ],
 };
 

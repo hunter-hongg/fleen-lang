@@ -23,6 +23,7 @@ import {
   firstMentionVersion,
   parseStdModule,
 } from '../scripts/std.js';
+import { readVersionFacts } from '../scripts/download.js';
 
 const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const WEBSITE_DIR = dirname(TESTS_DIR);
@@ -167,7 +168,8 @@ const asyncSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std'
 {
   const outPath = join(WEBSITE_DIR, 'src', 'config', 'std.js');
   const data = buildStd({ root: REPO_ROOT, websiteDir: WEBSITE_DIR, outPath });
-  assert.equal(data.version, '0.0.11', `buildStd version: expected 0.0.11, got ${data.version}`);
+  const repoVersion = readVersionFacts(REPO_ROOT);
+  assert.equal(data.version, repoVersion, `buildStd version: expected ${repoVersion}, got ${data.version}`);
   assert.equal(data.modules.length, 10, `buildStd: expected 10 modules, got ${data.modules.length}`);
 
   const ioModule = data.modules.find((m) => m.name === 'io');
@@ -176,9 +178,19 @@ const asyncSource = (await import('node:fs')).readFileSync(join(REPO_ROOT, 'std'
 
   const mapModule = data.modules.find((m) => m.name === 'map');
   assert.ok(mapModule, 'buildStd: missing std.map module');
-  assert.equal(mapModule.items.length, 8, `std.map: expected 8 exports, got ${mapModule.items.length}`);
+  assert.equal(mapModule.items.length, 9, `std.map: expected 9 exports, got ${mapModule.items.length}`);
   const insertItem = mapModule.items.find((i) => i.name === 'insert');
   assert.equal(insertItem.added_in, '0.0.11', 'std.map.insert added_in should be 0.0.11');
+  const entriesItem = mapModule.items.find((i) => i.name === 'entries');
+  assert.ok(entriesItem, 'std.map: missing entries export');
+  assert.equal(entriesItem.added_in, '0.1.0', 'std.map.entries added_in should be 0.1.0');
+
+  const concurrentModule = data.modules.find((m) => m.name === 'concurrent');
+  assert.ok(concurrentModule, 'buildStd: missing std.concurrent module');
+  assert.equal(concurrentModule.items.length, 2, `std.concurrent: expected 2 exports, got ${concurrentModule.items.length}`);
+  const closeItem = concurrentModule.items.find((i) => i.name === 'close');
+  assert.ok(closeItem, 'std.concurrent: missing close export');
+  assert.equal(closeItem.added_in, '0.1.0', 'std.concurrent.close added_in should be 0.1.0');
 
   const collectionModule = data.modules.find((m) => m.name === 'collection');
   assert.ok(collectionModule, 'buildStd: missing std.collection module');

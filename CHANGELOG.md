@@ -1,4 +1,4 @@
-## [0.1.0] - 2026-12-25 (feature-completion release)
+## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
 > **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0
 > is. 0.1.0 closes every historical "deferred to 0.1.0" item that needs **no
@@ -11,9 +11,8 @@
 > **channel `close` + `select`**. Bytecode **v10** by the **generalized**
 > content-driven rule. Boards A–D are implemented and green; docs synced
 > (`docs/0.1.0/PLAN.md` D1–D36, `docs/0.1.0/TICKETS.md` 59 cards,
-> `lang_docs/0.1.0/{en,zh}/`). Version bumped to 0.1.0
-> (`Cargo.toml` / `std/VERSION`); release publication (tag + six-target
-> archives) pending.
+> `lang_docs/0.1.0/{en,zh}/`). Version 0.1.0 bumped across all five places
+> (`Cargo.toml` / `std/VERSION` / `CHANGELOG.md` / `release/` / `lang_docs/`).
 
 ### Implemented
 

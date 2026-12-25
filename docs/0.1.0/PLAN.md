@@ -1,6 +1,6 @@
 # 0.1.0 — The Feature-Completion Release
 
-> **Codename**: to be settled at the release gate (lineage 0.0.1 Swift Fox 🦊,
+> **Codename**: Capstone Crane 🏗️ (settled at the release gate, 2026-12-26; lineage 0.0.1 Swift Fox 🦊,
 > 0.0.2 Hermit Crab 🐚, 0.0.3 Busy Beaver 🦫, 0.0.4 Patient Ants 🐜, 0.0.5
 > Careful Hedgehog 🦔, 0.0.6 Busy Beaver 🦫, 0.0.7 Mantis Shrimp 🦐, 0.0.8
 > Cheeky Hamster 🐹, 0.0.9 Mending Weaverbird 🪡, 0.0.10 Loom Spider 🕸️,
