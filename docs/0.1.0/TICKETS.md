@@ -2929,11 +2929,12 @@ the pin, not the work).
       (`SelectNonChannelPlace`).
 - [x] `tests/typeck/invalid/select_arm_type_mismatch.fln`
       (`SelectArmTypeMismatch`).
-- [x] ~~`tests/resolver/invalid/select_reserved.fln`~~ — **moved to D-T03**
+- ~~`tests/resolver/invalid/select_reserved.fln`~~ — **moved to D-T03**
       as `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}`: a
       reserved word is rejected by the *parser*, so a resolver-invalid
       fixture would fail the harness's `parse(...).expect(...)` instead of
-      pinning the diagnostic (see D-T03's as-built note).
+      pinning the diagnostic (see D-T03's as-built note). No checkbox: this
+      item is not a D-T09 deliverable.
 
 > **Added by D-T01** (D36 §1): `recv_type_mismatch.fln` exercises the
 > non-unit `channel<int>` closed-drained `recv` path; a `channel<unit>`
@@ -2963,8 +2964,11 @@ the pin, not the work).
 >   driven by `std.async.run([waiter(move ch)])` in `main` (only
 >   `import std.async;` needed). Chosen over a sync-frame `select` so the run
 >   parks in `select_waiters` and fails via `drive_join`'s deadlock accounting
->   (`has_blocked_channel_tasks`), rather than `park_on_channel`'s immediate
->   sync check (already covered by `channel_deadlock.fln`). Probe exit `1`,
+>   (`has_blocked_channel_tasks`), rather than `do_select`'s immediate sync
+>   check at the `select` span. `park_on_channel`'s sync guard is covered by
+>   `tests/e2e/invalid/channel_deadlock.fln` (sync `recv`) and
+>   `fleen-vm/src/tests.rs::dt08_select_deadlock_sync_guard_and_all_tasks_parked`
+>   (sync `select`). Probe exit `1`,
 >   stderr first line
 >   `runtime error: channel deadlock: all tasks blocked with no ready task and no pending timer`
 >   with span `13:5` on `main`'s `std.async.run` line — confirming the D-T08
@@ -2983,12 +2987,12 @@ the pin, not the work).
 >   an unrelated failure would fake a green pin. `select_non_channel.fln`
 >   pins `SelectNonChannelPlace` (`when n` with `n = 1`; CLI probe exit `1`,
 >   first two lines ``Compile error: typeck: 1 error(s)`` and
->   ``error: select arm condition must be a channel place — a bare identifier of type `channel<T>`, found `int` ``).
+>   ``   error: select arm condition must be a channel place — a bare identifier of type `channel<T>`, found `int` ``).
 >   `select_arm_type_mismatch.fln` pins `SelectArmTypeMismatch`
 >   (`when c { 1 }` on a `channel<int>`; CLI probe exit `1`, `1 error(s)` and
->   ``error: select arm body must have type `unit`, found `int` — arm bodies are statement blocks whose value is discarded``).
-> - **Moved resolver bullet ticked `[x]`**: `select_reserved.fln` was never
->   meant to exist under `tests/resolver/invalid/`; its replacement
+>   ``   error: select arm body must have type `unit`, found `int` — arm bodies are statement blocks whose value is discarded ``).
+> - **Moved resolver bullet left without a checkbox**: `select_reserved.fln`
+>   was never meant to exist under `tests/resolver/invalid/`; its replacement
 >   `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}` landed in
 >   D-T03, so no new fixture was created for it.
 > - **Files changed by this card** (12): `docs/0.1.0/TICKETS.md`,
@@ -3000,6 +3004,15 @@ the pin, not the work).
 >   `typeck_invalid_files` pass; full `cargo fmt --all -- --check`,
 >   `cargo clippy --workspace --all-targets -- -D warnings`,
 >   `cargo test --workspace`, and `cargo doc --workspace --no-deps` all pass.
+> - **Review fold (2026-12-25)**: Standards/Spec review had no hard
+>   violations or spec findings; folded all non-blocking notes — dropped the
+>   checkbox from the moved `select_reserved` bullet (not a D-T09
+>   deliverable), corrected the sync-deadlock coverage claim to distinguish
+>   `do_select`'s sync check from `park_on_channel`'s sync guard (covered by
+>   `channel_deadlock.fln` for sync `recv` and
+>   `dt08_select_deadlock_sync_guard_and_all_tasks_parked` for sync
+>   `select`), and quoted both typeck diagnostics with their exact
+>   two-space indentation. All four gates re-run green.
 
 ### D-T10 — Concurrency valid e2e
 
