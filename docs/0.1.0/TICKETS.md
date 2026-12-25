@@ -209,8 +209,9 @@
 - [x] The destructuring-binding statement `(pattern) = expr [;]` — parsed as
       a new `Stmt::Destructure { pattern, value, span }`, distinct from
       `Stmt::Assign`, with an optional `;` (block-tail safe).
-- [ ] The `for` loop-variable irrefutable-pattern slot (D17 dependency) —
+- [x] The `for` loop-variable irrefutable-pattern slot (D17 dependency) —
       lands with A-T16 (`for (k, v)`); the pattern grammar it needs is here.
+      *(landed with A-T16)*
 
 ### A-T05 — AST nodes
 
@@ -342,10 +343,10 @@
       fresh binding; a name already bound in scope makes the statement an
       assignment (D33, reopening D12) — the resolver distinguishes the two
       cases and reports `DestructureMixedNewExisting` for a mix.
-- [ ] A `for (k, v) in …` loop variable's names join the loop scope
+- [x] A `for (k, v) in …` loop variable's names join the loop scope
       (D17). — **deferred to A-T16**, which owns the parser slot, the
       resolver, typeck and the lowering; A-T04's record and B-T09 point
-      there.
+      there. *(landed with A-T16)*
 
 ### A-T07 — Typeck: tuple type, field index, `is_copy` — **DONE**
 
@@ -3113,6 +3114,18 @@ the pin, not the work).
 - [ ] Landed with 58 cards (E-T11 is the 59th — added after A-T13, see its
       card). This card closes when the last implementation
       card closes and the release is cut.
+
+> **As-built audit (2026-12-25)**: this file has **59 `### <Board>-T<n>`
+> cards** (A 16, B 9, C 7, D 10, E 11, H 3, R 3), matching the card text
+> and E-T11's note. The checkbox is deliberately left `[ ]`: per the card's
+> own closing condition, E-T02 closes only when every implementation card
+> closes and the release is cut. Still open at this audit: E-T04–E-T09,
+> H-T01–H-T03, R-T01, R-T03 (R-T02's content work landed early), plus
+> `scripts/check-versions.sh` (E-T09's five-place bump). The audit also found
+> two stale `[ ]` boxes in A-T04 and A-T06 for the `for (k, v)` pattern slot
+> and loop scope — both landed with A-T16 — and ticked them here with
+> `*(landed with A-T16)*`. **Gates**: `cd website && npm run build-docs` and
+> `node scripts/decisions.js` green.
 
 ### E-T03 — `docs/DESIGN.md` §17 Feature Matrix
 
