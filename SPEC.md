@@ -672,10 +672,10 @@ rule: a module is v10 iff its MIR contains at least one opcode of the v10 set (`
 `MapSetGlobal` 0xAB / `TupleNew` 0xA7 / `TupleGet` 0xA8 / `TupleIs` 0xA9 / `TuplePayload` 0xAA /
 `ChanClose` 0xCF / `Select` 0xD0); eight new opcodes, `FieldTypeTag::Tuple = 14`, no new table.
 Two source breaks: `select` reserved; the four escapes now valid. **0.1.x is not a semver
-stability promise — 1.0.0 is** (see `docs/0.1.0/PLAN.md §0.2`). Status: **implemented (boards
-A–D complete; E-T01/E-T03/E-T10 landed), version bumped to 0.1.0; release publication pending
-(tag + six-target archives)** — `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md`
-(59 cards).
+stability promise — 1.0.0 is** (see `docs/0.1.0/PLAN.md §0.2`). Status: **release published —
+version 0.1.0 Capstone Crane 🏗️, the `v0.1.0` tag and the six target archives are cut, and
+`release/0.1.0/` mirrors the 0.0.11 layout** — `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and
+`docs/0.1.0/TICKETS.md` (59 cards, all closed).
 This release **re-homes** the historical "0.1.0" label: items needing no abstraction
 machinery land here; items needing generics/traits/closures move to 0.1.1
 (`docs/0.1.0/PLAN.md §0.1`).**

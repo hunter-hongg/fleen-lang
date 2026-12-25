@@ -63,15 +63,19 @@
 > no compiler/VM/std source change); D-T10 is complete (the three concurrency
 > e2e valid fixtures `select_demo`, `select_otherwise`, `close_drain` with
 > `.expected` pins — fixtures only, no compiler/VM/std source change).
-> **Board E is complete except E-T02** (E-T01 `PLAN.md` landing; E-T03
+> **Board E is complete** (E-T01 `PLAN.md` landing; E-T03
 > `DESIGN.md` §17 matrix; E-T04 `DESIGN.md` §18 roadmap; E-T05 `SPEC.md` §15
 > matrix; E-T06 `SPEC.md` §13 versioning/roadmap cards; E-T07 `BYTECODE.md`
 > v10; E-T08 `SYNTAX.ebnf`; E-T09 `CHANGELOG.md [0.1.0]` + five-place version
 > bump; E-T10 `lang_docs/0.1.0/{en,zh}/` — 16 chapters + `README.md` per
-> locale; E-T11 board-A type sections). **E-T02 is the release-time closing
-> card for this file and stays open** until the last implementation card
-> closes and the release is cut (R-T01/R-T03 remain — H-T01–H-T03 landed
-> 2026-12-26; R-T01 owns the `v0.1.0` tag, codename and six-target archives).
+> locale; E-T11 board-A type sections; E-T02 closed at the release cut).
+> H-T01–H-T03 landed 2026-12-26 and R-T01–R-T03 closed at the release gate
+> on **2026-12-26**: **all 59 cards are complete**. **0.1.0 Capstone Crane
+> 🏗️ is released** — annotated tag `v0.1.0` on release-prep commit `d2f84d3`
+> pushed, Release workflow run `51863032138` green on all six targets,
+> GitHub release `v0.1.0` published with the six archives and
+> `RELEASE_NOTES.md` body, and `release/0.1.0/` holding the downloaded
+> archives (gitignored) plus the six verified `.sha256` sidecars.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -3114,7 +3118,7 @@ the pin, not the work).
 
 ### E-T02 — `docs/0.1.0/TICKETS.md` (this file)
 
-- [ ] Landed with 58 cards (E-T11 is the 59th — added after A-T13, see its
+- [x] Landed with 58 cards (E-T11 is the 59th — added after A-T13, see its
       card). This card closes when the last implementation
       card closes and the release is cut.
 
@@ -3129,6 +3133,10 @@ the pin, not the work).
 > and loop scope — both landed with A-T16 — and ticked them here with
 > `*(landed with A-T16)*`. **Gates**: `cd website && npm run build-docs` and
 > `node scripts/decisions.js` green.
+
+> **Closed at the release cut (2026-12-26)**: every other card in this file
+> is ticked (59/59), the `v0.1.0` tag and six target archives are cut and
+> published (see R-T01 as-built), and this card's closing condition is met.
 
 ### E-T03 — `docs/DESIGN.md` §17 Feature Matrix
 
@@ -3505,11 +3513,36 @@ the pin, not the work).
 
 ### R-T01 — Release pipeline + `release/0.1.0/`
 
-- [ ] Cut the `v0.1.0` tag; the six-target release pipeline (0.0.5 T09)
+- [x] Cut the `v0.1.0` tag; the six-target release pipeline (0.0.5 T09)
       builds the archives.
-- [ ] `release/0.1.0/` mirrors the 0.0.11 layout (the previous version's
+- [x] `release/0.1.0/` mirrors the 0.0.11 layout (the previous version's
       `RELEASE_NOTES.md` + archives + `meta.json`).
-- [ ] `scripts/check-smoke-targets.sh` passes on all six targets.
+- [x] `scripts/check-smoke-targets.sh` passes on all six targets.
+
+> **As-built (2026-12-26)**:
+> - **Codename settled at the release gate**: `Capstone Crane` `🏗️` in
+>   `release/0.1.0/meta.json`, `RELEASE_NOTES.md` H1, `PLAN.md` header and
+>   `CHANGELOG.md [0.1.0]` header (commit `d2f84d3`).
+> - **Tag + pipeline**: annotated tag `v0.1.0` on `d2f84d3` pushed; Release
+>   workflow run `51863032138` succeeded on all jobs (`test` workspace
+>   suite, `build-linux` gnu/musl/aarch64, `build-macos-x86`, `build-macos-arm`,
+>   `build-windows` incl. read_line smoke and sidecar checks, `publish`).
+> - **GitHub release**: `Fleen 0.1.0` body set to `RELEASE_NOTES.md` via
+>   `gh release edit`; asset list mirrors `v0.0.11` — the six archives
+>   (the workflow's `.sha256` assets were removed from the GitHub release
+>   after download; sidecars are tracked in git instead, which is also what
+>   `site.yml`'s archive-only `gh release download` pattern relies on).
+> - **Local archive verification**: `gh release download v0.1.0` fetched all
+>   six archives + sidecars into `release/0.1.0/`; `sha256sum -c *.sha256`
+>   passed 6/6. Extracted gnu and musl binaries both report `fleen-vm 0.1.0`
+>   and match `.expected` stdout exactly on `map_write`, `map_entries_for`,
+>   `select_demo`, `select_otherwise` and `close_drain`. `meta.json` now has
+>   `status: "released"`, `artifact_count: 6`, `date: "2026-12-26"`.
+> - `scripts/check-smoke-targets.sh` → `six-target smoke matrix complete:
+>   x86_64-linux-gnu x86_64-linux-musl aarch64-linux x86_64-macos
+>   aarch64-macos x86_64-windows` (the static `ci.yml` `fleenup-smoke` matrix
+>   guard — R-T01's script checkbox; distinct from `fleenup-smoke`'s live CI
+>   job health, which is unrelated to `release.yml`).
 
 ### R-T02 — Website roadmap regeneration
 
@@ -3536,8 +3569,32 @@ the pin, not the work).
       convention of `### D<n>` decision headings — fixed by renumbering the
       32 board cards to a continuous D1–D32).
 
+> **Release-time re-run (2026-12-26)**: re-ran `node website/scripts/roadmap.js`
+> against the cut `release/0.1.0/meta.json` (`codename: Capstone Crane`,
+> `status: released`, `date: 2026-12-26`); the generated `src/config/roadmap.js`
+> 0.1.0 node carries those values and `website/tests/roadmap.mjs` passes. Two
+> stale notes in the early-work checkbox text above: at that time `npm test`
+> was still 87/95 (7 `fleen-grammar` + 1 `std.mjs` failures), not 95/95 and not
+> `build-docs` failures. Both real gaps had no owning card and blocked
+> `site.yml` (`npm test` gate + `npm run build` generators), so they were fixed
+> in the release-prep commit `d2f84d3`: `select` added to `CONTROL_FLOW` in
+> `website/scripts/fleen-grammar.js`, `std.concurrent.close` added to
+> `INLINE_EXPORTS.concurrent` in `website/scripts/std.js`, and
+> `website/tests/std.mjs` updated to derive the version via `readVersionFacts`
+> and pin 9 `std.map` exports (incl. `entries` @ 0.1.0) and 2 `std.concurrent`
+> exports (incl. `close` @ 0.1.0). `website npm test` is now genuinely 95/95.
+
 ### R-T03 — Version-consistency gate
 
-- [ ] `scripts/check-versions.sh` passes (the five-place agreement).
-- [ ] `cargo fmt --check` / `cargo clippy -- -D warnings` / `cargo test` /
+- [x] `scripts/check-versions.sh` passes (the five-place agreement).
+- [x] `cargo fmt --check` / `cargo clippy -- -D warnings` / `cargo test` /
       `cargo doc --no-deps` all pass (SPEC §2 build checks).
+
+> **As-built (2026-12-26)**: `scripts/check-versions.sh` → `OK: version 0.1.0
+> agrees across Cargo.toml, std/VERSION, CHANGELOG.md, release/, lang_docs/`;
+> `scripts/validate-meta.sh` (9 metas) and `scripts/check-smoke-targets.sh`
+> green. Rust gates run on the release-prep tree: `cargo fmt --all -- --check`,
+> `cargo clippy --workspace --all-targets -- -D warnings` (stricter CI variant
+> of SPEC's clippy gate), `cargo test --workspace` (0 failed) and
+> `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` all pass; no
+> Rust source changed after that run (close-out is docs/meta only).

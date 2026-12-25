@@ -3,9 +3,9 @@
   "codename": "Capstone Crane",
   "emoji": "🏗️",
   "date": "2026-12-26",
-  "status": "implemented",
+  "status": "released",
   "bytecode_version": 10,
-  "artifact_count": 0,
+  "artifact_count": 6,
   "summary": "The feature-completion release: tuples, mutable map write + entries, string escapes + intrinsics, channel close + select, and content-driven bytecode v10.",
   "breaking_changes": [
     {

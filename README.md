@@ -5,19 +5,21 @@ source to bytecode to execution: a five-stage compiler (lexing → parsing → n
 type checking → lowering and bytecode generation), a static bytecode verifier, and a
 stack-based virtual machine.
 
-> Current version **0.0.11 · Cartographer Ant 🗺️ · the `map` type + `std.map` intrinsics** —
-> `map { k -> v }` literals (always-owned `map[K, V]`, keys `{int, bool, string}`),
-> `m[k]` access returning `Result[V, string]`, and the eight-helper `std.map`
-> intrinsic batch; bytecode v9 by the content-driven rule (one new opcode,
-> `NewMap` 0xAF; every map-free module stays v8)
-> (T01–T08; built on **0.0.10 · Loom Spider 🕸️ · `Result` in std + string
-> interpolation**, **0.0.9 · Mending Weaverbird 🪡 · small repairs**,
-> **0.0.8 · Cheeky Hamster 🐹 · per-file feature flags + function
-> currying**, **0.0.7 · parameterized types + pattern matching**,
+> Current version **0.1.0 · Capstone Crane 🏗️ · feature completion** —
+> tuples `(T₁, …, Tₙ)` with destructuring binding `(a, b) = expr;`, mutable map write
+> `m[k] = v` + `std.map.entries` (`for (k, v)`), the four string escapes
+> `\0`/`\b`/`\f`/`\uXXXX` + `std.str.substring`/`slice`/`chars`, and channel `close` +
+> `select`; bytecode v10 by the generalized content-driven rule (eight new opcodes;
+> non-v10 modules stay at their 0.0.11 version and byte-identical)
+> (59 cards; built on **0.0.11 · Cartographer Ant 🗺️ · the `map` type**,
+> **0.0.10 · Loom Spider 🕸️ · `Result` in std + string interpolation**,
+> **0.0.9 · Mending Weaverbird 🪡 · small repairs**,
+> **0.0.8 · Cheeky Hamster 🐹 · per-file feature flags + function currying**,
+> **0.0.7 · parameterized types + pattern matching**,
 > **0.0.6 · tagged unions**, **0.0.5 · Careful Hedgehog 🦔**,
 > **0.0.4 · Patient Ants 🐜**, **0.0.3 · Busy Beaver 🦫**, **0.0.2 · Hermit Crab 🐚**
-> and **0.0.1 · Swift Fox 🦊**). **Released** — the `v0.0.11` tag and the six target
-> archives are cut; `release/0.0.11/` mirrors the 0.0.10 layout.
+> and **0.0.1 · Swift Fox 🦊**). **Released** — the `v0.1.0` tag and the six target
+> archives are cut; `release/0.1.0/` mirrors the 0.0.11 layout.
 
 ## Language at a Glance
 
@@ -103,6 +105,18 @@ by the content-driven rule: one new opcode (`NewMap`, 0xAF), one new field tag
 (`Map = 13`); every map-free module stays v8 and byte-identical to 0.0.10 output.
 `map` is now a reserved word (the only source breaking change of 0.0.11).
 See [docs/0.0.11/PLAN.md](docs/0.0.11/PLAN.md) and [docs/0.0.11/TICKETS.md](docs/0.0.11/TICKETS.md).
+
+**0.1.0 · Feature completion (Capstone Crane 🏗️)**: tuples `(e₁, …, eₙ)` / `(T₁, …, Tₙ)`
+with positional field access `t.i`, tuple patterns, and destructuring binding
+`(a, b) = expr;` (also `for (k, v)` loop patterns); statement-only in-place map write
+`m[k] = v` plus `std.map.entries(m)` for insertion-order iteration; string escapes
+`\0` / `\b` / `\f` / `\uXXXX` (`\xHH` dropped) plus `std.str.substring` / `slice` / `chars`;
+`std.concurrent.close` (idempotent, wakes receivers/select waiters) and
+`select { when ch { … } [otherwise { … }] }` over channel recv-readiness. Bytecode v10
+by the generalized content-driven rule (eight new opcodes, `FieldTypeTag::Tuple = 14`).
+Breaking set: `select` becomes a reserved word, and the four escapes become valid.
+**0.1.x is not a semver stability promise — 1.0.0 is**; abstraction machinery moves to 0.1.1.
+See [docs/0.1.0/PLAN.md](docs/0.1.0/PLAN.md) and [docs/0.1.0/TICKETS.md](docs/0.1.0/TICKETS.md).
 
 ## Quick Start
 
@@ -201,7 +215,8 @@ cargo doc --no-deps
 - [docs/0.0.2/PLAN.md](docs/0.0.2/PLAN.md) — 0.0.2 feature plan (the beginning of ownership)
 - [docs/0.0.3/PLAN.md](docs/0.0.3/PLAN.md) — 0.0.3 feature plan · [docs/0.0.3/TICKETS.md](docs/0.0.3/TICKETS.md) — implementation tickets (V01–V10)
 - [docs/0.0.11/PLAN.md](docs/0.0.11/PLAN.md) — 0.0.11 feature plan (the `map` type) · [docs/0.0.11/TICKETS.md](docs/0.0.11/TICKETS.md) — implementation tickets (T01–T08)
-- [lang_docs/0.0.11/](lang_docs/0.0.11/) — the 0.0.11 language reference (English + Chinese)
+- [docs/0.1.0/PLAN.md](docs/0.1.0/PLAN.md) — 0.1.0 feature-completion plan (D1–D36) · [docs/0.1.0/TICKETS.md](docs/0.1.0/TICKETS.md) — implementation tickets (59 cards)
+- [lang_docs/0.1.0/](lang_docs/0.1.0/) — the 0.1.0 language reference (English + Chinese)
 - [CHANGELOG.md](CHANGELOG.md) — version history
 
 ## License
