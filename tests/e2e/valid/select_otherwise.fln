@@ -1,0 +1,12 @@
+// 0.1.0 D-T10: the otherwise arm runs when no channel is ready.
+import std.io;
+
+func main() {
+    a = channel<int>(1);
+    b = channel<int>(1);
+    select {
+        when a { x = a.recv(); std.io.println("a ", x as string); }
+        when b { y = b.recv(); std.io.println("b ", y as string); }
+        otherwise { std.io.println("none ready"); }
+    };
+}

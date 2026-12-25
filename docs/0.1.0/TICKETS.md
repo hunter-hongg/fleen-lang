@@ -60,7 +60,9 @@
 > `u8 has_otherwise` operand added to `Select` to close a D-T06/D-T07
 > encoding gap); D-T09 is complete (the three concurrency e2e invalid
 > fixtures and the two `select` typeck invalid fixtures — fixtures only,
-> no compiler/VM/std source change); D-T10 is the next card.
+> no compiler/VM/std source change); D-T10 is complete (the three concurrency
+> e2e valid fixtures `select_demo`, `select_otherwise`, `close_drain` with
+> `.expected` pins — fixtures only, no compiler/VM/std source change).
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -3016,12 +3018,12 @@ the pin, not the work).
 
 ### D-T10 — Concurrency valid e2e
 
-- [ ] `tests/e2e/valid/select_demo.fln` + `.expected`: two channels, one
+- [x] `tests/e2e/valid/select_demo.fln` + `.expected`: two channels, one
       producer each, a `select` consumer that merges them; the output order
       is deterministic (declaration-order tiebreak).
-- [ ] `tests/e2e/valid/select_otherwise.fln` + `.expected`: the
+- [x] `tests/e2e/valid/select_otherwise.fln` + `.expected`: the
       `otherwise` arm taken when no channel is ready.
-- [ ] `tests/e2e/valid/close_drain.fln` + `.expected`: a producer closes,
+- [x] `tests/e2e/valid/close_drain.fln` + `.expected`: a producer closes,
       the consumer drains the residuals then observes the `unit` EOF.
 
 > **Added by D-T01** (D36 §1): the unit EOF is type-correct only on
@@ -3038,6 +3040,25 @@ the pin, not the work).
 > producer/consumer fixture that interleaves tasks across a shared join
 > should pin interleaving that was observed, not assume round-robin FIFO
 > task start implies alternating channel arrivals.
+
+> **As-built (2026-12-25)**: three `.fln` + `.expected` pairs (6 files);
+> fixtures only, no compiler/VM/std source change. Review fold resolved every
+> Standards and Spec finding:
+> - `close_drain.fln` sends `unit_value()` from a `func unit_value(): unit {}`
+>   helper instead of `c.send(())`: `()` is the `unit` type alias in TYPE
+>   position only (D36 §1; `TupleNeedsAtLeastTwoElements` in expression
+>   position), so a unit-returning call supplies the two buffered residual
+>   values before `std.concurrent.close(c)`; the consumer's third `recv`
+>   observes the `unit` EOF (`residual 1`, `residual 2`, `eof`).
+> - `select_otherwise.fln` was trimmed to the single no-channel-ready
+>   `otherwise` arm (`none ready`), dropping the out-of-scope second select,
+>   tag prints and unused imports; `select_demo.fln` and `close_drain.fln`
+>   likewise dropped sentinel stdout lines and named split handles
+>   (`a_peer`/`b_peer`, `peer`) to match neighbouring channel fixtures.
+> - **Gates**: targeted `valid_programs_print_expected_output` passes; full
+>   `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
+>   -- -D warnings`, `cargo test --workspace` (all suites `0 failed`), and
+>   `cargo doc --workspace --no-deps` all pass.
 
 ---
 

@@ -1,0 +1,30 @@
+// 0.1.0 D-T10: a producer closes a channel<unit>; the consumer drains the
+// buffered residual and then observes the unit EOF without deadlocking.
+import std.io;
+import std.async;
+import std.concurrent;
+
+// `()` is the `unit` type alias, not an expression; a unit-returning call
+// supplies the buffered unit values (D36 §1).
+func unit_value(): unit {}
+
+async func producer(c: channel<unit>) {
+    c.send(unit_value());
+    c.send(unit_value());
+    std.concurrent.close(c);
+}
+
+async func consumer(c: channel<unit>) {
+    first: unit = c.recv();
+    std.io.println("residual 1");
+    second: unit = c.recv();
+    std.io.println("residual 2");
+    eof: unit = c.recv();
+    std.io.println("eof");
+}
+
+func main() {
+    c = channel<unit>(2);
+    peer = std.concurrent.split(c);
+    std.async.run([producer(move c), consumer(move peer)]);
+}

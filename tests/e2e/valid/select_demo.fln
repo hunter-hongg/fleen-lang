@@ -1,0 +1,31 @@
+// 0.1.0 D-T10: a select consumer merges two buffered channels.  Both
+// producers pre-fill their channel before the consumer loops, so
+// declaration-order tiebreak favors arm 0 until it drains, then arm 1 —
+// the output order is deterministic.
+import std.io;
+import std.async;
+import std.concurrent;
+
+async func producer(c: channel<int>, base: int) {
+    c.send(base);
+    c.send(base + 1);
+}
+
+async func consumer(a: channel<int>, b: channel<int>) {
+    n = 0;
+    while n < 4 {
+        select {
+            when a { v = a.recv(); std.io.println("a ", v as string); }
+            when b { v = b.recv(); std.io.println("b ", v as string); }
+        };
+        n = n + 1;
+    };
+}
+
+func main() {
+    a = channel<int>(2);
+    b = channel<int>(2);
+    a_peer = std.concurrent.split(a);
+    b_peer = std.concurrent.split(b);
+    std.async.run([producer(move a, 10), producer(move b, 20), consumer(move a_peer, move b_peer)]);
+}
