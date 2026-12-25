@@ -63,6 +63,9 @@
 > no compiler/VM/std source change); D-T10 is complete (the three concurrency
 > e2e valid fixtures `select_demo`, `select_otherwise`, `close_drain` with
 > `.expected` pins — fixtures only, no compiler/VM/std source change).
+> **Board E is through E-T10** (`lang_docs/0.1.0/{en,zh}/` landed — 16 chapters
+> + `README.md` per locale, documenting all four boards; the five-place version
+> bump remains E-T09's).
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -3151,19 +3154,19 @@ the pin, not the work).
 
 ### E-T10 — `lang_docs/0.1.0/{en,zh}/`
 
-- [ ] Copy `lang_docs/0.0.11/{en,zh}/` to `lang_docs/0.1.0/{en,zh}/`
+- [x] Copy `lang_docs/0.0.11/{en,zh}/` to `lang_docs/0.1.0/{en,zh}/`
       (16 chapters each).
-- [ ] `01-lexical-structure.md`: the four escapes.
-- [ ] `04-types.md`: the tuple type (literal, `is_copy`, `==`/`as string`
+- [x] `01-lexical-structure.md`: the four escapes.
+- [x] `04-types.md`: the tuple type (literal, `is_copy`, `==`/`as string`
       rejections, map-slot rules); the map K/V table row for tuples.
-- [ ] `05-operators.md`: `m[k] = v`; the tuple field access `t.i`.
-- [ ] `06-control-flow.md`: `for (k, v) in std.map.entries(m)`; the
+- [x] `05-operators.md`: `m[k] = v`; the tuple field access `t.i`.
+- [x] `06-control-flow.md`: `for (k, v) in std.map.entries(m)`; the
       destructuring binding.
-- [ ] `11-channels.md`: `std.concurrent.close`; the `select` expression; the
+- [x] `11-channels.md`: `std.concurrent.close`; the `select` expression; the
       `unit` EOF sentinel.
-- [ ] `13-standard-library.md`: `std.map.entries`; `std.str.substring` /
+- [x] `13-standard-library.md`: `std.map.entries`; `std.str.substring` /
       `slice` / `chars`.
-- [ ] `15-appendix.md`: the new diagnostics (`EqNotComparable` tuple row,
+- [x] `15-appendix.md`: the new diagnostics (`EqNotComparable` tuple row,
       `ToStrUnsupported` tuple row, `TupleIndexOutOfRange`,
       `DestructureMixedNewExisting`, `NonExhaustiveDestructure`,
       `MapIndexAssignNonPlace`, the D15 statement-only kind (B-T04 — named
@@ -3172,11 +3175,49 @@ the pin, not the work).
       `SelectNonChannelPlace`, `SelectArmTypeMismatch`, `SendOnClosedChannel`,
       `RecvOnClosedChannelTypeMismatch`, `OpcodeNotAllowedInVersion` v10
       rows).
-- [ ] **Historical-version references updated in the 0.1.0 copy only**: the
+- [x] **Historical-version references updated in the 0.1.0 copy only**: the
       0.0.11 strings "deep `==` arrives with 0.1.0" → "0.1.1";
       "the 0.1.0 string work" → "the 0.1.0 string intrinsics are here; the
       `for`-over-`string` decision is 0.1.1"; "推迟到 0.1.0 的字符串" →
       "已在 0.1.0 提供 substring/slice/chars；for over string 仍在 0.1.1".
+
+> **As-built (2026-12-25)**: docs only — 34 files under
+> `lang_docs/0.1.0/{en,zh}/` (16 chapters + `README.md` per locale, since
+> `website/scripts/build-docs.js` reads `README.md` as well); `lang_docs/0.0.11/`
+> is byte-unchanged. Both locales carry `<!-- decision: 0.1.0 Dn -->` markers
+> on the new sections, so the website's T19 decision-link layer resolves them
+> against `docs/0.1.0/PLAN.md` D1–D36.
+> - **Diagnostic names settled by the code, not the ticket draft**: D15's
+>   statement-only pair is `MapWriteConsumed` / `MapWriteDiscarded` (not
+>   `MapIndexAssignValueDiscarded`); the v10 verify error is
+>   `V10OpcodeInV1V2V3V4V5V6V7V8V9Module` (not
+>   `OpcodeNotAllowedInVersion`). The appendix also records
+>   `TupleFieldNotFound`, `TupleNeedsAtLeastTwoElements` and
+>   `MapValueNotOwned`, plus `SendOnClosedChannel` /
+>   `RecvOnClosedChannelTypeMismatch` in both the compile-time and runtime
+>   tables as appropriate.
+> - **Two as-built traps reflected in the prose**: `m[k] = v` is a block-tail
+>   statement (`{ m[k] = v };`), because a bare `m[k] = v;` is
+>   `MapWriteDiscarded` and `x = m[k] = v;` is `MapWriteConsumed`; `()` is
+>   `unit` in **type** position only (`()` in expression position is
+>   `TupleNeedsAtLeastTwoElements`), so the EOF example uses
+>   `channel<unit>` rather than `c.send(())`.
+> - **Historical-version strings as actually found in 0.0.11**: en/04 and
+>   en/15 already said `0.1.1` for deep `==`; only zh/04 said `0.1.0`. en/13
+>   said "they arrive in 0.1.0" and zh/13 "在 0.1.0 中提供"; both were
+>   rewritten in the 0.1.0 copy to state the intrinsics are here and
+>   `for`-over-`string` stays 0.1.1.
+> - **Gates**: `cd website && npm run build-docs` →
+>   `T06 OK: latest=0.1.0 … 16 chapters, 19 sidebar entries`;
+>   `node scripts/decisions.js` → `0.1.0: 36 decision(s)`;
+>   `cd website && npm test` has the same 8 `fleen-grammar.mjs` +
+>   `tests/std.mjs` failures as the pre-card baseline (owned by the remaining
+>   website/grammar E cards), with **no new failures**.
+> - **Known cross-card gap (not fixed here)**: adding `lang_docs/0.1.0/`
+>   makes `scripts/check-versions.sh` fail with
+>   `lang_docs/ has 0.1.0, Cargo.toml has 0.0.11` until E-T09 bumps
+>   `Cargo.toml` / `std/VERSION` / `CHANGELOG.md` (and R-T01 cuts
+>   `release/0.1.0/`). E-T09 owns the five-place agreement.
 
 ### E-T11 — `docs/DESIGN.md` board-A type sections (§3.10 / §7 / §9.11)
 
