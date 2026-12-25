@@ -1,10 +1,10 @@
-# Fleen Bytecode Specification v0.0.7
+# Fleen Bytecode Specification v0.1.0
 
-> **NOTE (0.1.0 planning)**: this document's heading still reads `v0.0.7`
-> — a known drift from the 0.0.8 cleanup; the body has tracked every
-> version since (see the per-version notes below). The 0.1.0 additions are
-> recorded here and in §4.2 / §5.20–§5.25 / §9 / §10. The heading is
-> corrected by the docs-sync ticket (`docs/0.1.0/TICKETS.md` E-T07).
+> **NOTE (0.1.0 docs sync, E-T07)**: the heading was `v0.0.7` through 0.0.11
+> (a known drift from the 0.0.8 cleanup); it now tracks the current language
+> version. The body has tracked every version since v0.0.7 — see the
+> per-version notes below and §4.2 / §5.20–§5.25 / §8 / §9 / §10 for the
+> v10 (0.1.0) additions.
 
 > **Fast, Simple, Safe, Intuitive**
 > This document defines the output format of the Fleen compiler (the `codegen`
@@ -63,7 +63,7 @@ Rules:
 
 ```rust
 pub struct Module {
-    pub version: u16,          // bytecode version: content-driven since 0.0.8 — writers emit 8 when a PartialApply is encoded, else 7 (0.0.9: unchanged, D6); readers accept {1, ..., 8}
+    pub version: u16,          // bytecode version: content-driven since 0.0.8, generalized in 0.1.0 (§2/§9/§10) — writers emit 10 iff at least one v10 opcode was encoded, else stay at the 0.0.11 version (9 / 8 / lower); readers accept {1, ..., 10}
     pub constants: Vec<Const>, // constant pool
     pub functions: Vec<Func>,  // function table
     pub globals: Vec<Global>,  // global variable table
@@ -1387,13 +1387,23 @@ and adds no opcodes: the only layout change is one `type_param_count: u32` per `
 entry, written immediately after `variant_count` **only in v7+ modules** (a v6 reader skips
 nothing because the field is simply absent from its stream — the v1–v6 byte layouts are
 unchanged). The field is descriptive (§2), so the v6 → v7 difference is one u32 per enum.
+0.0.8 writes `version = 8` iff a `PartialApply` (0xCE) was encoded, else the module stays v7;
+readers accept `{1, …, 8}`; **zero layout changes** (content-driven, D13/D14/D16).
+0.0.11 writes `version = 9` iff a `NewMap` (0xAF) was encoded, else the module stays at its
+0.0.8 version; readers accept `{1, …, 9}`; **zero layout changes** (content-driven, D7).
+0.1.0 writes `version = 10` iff the module's MIR contains at least one opcode of the v10
+set (`MapSet` 0xA6 / `MapSetGlobal` 0xAB / `TupleNew` 0xA7 / `TupleGet` 0xA8 /
+`TupleIs` 0xA9 / `TuplePayload` 0xAA / `ChanClose` 0xCF / `Select` 0xD0),
+else the module stays at its 0.0.11 version and is byte-identical; readers accept
+`{1, …, 10}`; **zero layout changes** beyond `FieldTypeTag::Tuple = 14` (§2, generalized
+content-driven rule, PLAN §2).
 
 ### File Header
 
 | Field | Width | Value |
 |------|------|-----|
 | magic | 4 B | `"FLNC"` (0x46 0x4C 0x4E 0x43) |
-| version | u16 | bytecode version: the 0.0.7 compiler writes `7`, readers accept `{1, 2, 3, 4, 5, 6, 7}` |
+| version | u16 | bytecode version (content-driven since 0.0.8, generalized in 0.1.0): the 0.1.0 compiler writes `10` iff the module's MIR contains a v10 opcode, else its 0.0.11 version (`9`/`8`/lower); readers accept `{1, …, 10}` |
 
 ### Constant Pool
 
@@ -1443,7 +1453,8 @@ unchanged). The field is descriptive (§2), so the v6 → v7 difference is one u
 | `field_types` | `field_count` × u8 (a `FieldTypeTag`, §2) |
 
 The `FieldTypeTag` enum maps to the byte as `Int=0, Float=1, Bool=2, Str=3, Unit=4, Func=5,
-Result=6, Array=7, Box=8, Ref=9, Struct=10, Range=11, Enum=12, Map=13`; any other byte is a format error.
+Result=6, Array=7, Box=8, Ref=9, Struct=10, Range=11, Enum=12, Map=13, Tuple=14`; any other
+byte is a format error (`Tuple=14` from 0.1.0 on, §2).
 The table is present only when `version >= 3`.
 
 ### Enum Definitions (`enum_defs`, 0.0.6 T06, version ≥ 6 only)

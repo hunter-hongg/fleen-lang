@@ -3206,16 +3206,28 @@ the pin, not the work).
 
 ### E-T07 — `docs/BYTECODE.md`
 
-- [ ] §2: `FieldTypeTag::Tuple = 14` in the tag table.
-- [ ] §4.2: the eight new opcode slots are removed from the reserved groups
+- [x] §2: `FieldTypeTag::Tuple = 14` in the tag table.
+- [x] §4.2: the eight new opcode slots are removed from the reserved groups
       (`0xA6–0xAB` and `0xCF–0xD0`).
-- [ ] §5.20 `MapSet` / `MapSetGlobal`, §5.21 `TupleNew`, §5.22 `TupleGet`,
+- [x] §5.20 `MapSet` / `MapSetGlobal`, §5.21 `TupleNew`, §5.22 `TupleGet`,
       §5.23 `TupleIs` /
       `TuplePayload`, §5.24 `ChanClose`, §5.25 `Select`.
-- [ ] §8 verify: the v10 opcode range checks.
-- [ ] §9: the v10 row in the version-evolution table, with the
+- [x] §8 verify: the v10 opcode range checks.
+- [x] §9: the v10 row in the version-evolution table, with the
       **generalized** content-driven rule (the v10 opcode set as the trigger set).
-- [ ] The header "v0.1.0 additions" note.
+- [x] The header "v0.1.0 additions" note.
+
+> **As-built (2026-12-25)**: the substance landed incrementally with the
+> implementation cards (A-T11 §2/§8/§10, B-T06, D-T07 §5.24–§5.25, D-T08's
+> `has_otherwise` operand, plus the header note and §4.2 slots). This card
+> closed the remaining document-level drift: §1 heading `v0.0.7` → `v0.1.0`
+> (the planning note explicitly assigned that fix to E-T07); §2 `Module.version`
+> comment (was `writes 8 … readers accept {1..8}`); §9 intro gained the v8 /
+> v9 / v10 paragraphs, §9 File Header version row (was `0.0.7 compiler writes
+> 7`), and §9 `FieldTypeTag` mapping gained `Tuple=14`. §8's v10 membership
+> gate (`V10_OPCODES`, `V10OpcodeInV1V2V3V4V5V6V7V8V9Module`) and §10's v10
+> row were already accurate. **Gates**: `cd website && npm run build-docs`
+> and `node scripts/decisions.js` green.
 
 ### E-T08 — `docs/SYNTAX.ebnf`
 
