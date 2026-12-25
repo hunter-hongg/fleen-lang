@@ -3154,28 +3154,55 @@ the pin, not the work).
 
 ### E-T04 — `docs/DESIGN.md` §18 Roadmap
 
-- [ ] The `0.1.0` row is rewritten to the four boards (tuples / map
+- [x] The `0.1.0` row is rewritten to the four boards (tuples / map
       mutable + `entries` / string escapes + intrinsics / channel `close` +
       `select`) with a pointer to `docs/0.1.0/PLAN.md`.
-- [ ] A new `0.1.1` row lists the abstraction machinery: function-level
+- [x] A new `0.1.1` row lists the abstraction machinery: function-level
       generics / traits / `impl` / operator overloading / closures /
       recursive types revisit / full `as` matrix / file I/O / `for` over
       user types / lazy iterators.
 - [x] `\xHH` is dropped from the escape list (D20, board C-T07).
 
+> **As-built (2026-12-25)**: both rows landed with `b8e1518`; C-T07 narrowed
+> the 0.1.0 row's escape list and E-T03 fixed the stale `D1–D7` channel
+> reference. This card refreshed the 0.1.0 row's status tail from the stale
+> "D-T08 complete; D-T09 next" to "implemented (boards A–D complete ...),
+> version bumped to 0.1.0, release publication pending". **Gates**:
+> `cd website && npm run build-docs` and `node scripts/decisions.js` green.
+
 ### E-T05 — `SPEC.md` §15 Feature Matrix
 
-- [ ] Mirror E-T03: the `0.1.0` column + the `Generics`/`Operator
+- [x] Mirror E-T03: the `0.1.0` column + the `Generics`/`Operator
       overloading` rows move to `(0.1.1)`.
+
+> **As-built (2026-12-25)**: the matrix content landed with `b8e1518` and
+> matches E-T03/`docs/DESIGN.md` §17 row-for-row (all 59 rows × 13 columns;
+> all seven required features `✅` in `0.1.0`; `Generics` and `Operator
+> overloading` show `❌ (0.1.1)` in the 0.0.11 and 0.1.0 columns). Fixed the
+> one mirrored stale reference: the Channels row (line 1168) said `D1–D7`,
+> now `D26–D32` (same artifact E-T03 fixed in DESIGN §17). **Gates**:
+> `node scripts/decisions.js` green; `scripts/check-versions.sh` passes once
+> E-T09's five-place bump lands.
 
 ### E-T06 — `SPEC.md` §13 Versioning + §14 roadmap cards
 
-- [ ] §13: `0.1.0` joins the released-version list once the release is cut.
-- [ ] §14: a new `**0.1.0 goal**` card (the four boards) is added; the
+- [x] §13: `0.1.0` joins the released-version list once the release is cut.
+- [x] §14: a new `**0.1.0 goal**` card (the four boards) is added; the
       existing `**0.0.x goal**` cards are unchanged; a `**0.1.1 goal**`
       card is added for the abstraction machinery.
-- [ ] The version-semantics note (PLAN §0.2) is reflected: 0.1.x is **not**
+- [x] The version-semantics note (PLAN §0.2) is reflected: 0.1.x is **not**
       a semver stability promise; 1.0.0 is.
+
+> **As-built (2026-12-25)**: the `**0.1.0 goal**` and `**0.1.1 goal**` cards
+> landed with `b8e1518` in **§13** (the ticket wrote "§14", which is the
+> Quick Reference); all `**0.0.x goal**` cards are unchanged. The semver
+> note was already in the 0.1.0 goal card and is now also an explicit `0.1.x`
+> row in §13's version table (line 548). The 0.1.0 goal card's status was
+> refreshed from the stale "in progress: board A complete" to implemented /
+> version bumped / release publication pending; `0.1.0` therefore joins the
+> §13 version list as **implemented**, while the `released` status (tag +
+> six-target archives) awaits R-T01. **Gates**: `node scripts/decisions.js`
+> green; `scripts/check-versions.sh` green after E-T09.
 
 ### E-T07 — `docs/BYTECODE.md`
 

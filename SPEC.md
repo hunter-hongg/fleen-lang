@@ -545,6 +545,7 @@ Check before submitting a PR:
 |---------|---------|
 | `0.0.x` | early development, unstable API |
 | `0.x.0` | contains breaking changes |
+| `0.1.x` | **not** a semver stability promise — `1.0.0` is (PLAN §0.2) |
 | `1.0.0` | stable API |
 
 **0.0.1 goal: Fibonacci runs.**
@@ -671,8 +672,10 @@ rule: a module is v10 iff its MIR contains at least one opcode of the v10 set (`
 `MapSetGlobal` 0xAB / `TupleNew` 0xA7 / `TupleGet` 0xA8 / `TupleIs` 0xA9 / `TuplePayload` 0xAA /
 `ChanClose` 0xCF / `Select` 0xD0); eight new opcodes, `FieldTypeTag::Tuple = 14`, no new table.
 Two source breaks: `select` reserved; the four escapes now valid. **0.1.x is not a semver
-stability promise — 1.0.0 is** (see `docs/0.1.0/PLAN.md §0.2`). Status: **in progress: board A
-complete (A-T01–A-T16)** — `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (59 cards).
+stability promise — 1.0.0 is** (see `docs/0.1.0/PLAN.md §0.2`). Status: **implemented (boards
+A–D complete; E-T01/E-T03/E-T10 landed), version bumped to 0.1.0; release publication pending
+(tag + six-target archives)** — `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md`
+(59 cards).
 This release **re-homes** the historical "0.1.0" label: items needing no abstraction
 machinery land here; items needing generics/traits/closures move to 0.1.1
 (`docs/0.1.0/PLAN.md §0.1`).**
@@ -1165,7 +1168,7 @@ box deref move clone addr deref_ptr - !    (unary prefix; box/deref/move/clone n
 | `flint` package manager | ❌ | ❌ | ✅ (V08) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `async` / `await` / `Future<T>` | ❌ | ❌ | ❌ | ✅ (T02/T05) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Cooperative executor | ❌ | ❌ | ❌ | ✅ (T06) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Channels (`channel<T>`) | ❌ | ❌ | ❌ | ✅ (T07) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (+ `close`, `select`; D1–D7) |
+| Channels (`channel<T>`) | ❌ | ❌ | ❌ | ✅ (T07) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (+ `close`, `select`; D26–D32) |
 | `unsafe` / `trusted` / `ptr` | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `enum` | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06: typed payloads, `choose` exhaustiveness, v6 `EnumNew`/`EnumIs`/`EnumPayload`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Bytecode v7 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T07: `enum_defs` gains one `type_param_count: u32`, no new opcodes) | ✅ | ✅ | ✅ | ✅ | ✅ |
