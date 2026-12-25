@@ -63,9 +63,12 @@
 > no compiler/VM/std source change); D-T10 is complete (the three concurrency
 > e2e valid fixtures `select_demo`, `select_otherwise`, `close_drain` with
 > `.expected` pins — fixtures only, no compiler/VM/std source change).
-> **Board E is through E-T01 and E-T10** (`PLAN.md` landing verified by E-T01;
-> `lang_docs/0.1.0/{en,zh}/` landed — 16 chapters + `README.md` per locale,
-> documenting all four boards; the five-place version bump remains E-T09's).
+> **Board E is through E-T01, E-T03 and E-T10** (`PLAN.md` landing verified by
+> E-T01; `docs/DESIGN.md` §17 `0.1.0` feature matrix audited and closed by
+> E-T03; `lang_docs/0.1.0/{en,zh}/` landed — 16 chapters + `README.md` per
+> locale, documenting all four boards; E-T02 is the release-time closing card
+> for this file and stays open until the release is cut; the five-place
+> version bump remains E-T09's).
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -3113,12 +3116,28 @@ the pin, not the work).
 
 ### E-T03 — `docs/DESIGN.md` §17 Feature Matrix
 
-- [ ] Add a `0.1.0` column.
-- [ ] Mark `✅` in the `0.1.0` column for: tuples, map mutable write,
+- [x] Add a `0.1.0` column.
+- [x] Mark `✅` in the `0.1.0` column for: tuples, map mutable write,
       `std.map.entries`, string escapes (`\0`/`\b`/`\f`/`\uXXXX`),
       `substring`/`slice`/`chars`, channel `close`, channel `select`.
-- [ ] `Generics (function-level)` and `Operator overloading` move their
+- [x] `Generics (function-level)` and `Operator overloading` move their
       `❌` marker from `(0.1.0)` to `(0.1.1)`.
+
+> **As-built (2026-12-25)**: the matrix content landed with the planning
+> commit `b8e1518` and was audited row-by-row here (all 59 rows have 13
+> columns, i.e. header + 0.0.1–0.1.0). All seven required features are `✅`
+> in the `0.1.0` column (tuples line 1953, mutable map write 1954,
+> `std.map.entries` 1933, escapes 1956, `substring`/`slice`/`chars` 1957 and
+> 1933, channel `close` 1958, channel `select` 1959). `Generics
+> (function-level)` and `Operator overloading` show `❌ (0.1.1)` in the
+> 0.0.11 and 0.1.0 columns; the historical `❌ (0.1.0)` annotations in
+> 0.0.3–0.0.10 are kept as period-accurate records. One stale reference was
+> fixed: the channels row (line 1940) said `(+ close, select; D1–D7)` — a
+> copy-paste artifact from the 0.0.9/0.0.10 decision ranges — now `D26–D32`.
+> `SPEC.md` §15 line 1168 carries the same `D1–D7` artifact (E-T05's scope;
+> not touched here). **Gates**: `cd website && npm run build-docs` and
+> `node scripts/decisions.js` green; `scripts/check-versions.sh` still fails
+> until E-T09's version bump (unchanged cross-card gap).
 
 ### E-T04 — `docs/DESIGN.md` §18 Roadmap
 
