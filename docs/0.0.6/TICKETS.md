@@ -407,3 +407,12 @@ first.
   `fleen-compiler/src/codegen/mod.rs` (`MODULE_VERSION = 6`) and `codegen/flnc.rs`
   (`READ_VERSIONS = [1,2,3,4,5,6]`).
 - Version bumped: workspace `Cargo.toml` 0.0.6, `std/VERSION` 0.0.6. T08 complete.
+
+---
+
+> **Annotation (0.1.0 H-T02, appended 2026-12-26 — the text above is the
+> unchanged historical record)**: This ticket file defers no item to "0.1.0"
+> by name; the items this version's `PLAN.md` deferred under that label were
+> split at 0.1.0 planning time — see `docs/0.1.0/PLAN.md §0.1`. Items
+> needing generics/traits/closures moved to 0.1.1; items needing no
+> abstraction machinery landed in 0.1.0.

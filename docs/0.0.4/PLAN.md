@@ -369,3 +369,11 @@ the verify/VM still execute them (BYTECODE.md §10 promise).
 - v1/v2/v3 modules stay executable on the 0.0.4 verify/VM.
 - `async` / `await` / `channel` become reserved words: 0.0.3 programs using them
   as identifiers need renaming (recorded as breaking in the CHANGELOG).
+
+---
+
+> **Annotation (0.1.0 H-T01, appended 2026-12-26 — the text above is the
+> unchanged historical record)**: The historical "deferred to 0.1.0" items
+> in this plan were split at 0.1.0 planning time — see
+> `docs/0.1.0/PLAN.md §0.1`. Items needing generics/traits/closures moved
+> to 0.1.1; items needing no abstraction machinery landed in 0.1.0.

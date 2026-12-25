@@ -1256,6 +1256,15 @@ cargo doc --no-deps
   (V06 — Ok/Err-style recognized names), the one-level field-assignment rule's parser-level
   enforcement (V02).
 - **0.0.3 still does not implement**: closures, traits / generics / operator overloading /
-  tuples (0.1.0), `break` / `continue` / user-defined iterables, method-call syntax, struct /
+  tuples (0.1.0) [0.1.0 split: see docs/0.1.0/PLAN.md §0.1], `break` / `continue` / user-defined iterables, method-call syntax, struct /
   array `==`, per-field `pub`, glob/selected imports, relative imports, separate compilation,
   a flint registry, file I/O, HashMap, `async` (0.0.4), `unsafe` / `ptr` / `addr` (0.0.5).
+
+---
+
+> **Annotation (0.1.0 H-T02, appended 2026-12-26 — the text above — apart from the
+> `[0.1.0 split: …]` bracket at "tuples (0.1.0)" above — is the
+> unchanged historical record)**: The historical "deferred to 0.1.0" items
+> in this ticket file were split at 0.1.0 planning time — see
+> `docs/0.1.0/PLAN.md §0.1`. Items needing generics/traits/closures moved
+> to 0.1.1; items needing no abstraction machinery landed in 0.1.0.

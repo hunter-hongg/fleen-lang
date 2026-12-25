@@ -70,8 +70,8 @@
 > bump; E-T10 `lang_docs/0.1.0/{en,zh}/` — 16 chapters + `README.md` per
 > locale; E-T11 board-A type sections). **E-T02 is the release-time closing
 > card for this file and stays open** until the last implementation card
-> closes and the release is cut (H-T01–H-T03, R-T01/R-T03 remain; R-T01 owns
-> the `v0.1.0` tag, codename and six-target archives).
+> closes and the release is cut (R-T01/R-T03 remain — H-T01–H-T03 landed
+> 2026-12-26; R-T01 owns the `v0.1.0` tag, codename and six-target archives).
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -3397,20 +3397,107 @@ the pin, not the work).
 
 ### H-T01 — `docs/0.0.2`–`docs/0.0.11/PLAN.md` end-of-file annotation
 
-- [ ] Append a one-paragraph note: "The historical 'deferred to 0.1.0' items
+- [x] Append a one-paragraph note: "The historical 'deferred to 0.1.0' items
       in this plan were split at 0.1.0 planning time — see
       `docs/0.1.0/PLAN.md §0.1`. Items needing generics/traits/closures
       moved to 0.1.1; items needing no abstraction machinery landed in 0.1.0."
 
+> **As-built (2026-12-26)**: appended to all ten files
+> `docs/0.0.2/PLAN.md` … `docs/0.0.11/PLAN.md`, after the last line, as a
+> `---` thematic break plus one blockquote paragraph. The paragraph carries
+> the card's two sentences word for word, behind a provenance lead-in
+> (`Annotation (0.1.0 H-T01, appended 2026-12-26 — the text above is the
+> unchanged historical record)`). Nothing above the append was edited: for
+> every file the `HEAD` (`87fe28f`) blob is a byte-exact prefix of the new
+> file (byte-prefix compare against `git show HEAD:<path>`); `git diff
+> --numstat` is `8 0` for nine files and `9 1` for one — `0.0.4/PLAN.md`,
+> which had **no trailing newline** at `HEAD`, so the append adds one first
+> and `git diff` shows its last line as one modified line (the only other
+> such file is `0.0.4/TICKETS.md`, H-T02). The note's claim was checked per
+> file rather than assumed: at `87fe28f` every one of the ten plans carries
+> "deferred to 0.1.0" lines (`grep -c '0\.1\.0'` = 6, 11, 9, 8, 6, 15, 5,
+> 9, 6, 18 for 0.0.2 … 0.0.11). Consumers are unaffected by construction
+> and by run: every script that reads these files keys on `### D<n>`
+> decision headings or on mere existence
+> (`website/scripts/decisions.js` and `website/scripts/build-docs.js`,
+> `scripts/validate-meta.sh`; `website/scripts/roadmap.js`,
+> `website/tests/t15-static.mjs`), and no Rust code reads them (a grep of
+> the six crates finds comment references only).
+> **Gates** (run on the final tree, covering H-T01–H-T03):
+> `node website/scripts/decisions.js` → `T19 OK: decisions registry — 11
+> version PLAN(s), 122 decision(s)`; `cd website && npm run build-docs` →
+> `T06 OK: latest=0.1.0 …`; `scripts/check-versions.sh` → `OK: version 0.1.0
+> agrees across …`; `scripts/validate-meta.sh` → `all meta.json files
+> valid`; `cd website && npm test` → 95 tests, 87 pass, 8 fail — the same
+> 7 `fleen-grammar.mjs` + 1 `std.mjs` failures as the pre-edit baseline
+> (per-test signature compared), no new failures.
+
 ### H-T02 — `docs/0.0.2`–`docs/0.0.11/TICKETS.md` end-of-file annotation
 
-- [ ] Same note as H-T01, pointing at the same section.
+- [x] Same note as H-T01, pointing at the same section.
+
+> **As-built (2026-12-26)**: appended to all ten files
+> `docs/0.0.2/TICKETS.md` … `docs/0.0.11/TICKETS.md` in the H-T01 form, with
+> "in this plan" → "in this ticket file" (a ticket file is not a plan).
+> - **Two wordings, because the card's sentence is false for three of the
+>   ten files.** `0.0.6/TICKETS.md`, `0.0.7/TICKETS.md` and
+>   `0.0.11/TICKETS.md` contain no "0.1.0" — nor any `0.1.x` or bare `0.1`
+>   — at all (`grep -c '0\.1\.0'` = 0 at `87fe28f`; the first two defer
+>   through an "Out of scope reminders (from PLAN §8)" list, the third has
+>   no such list). "The 'deferred to 0.1.0' items in this ticket file were
+>   split" would there assert items that do not exist, so those three read
+>   "This ticket file defers no item to "0.1.0" by name; the items this
+>   version's `PLAN.md` deferred under that label were split …" — true,
+>   since the three plans carry 6 / 15 / 18 "0.1.0" lines. The other seven
+>   (2, 4, 4, 1, 1, 1, 1 such lines at `87fe28f`, for 0.0.2, 0.0.3, 0.0.4,
+>   0.0.5, 0.0.8, 0.0.9, 0.0.10) get the direct "in this ticket file"
+>   wording.
+> - **`0.0.3/TICKETS.md` lead-in.** It is the one historical file with an
+>   edit above the append (H-T03's bracket), so its provenance sentence
+>   reads "the text above — apart from the `[0.1.0 split: …]` bracket at
+>   "tuples (0.1.0)" — is the unchanged historical record" instead of the
+>   plain "the text above is the unchanged historical record".
+> - **Append-only evidence** as in H-T01: byte-exact `HEAD` (`87fe28f`)
+>   prefix for all ten; `git diff --numstat` = `8 0` ×5, `9 0` ×3 (the
+>   six-line wording), `9 1` ×1 (`0.0.4/TICKETS.md` — no trailing newline
+>   at `HEAD`) and `10 1` ×1 (`0.0.3/TICKETS.md` — its one removed line is
+>   H-T03's `:1259`). Whole H-T01 + H-T02 + H-T03 diff: 20 files, 167
+>   insertions, 3 deletions; `git diff --check` clean.
+> - **Gates**: as H-T01 (one final-tree run covers the three cards).
 
 ### H-T03 — `docs/0.0.3/TICKETS.md` specific 0.1.0 lines
 
-- [ ] `docs/0.0.3/TICKETS.md:973` (`version = "0.1.0"` in a `flint.toml`
+- [x] `docs/0.0.3/TICKETS.md:973` (`version = "0.1.0"` in a `flint.toml`
       example) and `:1259` (the "0.1.0" carries list) get a one-line
       bracketed annotation: `[0.1.0 split: see docs/0.1.0/PLAN.md §0.1]`.
+      *(`:1259` annotated as written; `:973` deliberately **not** annotated —
+      a false positive in this card, see the as-built note.)*
+
+> **As-built (2026-12-26)**: one of the two named lines annotated.
+> - **`:1259` annotated.** The line is the "0.0.3 still does not implement"
+>   item's `tuples (0.1.0)` mention; the bracket sits directly after it
+>   ("… operator overloading / tuples (0.1.0) [0.1.0 split: see
+>   docs/0.1.0/PLAN.md §0.1], `break` / `continue` / …"). At the physical
+>   end of the line it would have split the single item "struct /
+>   array `==`", whose second half wraps onto `:1260`.
+> - **`:973` not annotated — a false positive in the card.** The line is
+>   `version = "0.1.0"`, but it is the example **package's own version**
+>   inside the `flint.toml` snippet (`name = "myproj"` at `:972`; `version`
+>   is "advisory metadata in 0.0.3 (D9) — the **lockfile is the pin**",
+>   `:978`–`:979`), and it sits inside a `toml` code fence (`:969`–`:977`).
+>   It does not refer to the "0.1.0" release label, so the bracket would be
+>   a false pointer — and on that line it would land inside the TOML
+>   example. The same grep artifact exists at `docs/0.0.3/PLAN.md:576`
+>   (not named by the card, not touched).
+> - **Genuine references the card does not name, left as-is (holder's
+>   call):** `:774` ("rejected as 0.1.0 scope (generics)") and `:842` (the
+>   `### API (… lazy waits for 0.1.0 generics, D8/§6.5)` heading — an
+>   inline suffix would change the heading's anchor). Both are covered by
+>   H-T02's end-of-file note.
+> - `0.0.3/TICKETS.md` is the only historical file edited above the
+>   append: undo the one bracket and its `HEAD` (`87fe28f`) blob is again a
+>   byte-exact prefix.
+> - **Gates**: as H-T01.
 
 ---
 

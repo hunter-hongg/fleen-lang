@@ -352,3 +352,11 @@ T08 ────────── T09                  │
 Critical path: T01 → T06 (the language layer).  T07 is fully parallel; T08 can
 start immediately with only its resolution-module half; T09 needs T08's
 archive contract; T10 closes the milestone.
+
+---
+
+> **Annotation (0.1.0 H-T02, appended 2026-12-26 — the text above is the
+> unchanged historical record)**: The historical "deferred to 0.1.0" items
+> in this ticket file were split at 0.1.0 planning time — see
+> `docs/0.1.0/PLAN.md §0.1`. Items needing generics/traits/closures moved
+> to 0.1.1; items needing no abstraction machinery landed in 0.1.0.

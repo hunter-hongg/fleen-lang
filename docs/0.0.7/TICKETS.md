@@ -664,3 +664,12 @@ no higher-kinded types, no default type parameters, no type-parameter
 bounds, no struct parameterization, no struct / array destructuring in
 patterns, no guards inside sub-patterns. Any of these needs a new decision
 entry in PLAN §1 first.
+
+---
+
+> **Annotation (0.1.0 H-T02, appended 2026-12-26 — the text above is the
+> unchanged historical record)**: This ticket file defers no item to "0.1.0"
+> by name; the items this version's `PLAN.md` deferred under that label were
+> split at 0.1.0 planning time — see `docs/0.1.0/PLAN.md §0.1`. Items
+> needing generics/traits/closures moved to 0.1.1; items needing no
+> abstraction machinery landed in 0.1.0.

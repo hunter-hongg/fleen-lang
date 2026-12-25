@@ -1229,3 +1229,11 @@ cargo doc --no-deps
   Breaking list
 - **The print function**: still hosted in the VM (the `is_builtin` mechanism is unchanged); the
   only addition is typeck's `builtins.rs` signature table
+
+---
+
+> **Annotation (0.1.0 H-T02, appended 2026-12-26 — the text above is the
+> unchanged historical record)**: The historical "deferred to 0.1.0" items
+> in this ticket file were split at 0.1.0 planning time — see
+> `docs/0.1.0/PLAN.md §0.1`. Items needing generics/traits/closures moved
+> to 0.1.1; items needing no abstraction machinery landed in 0.1.0.

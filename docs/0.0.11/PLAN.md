@@ -552,3 +552,11 @@ sync. No table schema change (`enum_defs` / `struct_defs` untouched).
   0.0.7–0.0.10 pipeline; codename settled before the release commit
   (holder's call). Per the established cadence (L9), after the local
   commit + tag the agent **stops and reports** for the user to push.
+
+---
+
+> **Annotation (0.1.0 H-T01, appended 2026-12-26 — the text above is the
+> unchanged historical record)**: The historical "deferred to 0.1.0" items
+> in this plan were split at 0.1.0 planning time — see
+> `docs/0.1.0/PLAN.md §0.1`. Items needing generics/traits/closures moved
+> to 0.1.1; items needing no abstraction machinery landed in 0.1.0.

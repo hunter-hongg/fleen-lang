@@ -981,3 +981,11 @@ V01 → V02 → V03 → V04 → V05 (modules) → V06 → V07 → V08 → V09 �
 
 > **0.0.3 in one sentence**: values get shape, loops get their natural form, code gets a home,
 > and projects get a manager.
+
+---
+
+> **Annotation (0.1.0 H-T01, appended 2026-12-26 — the text above is the
+> unchanged historical record)**: The historical "deferred to 0.1.0" items
+> in this plan were split at 0.1.0 planning time — see
+> `docs/0.1.0/PLAN.md §0.1`. Items needing generics/traits/closures moved
+> to 0.1.1; items needing no abstraction machinery landed in 0.1.0.
