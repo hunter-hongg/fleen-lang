@@ -1,0 +1,20 @@
+{
+  "version": "0.1.0",
+  "codename": "Feature Completion (codename pending)",
+  "emoji": "—",
+  "date": "2026-12-25",
+  "status": "implemented",
+  "bytecode_version": 10,
+  "artifact_count": 0,
+  "summary": "The feature-completion release: tuples, mutable map write + entries, string escapes + intrinsics, channel close + select, and content-driven bytecode v10.",
+  "breaking_changes": [
+    {
+      "item": "`select` becomes a reserved word — a user identifier named `select` (binding / type / function) no longer compiles.",
+      "decision_ref": "D29"
+    },
+    {
+      "item": "`\\0` `\\b` `\\f` `\\uXXXX` become valid escapes — strings that previously lexed as `InvalidEscape` now lex cleanly.",
+      "decision_ref": "D18"
+    }
+  ]
+}

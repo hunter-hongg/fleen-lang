@@ -63,12 +63,15 @@
 > no compiler/VM/std source change); D-T10 is complete (the three concurrency
 > e2e valid fixtures `select_demo`, `select_otherwise`, `close_drain` with
 > `.expected` pins — fixtures only, no compiler/VM/std source change).
-> **Board E is through E-T01, E-T03 and E-T10** (`PLAN.md` landing verified by
-> E-T01; `docs/DESIGN.md` §17 `0.1.0` feature matrix audited and closed by
-> E-T03; `lang_docs/0.1.0/{en,zh}/` landed — 16 chapters + `README.md` per
-> locale, documenting all four boards; E-T02 is the release-time closing card
-> for this file and stays open until the release is cut; the five-place
-> version bump remains E-T09's).
+> **Board E is complete except E-T02** (E-T01 `PLAN.md` landing; E-T03
+> `DESIGN.md` §17 matrix; E-T04 `DESIGN.md` §18 roadmap; E-T05 `SPEC.md` §15
+> matrix; E-T06 `SPEC.md` §13 versioning/roadmap cards; E-T07 `BYTECODE.md`
+> v10; E-T08 `SYNTAX.ebnf`; E-T09 `CHANGELOG.md [0.1.0]` + five-place version
+> bump; E-T10 `lang_docs/0.1.0/{en,zh}/` — 16 chapters + `README.md` per
+> locale; E-T11 board-A type sections). **E-T02 is the release-time closing
+> card for this file and stays open** until the last implementation card
+> closes and the release is cut (H-T01–H-T03, R-T01/R-T03 remain; R-T01 owns
+> the `v0.1.0` tag, codename and six-target archives).
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -3254,14 +3257,36 @@ the pin, not the work).
 
 ### E-T09 — `CHANGELOG.md [0.1.0]` + version bump
 
-- [ ] `CHANGELOG.md` gains a `[0.1.0]` section: the four boards, the eight
+- [x] `CHANGELOG.md` gains a `[0.1.0]` section: the four boards, the eight
       opcodes, `FieldTypeTag::Tuple`, the two breaking changes (`select`
       reserved; four escapes now valid), and the version-semantics note
       (PLAN §0.2) at the top of the section.
-- [ ] `Cargo.toml` `version = "0.1.0"`.
-- [ ] `std/VERSION` → `0.1.0`.
-- [ ] `scripts/check-versions.sh` passes (five-place agreement: `Cargo.toml`
+- [x] `Cargo.toml` `version = "0.1.0"`.
+- [x] `std/VERSION` → `0.1.0`.
+- [x] `scripts/check-versions.sh` passes (five-place agreement: `Cargo.toml`
       / `std/VERSION` / `CHANGELOG` / `release/` / `lang_docs/`).
+
+> **As-built (2026-12-25)**: `CHANGELOG.md`'s `[Unreleased]` planning record
+> became `## [0.1.0] - 2026-12-25 (feature-completion release)` with the
+> version-semantics note at the top and all four boards / eight opcodes /
+> `FieldTypeTag::Tuple = 14` / two breaking changes in implemented form;
+> `Cargo.toml` (`[workspace.package]` + `Cargo.lock`) and `std/VERSION` (no
+> trailing newline) bumped to `0.1.0`.
+> - **`release/0.1.0/` placeholder**: `check-versions.sh` takes the semver-max
+>   `release/` directory name, so a `release/0.1.0/` directory is required for
+>   the five-place agreement. Added `meta.json` (`status: "implemented"`,
+>   `artifact_count: 0`, codename/emoji marked pending) and `RELEASE_NOTES.md`
+>   stating that the `v0.1.0` tag, final codename/emoji and six target archives
+>   are settled at R-T01; **no archives were fabricated**. `scripts/validate-meta.sh`
+>   passes (9 metas), as do `check-versions.sh`, `node scripts/decisions.js`
+>   and `cd website && npm run build-docs`.
+> - **Known cross-card gap (not fixed here)**: because the latest version now
+>   has `artifact_count: 0`, `website/scripts/releases.js` and
+>   `website/scripts/download.js` (and `npm run build`) still fail their
+>   six-target archive check until R-T01 cuts the six archives and R-T02
+>   regenerates the website's release/roadmap config. `website npm test`
+>   retains the same 8 `fleen-grammar.mjs` + `std.mjs` failures as the
+>   pre-card baseline, with no new failures.
 
 ### E-T10 — `lang_docs/0.1.0/{en,zh}/`
 
