@@ -12,8 +12,10 @@
 > item the historical 0.0.x roadmaps parked under the label "0.1.0" **that
 > does not depend on generics / traits / closures**. Bytecode moves to **v10**
 > via the content-driven rule: a module is v10 iff it encodes at least one of
-> `TupleNew` / `MapSet` / `MapSetGlobal` / `ChanClose` / `Select`; every module
-> that touches none of them stays v8/v9 and byte-identical to 0.0.11.
+> the eight v10 opcodes (`MapSet` / `MapSetGlobal` / `TupleNew` / `TupleGet` /
+> `TupleIs` / `TuplePayload` / `ChanClose` / `Select`); every module
+> that touches none of them stays at its 0.0.11 version (v8/v9 or lower) and
+> is byte-identical to 0.0.11.
 >
 > **Theme**: fill the remaining structural gaps the language feels in daily
 > use — composite destructuring (`(a, b) = expr`), an in-place map write, a
@@ -121,15 +123,17 @@ parse as an expression (a parenthesized single expression is grouping, D1),
 
 ### Board A — Tuples (D1–D12)
 
-> **STATUS: A-T04 complete** (the parser board — tuple literal, tuple type,
-> tuple pattern, destructuring binding — with `n ≥ 2` enforced at parse; see
-> `docs/0.1.0/TICKETS.md` A-T04 for the as-built corrections: there is no
-> `Expr::Group` node (a bare `(e)` returns `e`), `(e,)` and `()` in
-> expression position are rejected with `TupleNeedsAtLeastTwoElements`, and
-> the destructure statement's `;` is optional per the grammar). A-T05+
-> (AST nodes, resolver, typeck, lower, codegen, verify, VM, tests, docs,
-> `for`) **not started** — the `Expr::TupleLit` arms those tickets own are
-> intentional staging gates that arm as each lands.
+> **STATUS: board A complete (A-T01–A-T16)** — tuple literal, type, pattern,
+> destructuring binding / assignment (D33), and the `for` loop-variable
+> pattern slot (A-T16) all landed, together with `TupleNew` / `TupleGet` /
+> `TupleIs` / `TuplePayload`, `FieldTypeTag::Tuple = 14`, verify and VM
+> execution. `docs/0.1.0/TICKETS.md` A-T04 records the parser as-built
+> corrections (no `Expr::Group` node; `(e,)` and `()` in expression position
+> are `TupleNeedsAtLeastTwoElements`; the destructure statement's `;` is
+> optional), and the post-plan D33/D34 entries below are authoritative where
+> they revise D11/D12 and D1/D10. Two encoding corrections settled during the
+> board: `TupleGet` is **operand-less** (the index is a runtime stack value,
+> A-T10) and the v10 trigger set is **all eight opcodes** (A-T15, §2).
 
 ### D1 — Literal form
 
@@ -843,11 +847,11 @@ or lower, and is **byte-identical** to its 0.0.11 output. In particular:
   every current `std` module except the new `std.map.entries` caller sites)
   stays at its 0.0.11 version;
 - `std.map.entries` itself is an intrinsic call and does **not** require
-  v10 — only a `MapSet`/`TupleNew` in the same module does;
-- the `for (k, v) in std.map.entries(m)` desugar emits a `TupleNew` per
-  loop-carried element read is **not** required — `entries` returns a
-  `[(K, V)]` array whose elements are already tuples; the loop body's
-  destructuring reads them with `TupleGet`.
+  v10 — only a v10 opcode in the same module does (e.g. a `MapSet`, or a
+  `TupleGet` from destructuring the `entries` tuples);
+- `for (k, v) in std.map.entries(m)` iterates an array of already-built
+  `(K, V)` tuples: the loop body's destructuring reads each element with
+  `TupleGet` and emits no `TupleNew` of its own.
 
 **Verify** (§8 extension). v10 opcodes are rejected in v1–v9 modules with
 the existing range-comparison pattern (0.0.11 §8 precedent):
@@ -863,10 +867,12 @@ the existing range-comparison pattern (0.0.11 §8 precedent):
   `V8OpcodeInV1V2V3V4V5V6V7Module`, BYTECODE §8 as-built order).
 
 `Select` verify additionally checks the arm count operand `n ≥ 1`,
-`has_otherwise ∈ {0, 1}` and the stack shape (`pops n channels, pushes 1 int`). `TupleNew` verify checks
-`n ≥ 2` (D1). `TupleGet` verify checks the index operand `0 ≤ i < n` when
-the tuple's arity is statically known from the type table; otherwise the
-VM re-checks at runtime (`TupleIndexOutOfRange`).
+`has_otherwise ∈ {0, 1}` and the stack shape (`pops n channels, pushes 1 int`);
+`ChanClose` verify checks `payload_is_unit ∈ {0, 1}` (D36 §1) and the stack
+shape (`ch → unit`). `TupleNew` verify checks `n ≥ 2` (D1). `TupleGet` has
+**no** operand (the index is a runtime stack value, A-T10): verify checks
+only the stack shape (`t i → v`), and the VM raises `TupleIndexOutOfRange`
+when `i` is outside the tuple.
 
 ---
 
@@ -959,7 +965,19 @@ changes:
 
 The **v10 content-driven** rule is pinned three ways: a v10-only module (a
 trigger of the v10 set), a v9-only module (map literal, no v10 opcode), and a
-v8-only module (partial, none of the v10 set). Each `.flnc` output is byte-pinned.
+v8-only module (partial, none of the v10 set).
+
+> **As-built note (E-T01)**: §5 is the *planned* matrix; final fixture names
+> and homes were settled card by card in `docs/0.1.0/TICKETS.md` (e.g. the
+> four escapes are pinned in `tests/e2e/valid/string_escapes.fln` plus
+> `tests/lexer/invalid/escape_*.fln`, `select` reserved-word pins are the
+> `tests/e2e/{valid,invalid}/select_as_identifier.*` pairs per D-T03, and
+> `select_otherwise.fln` was added to the e2e valid set). The three-way
+> content-driven pin lives in `fleen-compiler/src/codegen/tests.rs`
+> (module-version assertions for v10 / v9 / v8 and the operand-byte aliasing
+> guard), not as `.flnc` e2e fixtures; the committed `.flnc` snapshots under
+> `tests/fixtures/` pin v1–v3 streams and the inline v7 hex pin stays in the
+> codegen tests.
 
 ---
 

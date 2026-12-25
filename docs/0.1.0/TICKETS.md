@@ -63,9 +63,9 @@
 > no compiler/VM/std source change); D-T10 is complete (the three concurrency
 > e2e valid fixtures `select_demo`, `select_otherwise`, `close_drain` with
 > `.expected` pins — fixtures only, no compiler/VM/std source change).
-> **Board E is through E-T10** (`lang_docs/0.1.0/{en,zh}/` landed — 16 chapters
-> + `README.md` per locale, documenting all four boards; the five-place version
-> bump remains E-T09's).
+> **Board E is through E-T01 and E-T10** (`PLAN.md` landing verified by E-T01;
+> `lang_docs/0.1.0/{en,zh}/` landed — 16 chapters + `README.md` per locale,
+> documenting all four boards; the five-place version bump remains E-T09's).
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -3069,11 +3069,41 @@ the pin, not the work).
 
 ### E-T01 — `docs/0.1.0/PLAN.md` (done at planning time)
 
-- [ ] Landed with decisions D1–D12 / D13–D17 / D18–D25 / D26–D32 (and the
-      post-plan D33),
+- [x] Landed with decisions D1–D12 / D13–D17 / D18–D25 / D26–D32 (and the
+      post-plan D33–D36),
       the 0.1.0/0.1.1 split table (§0.1), the version-semantics note (§0.2),
       the breaking set (§0.3), the bytecode v10 section (§2), and the test
       matrix (§5).
+
+> **As-built (2026-12-25)**: `docs/0.1.0/PLAN.md` (landed in `b8e1518`,
+> amended decision-by-decision by the board recap cards A-T01 / B-T01 /
+> C-T01 / D-T01) contains all required sections and 36 `### D<n>` decisions
+> (D1–D32 + post-plan D33–D36); all 59 cards counted in §6 are present in
+> this file. The audit found five stale/inaccurate statements in the PLAN,
+> all corrected here without touching any decision body:
+> - Header, the v10 trigger list named only 5 of the 8 opcodes and said
+>   "stays v8/v9"; aligned with §2's `V10_OPCODES` set (all eight) and
+>   "stays at its 0.0.11 version (v8/v9 or lower)".
+> - §2 `std.map.entries` bullet said only `MapSet`/`TupleNew` in the same
+>   module lift it to v10; corrected to any v10 opcode (e.g. `TupleGet`
+>   emitted when destructuring the `entries` tuples).
+> - §1 Board A's `STATUS: A-T04 complete … A-T05+ not started` block was
+>   stale; replaced with a board-A-complete status pointing at A-T04's
+>   as-built corrections, D33/D34, and the A-T10/A-T15 encoding corrections.
+> - §2 verify paragraph claimed `TupleGet` checks an index operand against a
+>   static arity; `TupleGet` is operand-less (A-T10), so verify checks only
+>   stack shape and the VM raises `TupleIndexOutOfRange`. Added `ChanClose`'s
+>   `payload_is_unit ∈ {0, 1}` check (D36 §1) and rewrote the broken
+>   `for (k, v)` desugar bullet.
+> - §5 gained an as-built note: the planned fixture names were settled card
+>   by card, and the three-way content-driven pin is in
+>   `fleen-compiler/src/codegen/tests.rs` (module-version assertions), not
+>   `.flnc` e2e fixtures.
+> - **Gates**: `node website/scripts/decisions.js` → `T19 OK: 11 version
+>   PLAN(s), 122 decision(s)`, `0.1.0: 36 decision(s)`; `cd website &&
+>   npm run build-docs` → `T06 OK: latest=0.1.0 … 16 chapters, 19 sidebar
+>   entries`; `scripts/check-versions.sh` still fails until E-T09 bumps the
+>   five version places (unchanged cross-card gap).
 
 ### E-T02 — `docs/0.1.0/TICKETS.md` (this file)
 
