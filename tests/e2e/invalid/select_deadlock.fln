@@ -1,0 +1,14 @@
+// 0.1.0 D-T09: a task parked in a no-`otherwise` select with no other
+// runnable work raises ChannelDeadlock via select_waiters accounting (D32).
+// Runs inside std.async.run so it pins the multi-task select-waiter path,
+// not the synchronous park_on_channel check covered by channel_deadlock.
+import std.async;
+
+async func waiter(c: channel<int>) {
+    select { when c { } };
+}
+
+func main() {
+    ch = channel<int>(1);
+    std.async.run([waiter(move ch)]);
+}

@@ -1,0 +1,10 @@
+// 0.1.0 D-T09: closed and drained recv on a non-unit channel<int> cannot
+// yield the unit EOF, raising RecvOnClosedChannelTypeMismatch (D36 §1).
+// Only channel<unit> observes unit EOF (D-T10's close_drain).
+import std.concurrent;
+
+func main() {
+    ch = channel<int>(1);
+    std.concurrent.close(ch);
+    x = ch.recv();
+}

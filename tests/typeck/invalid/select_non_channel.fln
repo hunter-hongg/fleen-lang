@@ -1,0 +1,7 @@
+// expect-typeck: SelectNonChannelPlace
+// 0.1.0 D-T09: a select arm condition must be a bare channel identifier
+// (D36 §3); a non-channel binding (`n: int`) is SelectNonChannelPlace.
+func main() {
+    n = 1;
+    select { when n { } };
+}

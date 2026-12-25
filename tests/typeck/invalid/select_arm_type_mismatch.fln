@@ -1,0 +1,7 @@
+// expect-typeck: SelectArmTypeMismatch
+// 0.1.0 D-T09: select arm bodies are unit statement blocks and the select
+// itself yields the int tag (D36 §3); a body returning `1` has type int.
+func main() {
+    c = channel<int>(1);
+    select { when c { 1 } };
+}

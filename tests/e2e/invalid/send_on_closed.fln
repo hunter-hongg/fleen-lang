@@ -1,0 +1,9 @@
+// 0.1.0 D-T09: a send attempted after close raises SendOnClosedChannel
+// (D26/D27/D36 §2). close borrows the handle read-only, so ch is still live.
+import std.concurrent;
+
+func main() {
+    ch = channel<int>(1);
+    std.concurrent.close(ch);
+    ch.send(1);
+}

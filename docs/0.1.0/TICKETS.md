@@ -58,7 +58,9 @@
 > wake, `Select` recv-readiness poll / `otherwise` `-1` / multi-channel
 > waiter registry re-poll suspension / `ChannelDeadlock` counting, plus a
 > `u8 has_otherwise` operand added to `Select` to close a D-T06/D-T07
-> encoding gap); D-T09 is the next card.
+> encoding gap); D-T09 is complete (the three concurrency e2e invalid
+> fixtures and the two `select` typeck invalid fixtures — fixtures only,
+> no compiler/VM/std source change); D-T10 is the next card.
 >
 > **Posture reminder**: eight new opcodes (`MapSet` 0xA6, `MapSetGlobal` 0xAB,
 > `TupleNew` 0xA7, `TupleGet` 0xA8, `TupleIs` 0xA9, `TuplePayload` 0xAA,
@@ -2916,18 +2918,18 @@ the pin, not the work).
 
 ### D-T09 — Concurrency invalid fixtures
 
-- [ ] `tests/e2e/invalid/send_on_closed.fln` + `.exit` + `.stderr`
+- [x] `tests/e2e/invalid/send_on_closed.fln` + `.exit` + `.stderr`
       (`SendOnClosedChannel`).
-- [ ] `tests/e2e/invalid/select_deadlock.fln` + `.exit` + `.stderr`
+- [x] `tests/e2e/invalid/select_deadlock.fln` + `.exit` + `.stderr`
       (`ChannelDeadlock` — every task blocked in a no-`otherwise` `select`,
       D32).
-- [ ] `tests/e2e/invalid/recv_type_mismatch.fln` + `.exit` + `.stderr`
+- [x] `tests/e2e/invalid/recv_type_mismatch.fln` + `.exit` + `.stderr`
       (`RecvOnClosedChannelTypeMismatch` backstop).
-- [ ] `tests/typeck/invalid/select_non_channel.fln`
+- [x] `tests/typeck/invalid/select_non_channel.fln`
       (`SelectNonChannelPlace`).
-- [ ] `tests/typeck/invalid/select_arm_type_mismatch.fln`
+- [x] `tests/typeck/invalid/select_arm_type_mismatch.fln`
       (`SelectArmTypeMismatch`).
-- [ ] ~~`tests/resolver/invalid/select_reserved.fln`~~ — **moved to D-T03**
+- [x] ~~`tests/resolver/invalid/select_reserved.fln`~~ — **moved to D-T03**
       as `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}`: a
       reserved word is rejected by the *parser*, so a resolver-invalid
       fixture would fail the harness's `parse(...).expect(...)` instead of
@@ -2947,6 +2949,57 @@ the pin, not the work).
 > sits on the join caller's `std.async.run` line; an immediate sync-frame
 > `select` without `otherwise` raises `ChannelDeadlock` at the `select`
 > span. Both carry the `channel deadlock` needle.
+
+> **As-built (this card)** (2026-12-25): fixtures only — no compiler, VM
+> or std source change. All five pins were written from the current tree's
+> behavior and verified through the real harnesses before recording.
+> - **`send_on_closed`**: capacity-1 `channel<int>`, `std.concurrent.close(ch)`
+>   then `ch.send(1)`. Running `./target/debug/fleen-vm --no-color` on
+>   `tests/e2e/invalid/send_on_closed.fln` exited `1` with stderr first line
+>   `runtime error: send on closed channel` and span `8:5` (`ch.send(1)`).
+>   `.stderr` needle: `send on closed channel`.
+> - **`select_deadlock`**: one `async func waiter(c: channel<int>)` executing
+>   `select { when c { } };` on an empty, never-closed capacity-1 channel,
+>   driven by `std.async.run([waiter(move ch)])` in `main` (only
+>   `import std.async;` needed). Chosen over a sync-frame `select` so the run
+>   parks in `select_waiters` and fails via `drive_join`'s deadlock accounting
+>   (`has_blocked_channel_tasks`), rather than `park_on_channel`'s immediate
+>   sync check (already covered by `channel_deadlock.fln`). Probe exit `1`,
+>   stderr first line
+>   `runtime error: channel deadlock: all tasks blocked with no ready task and no pending timer`
+>   with span `13:5` on `main`'s `std.async.run` line — confirming the D-T08
+>   handoff's span note on this fixture's committed line numbers. `.stderr`
+>   needle: `channel deadlock`.
+> - **`recv_type_mismatch`**: capacity-1 `channel<int>` closed with an empty
+>   buffer, then `x = ch.recv()`. Probe exit `1`, stderr first line:
+>   ``runtime error: receive on closed and drained channel: EOF yields `unit`, which does not match the channel's non-unit payload type``
+>   (span `9:9`, `ch.recv()`). `.stderr` needle:
+>   `receive on closed and drained channel`. Per D-T01/D36 §1 the EOF value
+>   would be `unit`, which mismatches the static non-unit `int` payload — not
+>   a compile-time type error (the binding `x` infers `int` and fails only at
+>   runtime).
+> - **Typeck fixtures carry `// expect-typeck:` directives**: without one,
+>   `typeck_integration.rs::typeck_invalid_files` only asserts `is_err()`, so
+>   an unrelated failure would fake a green pin. `select_non_channel.fln`
+>   pins `SelectNonChannelPlace` (`when n` with `n = 1`; CLI probe exit `1`,
+>   first two lines ``Compile error: typeck: 1 error(s)`` and
+>   ``error: select arm condition must be a channel place — a bare identifier of type `channel<T>`, found `int` ``).
+>   `select_arm_type_mismatch.fln` pins `SelectArmTypeMismatch`
+>   (`when c { 1 }` on a `channel<int>`; CLI probe exit `1`, `1 error(s)` and
+>   ``error: select arm body must have type `unit`, found `int` — arm bodies are statement blocks whose value is discarded``).
+> - **Moved resolver bullet ticked `[x]`**: `select_reserved.fln` was never
+>   meant to exist under `tests/resolver/invalid/`; its replacement
+>   `tests/e2e/invalid/select_as_identifier.{fln,.exit,.stderr}` landed in
+>   D-T03, so no new fixture was created for it.
+> - **Files changed by this card** (12): `docs/0.1.0/TICKETS.md`,
+>   `tests/e2e/invalid/{send_on_closed,select_deadlock,recv_type_mismatch}.{fln,exit,stderr}`
+>   (9 files), and
+>   `tests/typeck/invalid/{select_non_channel,select_arm_type_mismatch}.fln`
+>   (2 files).
+> - **Gates**: targeted `invalid_programs_fail_with_expected_error` and
+>   `typeck_invalid_files` pass; full `cargo fmt --all -- --check`,
+>   `cargo clippy --workspace --all-targets -- -D warnings`,
+>   `cargo test --workspace`, and `cargo doc --workspace --no-deps` all pass.
 
 ### D-T10 — Concurrency valid e2e
 
