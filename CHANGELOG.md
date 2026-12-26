@@ -3,7 +3,8 @@
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
 > `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. G-T01–G-T09 are complete (G-T09: parameterized struct
+> opcodes are needed. G-T01–G-T11 are complete (G-T11: compile-time
+> monomorphization pass and per-instance ownership verdicts; G-T09: parameterized struct
 > literals `Pair[int, string] { … }`, `StructApp` field reads, argument-dependent
 > Copy verdicts and storable seals; G-T08: argument-driven type-parameter
 > inference, all-variant structural unification, explicit `[...]` conflict
@@ -107,6 +108,30 @@
   `AssignTypeMismatch` (`gt09_struct_app_field_write_uses_substituted_type`).
 - `typeck_struct_lit` shares `build_struct_app` for arity, conversion,
   storable seals and `StructInfo` construction.
+
+#### G-T10 / G-T11: monomorphization + per-instance ownership (D5/D6/D8)
+- New `typeck/mono.rs` pass between typeck and ownership / lower: a
+  deterministic FIFO worklist keyed by `(scheme, canonical concrete type-arg
+  tuple)` emits one concrete `Func` per instance (`id<int>`, `id<string>`),
+  rewrites every call / value reference to its mangled name and removes the
+  generic scheme templates. Recursive instantiations of the same key reuse
+  one instance; unbounded growth reports `MonomorphizationLimit` at the D8
+  caps (256 per scheme, 1024 per module).
+- `TypedFuncDeclHir` carries `type_params` so the pass knows every scheme;
+  `assert_no_placeholders` enforces the D5 hard invariant that no
+  `Type::Param` / `Type::Var` survives into ownership, lower, codegen, verify
+  or VM (declaration-site skeletons excepted).
+- G-T10 seam: typeck skips `is_copy` / `is_owned` queries on `Param`-carrying
+  types; `ownership::check_instantiated_owned_args` re-evaluates consuming
+  positions on each concrete instance, and `check_ownership` asserts no
+  placeholders before any verdict. `id(42)` needs no `move`, `id(move s)`
+  is required for `T = string`, and `y = x` inside a generic body is
+  judged per instance.
+- `contains_unbound_var` separates unresolved schematic `Var` (a typeck
+  error) from the enclosing scheme's `Param` (legitimate in nested generic
+  calls, substituted during monomorphization).
+- Unit tests plus `tests/e2e/valid/generic_mono.fln` and
+  `tests/e2e/invalid/generic_monomorphization_limit.fln`.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

@@ -5,7 +5,7 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T09 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T11 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
@@ -14,8 +14,9 @@
 > brackets landed with non-generic behavior unchanged; G-T06 resolver scope,
 > G-T07/G-T08 typeck scheme signatures, `Param` conversion, explicit args,
 > call-site inference and instantiation recording, and G-T09 parameterized
-> struct literals landed with unit and e2e tests);
-> **11 cards open** (G-T10–G-T16 implementation, E-T05–E-T06 documentation,
+> struct literals landed with unit and e2e tests; G-T10/G-T11 monomorphization
+> and per-instance ownership verdicts landed with unit and e2e tests);
+> **9 cards open** (G-T12–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -515,16 +516,16 @@
 >   invariant (no `Param` / `Var` after monomorphization) is enforced in
 >   G-T11.
 
-### G-T10 — Typeck: ownership verdicts on monomorphized instances
+### G-T10 — Typeck: ownership verdicts on monomorphized instances — **DONE**
 
-- [ ] Define the exact pass boundary with G-T11: bare `T` in a generic
+- [x] Define the exact pass boundary with G-T11: bare `T` in a generic
       definition body is opaque (no Copy/owned assumption); the ownership
       check (`typeck/ownership.rs`) runs over each instantiated body with
       concrete field/param types (D6).
-- [ ] Ensure `reject_bare_owned_arg` and `move` / `clone` checks see the
+- [x] Ensure `reject_bare_owned_arg` and `move` / `clone` checks see the
       instantiated parameter types (`id(42)` ok, `id(move s)` required for
       `T = string`).
-- [ ] Verify no ownership decision is made from a `Type` still containing
+- [x] Verify no ownership decision is made from a `Type` still containing
       `Param` (assert in the ownership pass).
 
 > **Note (planning)**: this is the main cross-stage seam. If the definition
@@ -532,19 +533,50 @@
 > owned instantiations would wrongly require `move` / reject legal copies;
 > deferring the verdict to the instance is the decision recorded in D6.
 
-### G-T11 — Monomorphization pass (new, typeck → lower)
+> **As-built (G-T10/G-T11, 2026-12-26)**: `typeck_with_features` runs
+> `mono::monomorphize` → `ownership::check_instantiated_owned_args` →
+> `ownership::check_ownership`. Typeck guards every `is_copy` / `is_owned`
+> query with `!mono::contains_placeholder(ty)`; the instantiated-body pass
+> re-evaluates `reject_bare_owned_arg`'s consuming positions and
+> `MoveOfCopyType` with concrete types, and `check_ownership` calls
+> `mono::assert_no_placeholders` before any verdict. Call-site `id(s)` vs
+> `id(move s)` and body `y = x` on `T = string` are probed by
+> `gt10_call_site_owned_arg_requires_move_for_string_instance` and
+> `gt10_instantiated_body_ownership_verdict_is_per_instance`.
 
-- [ ] Implement the worklist over `(scheme id, canonical concrete type-arg
+### G-T11 — Monomorphization pass (new, typeck → lower) — **DONE**
+
+- [x] Implement the worklist over `(scheme id, canonical concrete type-arg
       tuple)` with a deterministic mangled name per instance (D5).
-- [ ] Clone each referenced generic `TypedHir` body with `substitute_params`
+- [x] Clone each referenced generic `TypedHir` body with `substitute_params`
       rewritten for function type parameters; emit concrete `Func` entries
       into `TypedHirItem` / `lower`'s `func_ids` table.
-- [ ] Deduplicate recursive instantiations of the same key; reject unbounded
+- [x] Deduplicate recursive instantiations of the same key; reject unbounded
       instance growth with `MonomorphizationLimit` at the planning caps
       (256/scheme, 1024/module, D8).
-- [ ] Assert no `Type::Param` or `Type::Var` survives the pass; emit
+- [x] Assert no `Type::Param` or `Type::Var` survives the pass; emit
       instantiated `Func`s for imported `pub` generic schemes (D10).
-- [ ] Keep schematic std builtins (`builtins.rs`) untouched (D11).
+- [x] Keep schematic std builtins (`builtins.rs`) untouched (D11).
+
+> **As-built (G-T11, 2026-12-26)**: `fleen-compiler/src/typeck/mono.rs`
+> implements a deterministic FIFO worklist keyed by `(scheme, canonical
+> type-arg tuple)` with mangled names `scheme<arg1, arg2>` (no lexer collision
+> with user identifiers). `TypedFuncDeclHir` gained `type_params` so the pass
+> knows every scheme template; templates are removed and one concrete
+> `TypedFuncDeclHir` per instance is appended, with every `Call` / `GenericArgs`
+> reference rewritten to a concrete `Ident` (which also feeds `LowerCtx::func_ids`
+> with no lower changes). Declaration-site skeletons (`EnumInfo.payloads`,
+> `StructInfo.field_skeleton`, `TypedEnumDef`, `TypedStructDef`) legitimately
+> keep `Param`; `assert_no_placeholders` checks every consumed item type.
+> Verified by `gt11_emits_distinct_concrete_funcs_and_no_placeholders`,
+> `gt11_recursive_generic_reuses_one_instance_per_type_arg`,
+> `gt11_unbounded_growth_reports_monomorphization_limit`,
+> `gt11_generic_value_form_points_to_concrete_instance`,
+> `dependency_pub_generic_scheme_is_monomorphized`,
+> `tests/e2e/valid/generic_mono.fln` and
+> `tests/e2e/invalid/generic_monomorphization_limit.fln`. `contains_unbound_var`
+> in `builtins.rs` separates schematic `Var` (typeck error) from an enclosing
+> scheme's `Param` in nested generic calls (substituted here).
 
 ### G-T12 — Lower: mangled `func_ids`, `LoadFunc`, `PartialApply`
 
