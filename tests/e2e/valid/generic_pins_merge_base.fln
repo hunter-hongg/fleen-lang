@@ -10,6 +10,10 @@
 // Pin 2: indexing (`xs[1]`), which must stay an `Index` expression.
 // Pin 3: a comparison in an argument position (`f(1) < g(2)`), the shape where
 //         the `(` of the callee closes immediately before the `<`.
+// Pin 4: a bracket directly after a call's `)` (`arr()[0]`). D2 only words the
+//         disambiguation for "a `[...]` postfix after an identifier"; this is
+//         the postfix-after-`)` case, which G-T05's `generic_args` reading must
+//         leave as an `Index` too.
 func lt(a: int, b: int): bool = a < b
 
 func gt(a: int, b: int): bool = a > b
@@ -18,10 +22,14 @@ func f(n: int): int = n
 
 func g(n: int): int = n + 1
 
+func arr(): [int] = [7, 8]
+
 func main() {
     print(lt(1, 2) as string);
     print(gt(1, 2) as string);
     xs = [10, 20, 30];
     print(xs[1] as string);
     print((f(1) < g(2)) as string);
+    print(arr()[0] as string);
+    print(arr()[1] as string);
 }

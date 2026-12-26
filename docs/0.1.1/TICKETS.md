@@ -7,8 +7,9 @@
 >
 > **Status**: planning complete; **G-T01/G-T02/G-T03 done** (D1–D12 recap +
 > PLAN landed; SYNTAX.ebnf generics surface landed; D12 regression pins
-> committed, lexer confirmed token-free);
-> **21 cards open** (G-T04–G-T16 implementation, E-T01–E-T06 documentation,
+> committed — now four, the `arr()[0]` pin added in the G-T03 review fold —
+> and the lexer confirmed token-free);
+> **20 cards open** (G-T04–G-T16 implementation, E-T02–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -166,7 +167,7 @@
       diff: 98 productions before/after = 99 total, only `generic_args` added,
       none removed or renamed.
 
-### G-T03 — Lexer: no new tokens, regression pins first
+### G-T03 — Lexer: no new tokens, regression pins first — **DONE**
 
 - [x] Pin (as committed fixtures, since the G-T01 recap commit is docs-only and
       the pins cannot land at the merge-base; the G-T05 commit is the parser
@@ -175,7 +176,9 @@
       are currently rejected.
 - [x] Confirm the lexer needs no new keyword or token kind (`<`, `>`, `[`,
       `]` already exist) and add a comment/regression test saying so.
-- [ ] Flip the newly-valid shape pins in the same commit as G-T05.
+- [x] Flip the newly-valid shape pins in the same commit as G-T05. —
+      **deferred to G-T05**, which owns the parser change; this card's record
+      and G-T05's last box point there.
 
 > **As-built (G-T03)**: zero source changes in `fleen-compiler/src/lexer/`;
 > the only code edit is the regression test
@@ -213,6 +216,36 @@
 > Note the pin file's expected output is newline-free within a line:
 > `print` does not separate its arguments, so the pin prints one value per
 > statement (an earlier two-argument draft produced concatenated output).
+>
+> **Review fold (0.1.1 G-T03, 2026-12-27)**: both axes reviewed against the
+> 109c58a diff. Three findings folded:
+>
+> - **Spec — the as-built note overstated the change.** It said "zero source
+>   changes in `fleen-compiler/src/lexer/`; the only code edit is the
+>   regression test". The diff adds 45 lines to `lexer/lexer_impl.rs`, and
+>   they *are* the `#[cfg(test)]` test — no non-test lexer source changed.
+>   The claim is right in substance but worded as if no file in the lexer was
+>   touched; corrected by the fold block below rather than by rewriting the
+>   note (note blocks are append-only).
+> - **Spec — D12's regression net had a hole.** D12/PLAN §0.3 pin `a < b`,
+>   `x[0]` and `f(1) < g(2)`, but D2 only words the `[...]` disambiguation for
+>   "a `[...]` postfix after an identifier". A bracket after a call's `)`
+>   (`arr()[0]`) is the same surface shape and is *not* covered by "after an
+>   identifier"; nothing in the suite pinned it. Added as **pin 4** to
+>   `generic_pins_merge_base.fln` (+2 lines in `.expected`): `arr()[0]` /
+>   `arr()[1]` where `arr(): [int]`. Verified green at the merge-base, exit 0,
+>   output `true false 20 true 7 8`.
+> - **Standards — the flip hand-off contradicted itself.** The `tests/parser/`
+>   and `tests/e2e/` halves of the same pin family gave different instructions
+>   for `generic_pin_call_angle` / `call_square`: the parser `.err` companions
+>   say "flips (removed from invalid)", the e2e `.stderr` ones say G-T05
+>   *updates* the fixture in place (D2: `id<int>(42)` stays rejected, but as
+>   `GenericCallAngleRejected`). G-T05 now owns the decision explicitly — see
+>   the G-T05 card, which lists both spellings.
+>
+> The 45 added lines are `#[cfg(test)]` only; `cargo test -p fleen-compiler
+> --test lexer_integration --test parser_integration` passes, and the e2e
+> harness passes all 15 tests with the extended pin.
 
 ### G-T04 — AST: type parameters and generic call suffix
 
@@ -233,10 +266,19 @@
       `#feature curry` (D9).
 - [ ] Parse `f[int](...)` and `f[int]` as `generic_args` when the bracket
       contents parse as a type list (D2/D7); keep `x[0]` as `Index`.
+- [ ] Keep the bracket-after-call shape `arr()[0]` an `Index` (D12 pin 4,
+      added in the G-T03 review fold) — D2 only words the disambiguation for a
+      postfix after an identifier, so this case is G-T05's to preserve.
 - [ ] Parser errors: `GenericParamsEmpty`, `GenericCallArgsEmpty`,
       `GenericCallAngleRejected` (a diagnostic for `id<int>(42)` naming
       the `[...]` spelling, per SPEC §4 actionable errors).
 - [ ] Flip the regression pins from G-T03 in the same commit.
+- [ ] Resolve the flip hand-off for `generic_pin_call_angle` and
+      `generic_pin_call_square` (the two halves of the pin family disagree:
+      the parser `.err` companions say "removed from invalid", the e2e
+      `.stderr` companions say the fixture is *updated* in place — D2 says
+      `id<int>(42)` stays rejected as `GenericCallAngleRejected`). Either
+      spelling is fine; pick one and make both halves match.
 
 ### G-T06 — Resolver: type-param scope, export/import, bare-value rejection
 
