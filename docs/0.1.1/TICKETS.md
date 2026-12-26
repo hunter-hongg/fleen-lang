@@ -5,12 +5,13 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01/G-T02/G-T03 + E-T01/E-T02/E-T03 done**
+> **Status**: planning complete; **G-T01/G-T02/G-T03 + E-T01/E-T02/E-T03/E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
-> review fold — and the lexer confirmed token-free; DESIGN.md §17/§18
-> generics board + monomorphization section landed as plan-of-record);
-> **19 cards open** (G-T04–G-T16 implementation, E-T04–E-T06 documentation,
+> review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
+> SPEC.md §13/§14/§15 generics board + monomorphization section landed as
+> plan-of-record);
+> **18 cards open** (G-T04–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -478,15 +479,26 @@
 > per-instance ownership (D6), and `<...>` declaration / `[...]` call /
 > `id<int>(42)` rejection (D2).
 
-### E-T04 — `SPEC.md` §13 Versioning + §14 quick reference + §15 matrix
+### E-T04 — `SPEC.md` §13 Versioning + §14 quick reference + §15 matrix — **DONE**
 
-- [ ] Update the §13 0.1.1 goal paragraph from "Planning not started" to the
+- [x] Update the §13 0.1.1 goal paragraph from "Planning not started" to the
       settled generics board, listing what remains on the 0.1.x backlog.
-- [ ] Add a "Generic Functions and Structs (0.1.1)" subsection to §14 with
+- [x] Add a "Generic Functions and Structs (0.1.1)" subsection to §14 with
       `func id<T>`, `id[int](42)`, `struct Pair<A, B>`, and the `[...]` /
       `<...>` rule (D1/D2/D4).
-- [ ] Mark `Generics` ✅ in §15's `0.1.1` column; leave Operator overloading,
+- [x] Mark `Generics` ✅ in §15's `0.1.1` column; leave Operator overloading,
       Closures, bounds, HKT unchanged.
+
+> **As-built (E-T04)**: commit `9a28f1d`, `SPEC.md` only. §15 had no `0.1.1`
+> column, so a `0.1.1` column was added across all 61 rows (14 cells each,
+> matching DESIGN §17) before marking `Generics` ✅; that ✅ is explicitly
+> **planned, in progress**, gated on G-T16, with the released language still
+> 0.1.0. §14's new subsection spells out `<...>` declaration / type positions
+> vs `[...]` expression call sites, `id<int>(42)` → `GenericCallAngleRejected`,
+> `GenericFunctionValueNeedsArgs`, `TypeConstructorNeedsArgs`, and
+> `GenericArgArityMismatch`. §13 lists the 19 deferred abstraction items by
+> later 0.1.x board (2 of 21 stay on this board), HKT not planned, FFI
+> post-0.1.x.
 
 ### E-T05 — `docs/SYNTAX.ebnf` (linked to G-T02)
 
