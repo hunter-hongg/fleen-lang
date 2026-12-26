@@ -680,15 +680,36 @@ This release **re-homes** the historical "0.1.0" label: items needing no abstrac
 machinery land here; items needing generics/traits/closures move to 0.1.1
 (`docs/0.1.0/PLAN.md §0.1`).**
 
-**0.1.1 goal: the abstraction machinery (the historical "0.1.0" label, re-homed) —
-function-level generics, traits / `impl` blocks / type-parameter bounds, operator overloading,
-closures with free-variable capture, recursive types revisit, the full `as` conversion matrix
-+ user-defined conversions, user-defined `Drop`, `ref` at local/global/return position,
-`for` over user types + the iterator protocol + lazy iterators, deep `==` (tuple / struct /
-array / enum / `Result` / `map`), non-whitelist map keys, `for x in m`, `for` over `string`,
-method-call syntax, file I/O, `async {}` blocks / `select!` / `join!` fan-out, higher-order
-map helpers, multi-thread executor / `Send`, ptr across channels/await, generic unsafe.
-Planning not started.**
+**0.1.1 goal: the generics board — the abstraction machinery cut down to one board
+(plan in `docs/0.1.1/PLAN.md`, decisions D1–D12 settled, tickets in
+`docs/0.1.1/TICKETS.md`, 24 cards).** One declaration-local type-parameter layer shared by
+`func`, `struct` and `enum`: function-level generics `func id<T>(x: T): T`, parameterized
+structs `struct Pair<A, B>`, fully-applied use sites with both `<>` and `[]` spellings, and
+call-site type arguments `[...]` with argument-only inference (`id(42)`, `id[string]("hi")`,
+bare instance value `id[int]`). `[...]` is the single expression-position spelling —
+`id<int>(42)` stays rejected with `GenericCallAngleRejected` (D2). The board compiles by
+compile-time **monomorphization** (D5/D8, `docs/DESIGN.md` §9.8 *Monomorphization and the
+`Param` / `Var` invariant*): **zero new opcodes, zero `FieldTypeTag` / table changes, no
+`fleen-verify` / `fleen-vm` change** — bytecode stays v10. No new reserved word; the
+breaking set is empty (§0.3 of the PLAN). Status: **planned, in progress** — G-T01–G-T03
+landed, the compiler work (G-T04 onwards) and the G-T16 regression net are open, so the
+released language is still 0.1.0.
+
+The rest of that label — every other abstraction-machinery item, the historical "0.1.0"
+work re-homed in `docs/0.1.0/PLAN.md §0.1` — stays on the 0.1.x backlog, each item on its
+**own later 0.1.x board** with its own `PLAN.md` revision when scheduled: traits / `impl` blocks / type-parameter bounds, operator
+overloading, closures with free-variable capture, recursive types revisit, the full `as`
+conversion matrix + user-defined conversions, user-defined `Drop`, `ref` at
+local/global/return position, `for` over user types + the iterator protocol + lazy
+iterators, deep `==` (tuple / struct / array / enum / `Result` / `map`), non-whitelist map
+keys, `for x in m`, `for` over `string`, method-call syntax, file I/O, `async {}` blocks /
+`select!` / `join!` fan-out, higher-order map helpers, multi-thread executor / `Send`, ptr
+across channels/await, generic unsafe. Of the 21 rows destined "0.1.1" in
+`docs/0.1.0/PLAN.md §0.1`, two land on this board (function-level generics, struct
+parameterization) and 19 move on (audit: `docs/0.1.1/TICKETS.md`); higher-kinded types stay
+not planned and FFI stays post-0.1.x. The §15 matrix carries the same split: only the
+`Generics` row moves to ✅ (and only as a plan-of-record mark gated on G-T16), every other
+abstraction item keeps ❌ with its destination.
 
 ---
 
@@ -916,6 +937,62 @@ n = choose 3 {                            // or-patterns (D6) and type guards (D
 > `Result[T, E]` stays builtin (D9). See `docs/DESIGN.md` §7/§9.8 and
 > `docs/0.0.7/PLAN.md` D1–D10.
 
+### Generic Functions and Structs (0.1.1)
+
+> **Status: planned, in progress — not in the released language.** 0.1.1 is the generics
+> board (`docs/0.1.1/PLAN.md`, D1–D12); the parser work (G-T04/G-T05) is still open, so the
+> snippets below are the settled **target** spelling, not accepted input yet. The released
+> language is 0.1.0, where every one of these declarations is a parse error. The same
+> examples, with the compiler-stage reasoning, are in `docs/DESIGN.md` §9.8
+> *Monomorphization and the `Param` / `Var` invariant*.
+
+```fleen
+// Declaration heads use angle brackets `<...>` (D1) — the same production
+// 0.0.7 gave `enum`. Parameters are declaration-local identifiers, not values.
+func id<T>(x: T): T = x
+func first<A, B>(p: (A, B)): A = p.0
+struct Pair<A, B> { first: A, second: B }
+enum Option<T> { Some(T), None }         // unchanged 0.0.7 shape
+
+// Call sites use square brackets `[...]` for explicit type arguments (D2).
+b = id[string]("hi");      // explicit, all-or-nothing: exactly the declared arity (D3)
+n = id(42);               // inferred from the arguments: one instance `id<int>`
+f = id[int];              // a concrete instance used as a value (D7)
+c = f(42);
+
+// A parameterized struct literal spells its type arguments; field values do not infer them (D4)
+q: Pair[int, string] = Pair[int, string] { first: 42, second: "age" };
+
+// Rejected forms
+r = id<int>(42);          // GenericCallAngleRejected — `<...>` is declarations/types only (D2)
+g = id;                   // GenericFunctionValueNeedsArgs — a bare generic value has no instance (D7)
+pair: Pair = Pair { first: 1, second: 2 }; // TypeConstructorNeedsArgs — bare `Pair` in type position, and the literal spells no arguments (D4)
+x = id[int, string](42);  // GenericArgArityMismatch — the count must match the declaration (D3)
+
+// Type position keeps both spellings (0.0.7 D9): `Option[int]` and `Option<int>`
+// are the same type; `Pair[int, bool]` is Copy, `Pair[string, int]` is owned (D6).
+```
+
+> **Rules (0.1.1)**: type parameters are a **declaration-local** scope shared by `func`,
+> `struct` and `enum`; duplicates are `DuplicateTypeParam`. Use sites are **fully applied**,
+> with the declaration head `<...>` and the call-site argument list `[...]` — a `[...]`
+> postfix is a type-argument list only when its contents parse as types **and** the base
+> resolves to a generic declaration, so `x[0]` and `arr()[0]` stay indexing. Explicit
+> argument lists are **all-or-nothing** (exactly the declared parameter count); otherwise
+> parameters are inferred from the argument types only — no return-type-directed inference,
+> no partial explicit lists (`GenericArgInferenceFailed` for an unbound parameter, a
+> `TypeMismatch`-shaped conflict for contradictory bindings). A bare generic name is not a
+> value; `id[int]` is. Compilation is **monomorphization**: each `(declaration, concrete type
+> arguments)` pair becomes one ordinary concrete function/struct under a mangled name, so
+> **no new opcode, no `FieldTypeTag` change, no new table, no `fleen-verify` / `fleen-vm`
+> change** and the bytecode stays v10 (D5). Ownership is decided **per instance** (D6): a bare
+> `T` in the definition body is opaque, `id(42)` needs no `move` while `id(move s)` does when
+> `T = string`. Recursion reuses the instance already created; unbounded growth stops at
+> `MonomorphizationLimit` (D8). `#feature curry` declarations carry the parameters on the
+> signature line (`id<T> : T -> T`, D9). Out of scope on this board: bounds / traits /
+> `impl`, operator overloading, closures, recursive generic types, higher-kinded types, default
+> type parameters. See `docs/DESIGN.md` §5/§9.8 and `docs/0.1.1/PLAN.md` D1–D12.
+
 ### Modules and the std Library (0.0.3)
 
 ```fleen
@@ -1142,67 +1219,79 @@ box deref move clone addr deref_ptr - !    (unary prefix; box/deref/move/clone n
 
 ## 15. Feature Scope
 
-| Feature | 0.0.1 | 0.0.2 | 0.0.3 | 0.0.4 | 0.0.5 | 0.0.6 | 0.0.7 | 0.0.8 | 0.0.9 | 0.0.10 | 0.0.11 | 0.1.0 |
-|---------|-------|-------|-------|-------|-------|-------|-------|-------|-------|--------|--------|-------|
-| `=` binding/assignment | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `const` immutability | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `int` / `bool` / `string` / `float` | ✅ | ✅ (string moves to owned semantics) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `func` single-line / multi-line | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `if` / `elif` / `else` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `while` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `choose` | ✅ | ✅ (+ `Ok`/`Err` patterns) | ✅ | ✅ | ✅ | ✅ (generalized to enums) | ✅ (+ recursive patterns) | ✅ | ✅ (+ zero-payload variant patterns, D1/D7) | ✅ | ✅ | ✅ (+ tuple patterns) |
-| `Result` | ✅ (type only) | ✅ (+ `Ok`/`Err` constructors, `?`) | ✅ | ✅ | ✅ | ✅ | ✅ (stays builtin, D9) | ✅ | ✅ (+ `otherwise` on a Result scrutinee, D2) | ✅ (declared in std, non-shadowable; D1/D2) | ✅ | ✅ |
-| Function types | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (curried arrow notation behind the flag) | ✅ | ✅ | ✅ | ✅ |
-| Semicolon `;` | ✅ required | ✅ optional (ASI) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `?` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `move` / `clone` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `box<T>` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `ref` | ❌ | ✅ (parameters only) | ✅ | ✅ (async borrow-free) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `struct` | ❌ | ❌ | ✅ (V02) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `[T]` arrays | ❌ | ❌ | ✅ (V03: literal, `a[i]` read/write, bounds-checked) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `Range` | ❌ | ❌ | ✅ (V04: builtin Copy type, end-exclusive; iterated by `for`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `for` loop | ❌ | ❌ | ✅ (V04: over `[T]` or `Range`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Bytecode v3 | ❌ | ❌ | ✅ (V02–V04: struct 0xB0–0xB3, array 0xB4–0xB8, range 0xB9–0xBB, `struct_defs` table) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Modules (`import` / `pub`) | ❌ | ❌ | ✅ (V05) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `std` library | ❌ | ❌ | ✅ (V06: `io`/`str`/`num`/`arr`/`collection`/`os`/`time`) | ✅ (+ `async`/`concurrent`) | ✅ | ✅ (+ `concat`/`flatten`/`foldl`/`foldr`) | ✅ (untouched in 0.0.7) | ✅ (untouched in 0.0.8) | ✅ (+ `std.str` batch: 8 intrinsics) | ✅ | ✅ (+ `std.map` batch: 8 intrinsics) | ✅ (+ std.map.entries / substring / slice / chars) |
-| `flint` package manager | ❌ | ❌ | ✅ (V08) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `async` / `await` / `Future<T>` | ❌ | ❌ | ❌ | ✅ (T02/T05) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Cooperative executor | ❌ | ❌ | ❌ | ✅ (T06) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Channels (`channel<T>`) | ❌ | ❌ | ❌ | ✅ (T07) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (+ `close`, `select`; D26–D32) |
-| `unsafe` / `trusted` / `ptr` | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `enum` | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06: typed payloads, `choose` exhaustiveness, v6 `EnumNew`/`EnumIs`/`EnumPayload`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Bytecode v7 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T07: `enum_defs` gains one `type_param_count: u32`, no new opcodes) | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Parameterized enums (`enum Option<T>`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01/T03/T04: fully applied use sites, argument-dependent `is_copy`, D1–D3) | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Nested / or / type-guard patterns | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T02/T05/T06: multi-payload, nested, `p₁ \ | p₂`, `when v: T`) | ✅ | ✅ | ✅ | ✅ (+ tuple patterns) |
-| Per-file feature flags (`#feature curry`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01: `#feature` header directive, per-file `FeatureSet`, D1/D6) | ✅ | ✅ | ✅ | ✅ |
-| Curried declarations + arrow types | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T02/T03: two-part signature/body, right-associative `->`, `() -> T`, D2–D4) | ✅ | ✅ | ✅ | ✅ |
-| Implicit partial application | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T05/T06: fixed-arity user functions, captured arguments, Copy partials, D5/D9–D11) | ✅ | ✅ | ✅ | ✅ |
-| Bytecode v8 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T07: `PartialApply` 0xCE, content-driven version — only modules that encode a partial reach v8, D13/D14) | ✅ (stays content-driven — no new opcode in 0.0.9, D6) | ✅ (stays content-driven — no new opcode in 0.0.10, D7; version stays v8) | ✅ (stays content-driven — no new opcode in 0.0.11 unless a `NewMap` encoded; D7) | ✅ |
-| Bytecode v9 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T05: `NewMap` 0xAF + `FieldTypeTag::Map = 13`; content-driven — only modules that encode a map reach v9, D7) | ✅ |
-| `break` / `continue` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T03/T04: reserved words, loop-exit/continue lowering, no new opcode, D4) | ✅ | ✅ | ✅ |
-| String interpolation `"${expr}"` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T04–T06: `${expr}` + `\$`, lowers to `std.str.concat`, literals without `${` byte-identical; D4–D6) | ✅ | ✅ |
-| `map` type + `std.map` intrinsics | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T08: `map { k -> v }` literal (`map` reserved, D1), `m[k]` access → `Result[V, string]` (D3/D4), key whitelist `{int, bool, string}` (D5), always-owned (D2), 8 intrinsics (D3), order preserved (D8)) | ✅ (+ mutable `m[k] = v`, D1/D2) |
-| FFI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (post-0.1.1) |
-| Generics | ❌ | ❌ | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.1) |
-| Operator overloading | ❌ | ❌ | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.1) |
-| Tuples `(T₁, …, Tₙ)` + destructuring (D1–D12) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D1–D12) |
-| Mutable map write `m[k] = v` (D13–D16) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D13–D16) |
-| `for (k, v)` over a map via `std.map.entries` (D17) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D17) |
-| Extended escapes `\0` `\b` `\f` `\uXXXX` (D18–D20) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D18; `\xHH` dropped, D20) |
-| `std.str.substring` / `slice` / `chars` (D21–D25) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D21–D25) |
-| Channel `close` (D26–D28) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D26–D28) |
-| Channel `select` (D29–D32) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D29–D32) |
-| Bytecode v10 (content-driven: `MapSet`/`TupleNew`/`ChanClose`/`Select`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| `FieldTypeTag::Tuple = 14` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| Closures / free-variable capture | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) |
-| Recursive types revisit (`RecursiveEnum` / recursive struct) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) |
-| Full `as` conversion matrix / user conversions | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) |
-| `==` on tuple / struct / array / enum / `Result` / `map` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) |
-| File I/O | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) |
-| `for` over `string` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) |
-| `for` over user types / iterator protocol / lazy iterators | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) |
-| `for x in m` (map directly as iterable) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) |
-| `async {}` blocks / `select!` / `join!` fan-out | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) |
+| Feature | 0.0.1 | 0.0.2 | 0.0.3 | 0.0.4 | 0.0.5 | 0.0.6 | 0.0.7 | 0.0.8 | 0.0.9 | 0.0.10 | 0.0.11 | 0.1.0 | 0.1.1 |
+|---------|-------|-------|-------|-------|-------|-------|-------|-------|-------|--------|--------|-------|-------|
+| `=` binding/assignment | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `const` immutability | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `int` / `bool` / `string` / `float` | ✅ | ✅ (string moves to owned semantics) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `func` single-line / multi-line | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `if` / `elif` / `else` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `while` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `choose` | ✅ | ✅ (+ `Ok`/`Err` patterns) | ✅ | ✅ | ✅ | ✅ (generalized to enums) | ✅ (+ recursive patterns) | ✅ | ✅ (+ zero-payload variant patterns, D1/D7) | ✅ | ✅ | ✅ (+ tuple patterns) | ✅ |
+| `Result` | ✅ (type only) | ✅ (+ `Ok`/`Err` constructors, `?`) | ✅ | ✅ | ✅ | ✅ | ✅ (stays builtin, D9) | ✅ | ✅ (+ `otherwise` on a Result scrutinee, D2) | ✅ (declared in std, non-shadowable; D1/D2) | ✅ | ✅ | ✅ |
+| Function types | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (curried arrow notation behind the flag) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Semicolon `;` | ✅ required | ✅ optional (ASI) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `?` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `move` / `clone` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `box<T>` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `ref` | ❌ | ✅ (parameters only) | ✅ | ✅ (async borrow-free) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `struct` | ❌ | ❌ | ✅ (V02) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `[T]` arrays | ❌ | ❌ | ✅ (V03: literal, `a[i]` read/write, bounds-checked) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `Range` | ❌ | ❌ | ✅ (V04: builtin Copy type, end-exclusive; iterated by `for`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `for` loop | ❌ | ❌ | ✅ (V04: over `[T]` or `Range`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Bytecode v3 | ❌ | ❌ | ✅ (V02–V04: struct 0xB0–0xB3, array 0xB4–0xB8, range 0xB9–0xBB, `struct_defs` table) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Modules (`import` / `pub`) | ❌ | ❌ | ✅ (V05) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `std` library | ❌ | ❌ | ✅ (V06: `io`/`str`/`num`/`arr`/`collection`/`os`/`time`) | ✅ (+ `async`/`concurrent`) | ✅ | ✅ (+ `concat`/`flatten`/`foldl`/`foldr`) | ✅ (untouched in 0.0.7) | ✅ (untouched in 0.0.8) | ✅ (+ `std.str` batch: 8 intrinsics) | ✅ | ✅ (+ `std.map` batch: 8 intrinsics) | ✅ (+ std.map.entries / substring / slice / chars) | ✅ |
+| `flint` package manager | ❌ | ❌ | ✅ (V08) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `async` / `await` / `Future<T>` | ❌ | ❌ | ❌ | ✅ (T02/T05) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Cooperative executor | ❌ | ❌ | ❌ | ✅ (T06) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Channels (`channel<T>`) | ❌ | ❌ | ❌ | ✅ (T07) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (+ `close`, `select`; D26–D32) | ✅ |
+| `unsafe` / `trusted` / `ptr` | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `enum` | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06: typed payloads, `choose` exhaustiveness, v6 `EnumNew`/`EnumIs`/`EnumPayload`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Bytecode v7 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T07: `enum_defs` gains one `type_param_count: u32`, no new opcodes) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Parameterized enums (`enum Option<T>`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01/T03/T04: fully applied use sites, argument-dependent `is_copy`, D1–D3) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Nested / or / type-guard patterns | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T02/T05/T06: multi-payload, nested, `p₁ \ | p₂`, `when v: T`) | ✅ | ✅ | ✅ | ✅ (+ tuple patterns) | ✅ |
+| Per-file feature flags (`#feature curry`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01: `#feature` header directive, per-file `FeatureSet`, D1/D6) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Curried declarations + arrow types | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T02/T03: two-part signature/body, right-associative `->`, `() -> T`, D2–D4) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Implicit partial application | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T05/T06: fixed-arity user functions, captured arguments, Copy partials, D5/D9–D11) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Bytecode v8 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T07: `PartialApply` 0xCE, content-driven version — only modules that encode a partial reach v8, D13/D14) | ✅ (stays content-driven — no new opcode in 0.0.9, D6) | ✅ (stays content-driven — no new opcode in 0.0.10, D7; version stays v8) | ✅ (stays content-driven — no new opcode in 0.0.11 unless a `NewMap` encoded; D7) | ✅ | ✅ |
+| Bytecode v9 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T05: `NewMap` 0xAF + `FieldTypeTag::Map = 13`; content-driven — only modules that encode a map reach v9, D7) | ✅ | ✅ |
+| `break` / `continue` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T03/T04: reserved words, loop-exit/continue lowering, no new opcode, D4) | ✅ | ✅ | ✅ | ✅ |
+| String interpolation `"${expr}"` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T04–T06: `${expr}` + `\$`, lowers to `std.str.concat`, literals without `${` byte-identical; D4–D6) | ✅ | ✅ | ✅ |
+| `map` type + `std.map` intrinsics | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T08: `map { k -> v }` literal (`map` reserved, D1), `m[k]` access → `Result[V, string]` (D3/D4), key whitelist `{int, bool, string}` (D5), always-owned (D2), 8 intrinsics (D3), order preserved (D8)) | ✅ (+ mutable `m[k] = v`, D1/D2) | ✅ |
+| FFI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (post-0.1.1) | ❌ (post-0.1.x) |
+| Generics | ❌ | ❌ | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.1) | ✅ (**unconstrained** function-level generics + parameterized structs only; bounds / traits / closures stay ❌ — **planned**: 0.1.1 board G, gated on G-T16) |
+| Operator overloading | ❌ | ❌ | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+| Tuples `(T₁, …, Tₙ)` + destructuring (D1–D12) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D1–D12) | ✅ |
+| Mutable map write `m[k] = v` (D13–D16) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D13–D16) | ✅ |
+| `for (k, v)` over a map via `std.map.entries` (D17) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D17) | ✅ |
+| Extended escapes `\0` `\b` `\f` `\uXXXX` (D18–D20) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D18; `\xHH` dropped, D20) | ✅ |
+| `std.str.substring` / `slice` / `chars` (D21–D25) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D21–D25) | ✅ |
+| Channel `close` (D26–D28) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D26–D28) | ✅ |
+| Channel `select` (D29–D32) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D29–D32) | ✅ |
+| Bytecode v10 (content-driven: `MapSet`/`TupleNew`/`ChanClose`/`Select`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| `FieldTypeTag::Tuple = 14` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Closures / free-variable capture | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+| Recursive types revisit (`RecursiveEnum` / recursive struct) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+| Full `as` conversion matrix / user conversions | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+| `==` on tuple / struct / array / enum / `Result` / `map` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+| File I/O | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+| `for` over `string` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+| `for` over user types / iterator protocol / lazy iterators | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+| `for x in m` (map directly as iterable) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+| `async {}` blocks / `select!` / `join!` fan-out | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) |
+
+**Status of 0.1.1**: **planned, in progress** — no cell above claims 0.1.1 as shipped work.
+The `0.1.1` column is the **generics board** (`docs/0.1.1/PLAN.md` D1–D12,
+`docs/0.1.1/TICKETS.md` 24 cards), and its one ✅ is deliberately narrow: **unconstrained**
+function-level generics plus parameterized structs (§14 *Generic Functions and Structs*,
+`docs/DESIGN.md` §9.8 *Monomorphization and the `Param` / `Var` invariant*). It is a
+plan-of-record mark, claimed only once the G-T16 regression net is green; until then the
+released language is 0.1.0. Bounds / traits / `impl`, operator overloading, closures,
+recursive generic types, deep `==`, the `as` conversion matrix, `for` over user types /
+`string` / `map`, `async {}` blocks and fan-out, file I/O and method-call syntax stay ❌ on
+**later 0.1.x boards** (of the 21 rows destined "0.1.1" in `docs/0.1.0/PLAN.md §0.1`, two
+land here and 19 move on; audit in `docs/0.1.1/TICKETS.md`); FFI stays post-0.1.x.
 
 **Status of 0.0.3**: V01–V10 complete. V01–V08 are implemented and green (`FileId`/`SourceMap`,
 `struct`, arrays, `for` + `Range`, module system with `import` / `pub`, the std library,
