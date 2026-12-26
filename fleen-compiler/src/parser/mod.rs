@@ -739,6 +739,9 @@ impl Parser {
         let end = self.prev_span_end();
         Ok(ast::StructDecl {
             name,
+            // G-T04: the field exists so G-T05's parser has a home for
+            // `struct Pair<A, B>`; monomorphic declarations carry none.
+            type_params: Vec::new(),
             fields,
             span: self.span(start, end),
             is_pub: false,
@@ -1188,6 +1191,8 @@ impl Parser {
         }
         let sig = ast::CurriedSignature {
             name,
+            // G-T04: filled by G-T05's parser for `id<T> : T -> T` (D9).
+            type_params: Vec::new(),
             ty,
             is_pub,
             mods,
@@ -1346,6 +1351,8 @@ impl Parser {
         let end = self.prev_span_end();
         Ok(ast::FuncDecl {
             name,
+            // G-T04: filled by G-T05's parser for `func id<T>(...)` (D1).
+            type_params: Vec::new(),
             params,
             ret_type,
             body,

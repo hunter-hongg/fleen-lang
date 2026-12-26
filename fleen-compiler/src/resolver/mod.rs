@@ -960,6 +960,9 @@ impl Resolver {
                 self.matched_sigs.insert(body.name.clone(), body.span);
                 Ok(FuncDecl {
                     name: sig.name,
+                    // G-T04/D9: the interface half owns the type parameters;
+                    // the synthesized body-side declaration inherits them.
+                    type_params: sig.type_params,
                     params: body
                         .params
                         .iter()
@@ -1626,6 +1629,14 @@ impl Resolver {
                 }
             }
             Expr::Block(block) => ExprHir::Block(self.resolve_block(block)?),
+            // 0.1.1 G-T04 stages the AST shape only: the parser cannot emit
+            // this variant yet (G-T05 introduces `f[int]`, and the
+            // `GenericArgs`-vs-`Index` verdict is the resolver's, per D2),
+            // so no value reaches here. G-T06 replaces this arm with the
+            // disambiguation walk.
+            Expr::GenericArgs(_) => {
+                unreachable!("generic_args is not emitted by the parser until G-T05")
+            }
         };
         Ok(hir)
     }

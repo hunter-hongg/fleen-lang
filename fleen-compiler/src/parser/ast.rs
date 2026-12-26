@@ -171,13 +171,34 @@ pub struct EnumVariant {
     pub payload_types: Vec<Type>,
     pub span: Span,
 }
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct StructDecl {
     pub name: String,
+    /// Declaration-local type parameters (0.1.1 G-T04, PLAN D1):
+    /// `struct Pair<A, B>` → two `TypeParam`s. Empty for a monomorphic
+    /// struct. Same shape and meaning as [`EnumDecl::type_params`].
+    pub type_params: Vec<TypeParam>,
     pub fields: Vec<StructField>,
     pub span: Span,
     /// Whether the declaration was prefixed with `pub` (0.0.3 V05).
     pub is_pub: bool,
+}
+
+// Hand-written rather than derived (0.1.1 G-T04): adding `type_params` must
+// keep `Debug` output for every monomorphic declaration byte-identical, so
+// the field is rendered only when it carries parameters.
+impl fmt::Debug for StructDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut dbg = f.debug_struct("StructDecl");
+        dbg.field("name", &self.name)
+            .field("fields", &self.fields)
+            .field("span", &self.span)
+            .field("is_pub", &self.is_pub);
+        if !self.type_params.is_empty() {
+            dbg.field("type_params", &self.type_params);
+        }
+        dbg.finish()
+    }
 }
 
 /// One `name: type` entry in a struct declaration.
@@ -189,9 +210,13 @@ pub struct StructField {
 }
 
 /// Function declaration.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct FuncDecl {
     pub name: String,
+    /// Declaration-local type parameters (0.1.1 G-T04, PLAN D1):
+    /// `func id<T>` → one `TypeParam` named `T`. Empty for a monomorphic
+    /// function. Same shape and meaning as [`EnumDecl::type_params`].
+    pub type_params: Vec<TypeParam>,
     pub params: Vec<Param>,
     pub ret_type: Option<Type>,
     pub body: FuncBody,
@@ -209,6 +234,28 @@ pub struct FuncDecl {
     /// author attests the body is safe despite containing unsafe ops.
     /// Consumed by typeck's context tracking (T03).
     pub is_trusted: bool,
+}
+
+// Hand-written for the same reason as [`StructDecl`]'s: `type_params` is
+// rendered only when non-empty, so monomorphic declarations keep their
+// pre-0.1.1 `Debug` bytes.
+impl fmt::Debug for FuncDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut dbg = f.debug_struct("FuncDecl");
+        dbg.field("name", &self.name)
+            .field("params", &self.params)
+            .field("ret_type", &self.ret_type)
+            .field("body", &self.body)
+            .field("span", &self.span)
+            .field("is_pub", &self.is_pub)
+            .field("is_async", &self.is_async)
+            .field("is_unsafe", &self.is_unsafe)
+            .field("is_trusted", &self.is_trusted);
+        if !self.type_params.is_empty() {
+            dbg.field("type_params", &self.type_params);
+        }
+        dbg.finish()
+    }
 }
 
 /// Parameter in a function declaration.
@@ -243,9 +290,14 @@ pub struct SignatureModifiers {
 ///
 /// The modifiers and `pub` are interface properties, so they live on this
 /// half (D3); the parser rejects them on the body line.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct CurriedSignature {
     pub name: String,
+    /// Declaration-local type parameters (0.1.1 G-T04, PLAN D9):
+    /// `id<T> : T -> T` under `#feature curry`. Empty for a monomorphic
+    /// signature. The interface half carries them; the synthesized
+    /// [`FuncDecl`] inherits the list. Same shape as [`EnumDecl::type_params`].
+    pub type_params: Vec<TypeParam>,
     /// The declared type — always `Type::Func` (enforced at parse time).
     pub ty: Type,
     pub span: Span,
@@ -254,6 +306,24 @@ pub struct CurriedSignature {
     /// The `async`/`unsafe`/`trusted` modifier run (D3) — one shared struct
     /// with `FuncDecl`'s modifiers instead of a parallel bool clump.
     pub mods: SignatureModifiers,
+}
+
+// Hand-written for the same reason as [`StructDecl`]'s: `type_params` is
+// rendered only when non-empty, so monomorphic signatures keep their
+// pre-0.1.1 `Debug` bytes.
+impl fmt::Debug for CurriedSignature {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut dbg = f.debug_struct("CurriedSignature");
+        dbg.field("name", &self.name)
+            .field("ty", &self.ty)
+            .field("span", &self.span)
+            .field("is_pub", &self.is_pub)
+            .field("mods", &self.mods);
+        if !self.type_params.is_empty() {
+            dbg.field("type_params", &self.type_params);
+        }
+        dbg.finish()
+    }
 }
 
 /// One parameter name on the body half of a two-part curried declaration
@@ -641,6 +711,13 @@ pub enum Expr {
     Call(Box<Expr>, Vec<Expr>),
     /// `arr[idx]` — span covers the whole `arr[idx]`, including the `]`.
     Index(Box<Expr>, Box<Expr>, Span),
+    /// `base<type_args>` — a generic call suffix or instantiated function
+    /// value (0.1.1 G-T04, PLAN D2/D7): `f[int]` as a value and
+    /// `f[int](...)` as a call (the call is an ordinary [`Expr::Call`] whose
+    /// callee is this node). `base` is kept because a bare value must
+    /// remember what it instantiates, and a lone `Vec<Type>` would lose it.
+    /// Distinct from [`Expr::Index`] until the resolver disambiguates (D2).
+    GenericArgs(ExprGenericArgs),
     /// `[e1, e2, ...]` — array literal (0.0.3 V03). Parsed at the primary
     /// position; the postfix-position `[` is an index, distinguished by
     /// parse position alone (the same predicate ASI uses).
@@ -708,6 +785,7 @@ impl Expr {
             | Expr::ChannelNew { span, .. } => *span,
             Expr::Call(f, _) => f.span(),
             Expr::Index(_, _, s) => *s,
+            Expr::GenericArgs(g) => g.span,
             Expr::ArrayLit(l) => l.span,
             Expr::TupleLit(l) => l.span,
             Expr::MapLit(l) => l.span,
@@ -727,6 +805,15 @@ impl Expr {
             Expr::Block(b) => b.span,
         }
     }
+}
+
+/// Generic call suffix / instantiated value: `base<type_args>`
+/// (0.1.1 G-T04, PLAN D2/D7). `type_args` keeps source order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExprGenericArgs {
+    pub base: Box<Expr>,
+    pub type_args: Vec<Type>,
+    pub span: Span,
 }
 
 /// Struct literal: `Name { field: expr, ... }` (0.0.3 V02).
@@ -1019,6 +1106,10 @@ impl fmt::Display for Expr {
             Expr::Field(expr, field) => write!(f, "{}.{}", expr, field),
             Expr::StructLit(l) => write!(f, "{} {{ ... }}", l.name),
             Expr::Index(arr, idx, _) => write!(f, "{}[{}]", arr, idx),
+            Expr::GenericArgs(g) => {
+                let args: Vec<String> = g.type_args.iter().map(|t| t.to_string()).collect();
+                write!(f, "{}[{}]", g.base, args.join(", "))
+            }
             Expr::ArrayLit(l) => {
                 write!(
                     f,
