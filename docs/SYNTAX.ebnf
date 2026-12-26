@@ -101,6 +101,18 @@
 (* (`MapSet`/`TupleNew`/`ChanClose`/`Select`).       *)
 (* See docs/0.1.0/PLAN.md.                           *)
 (* ============================================ *)
+(* New in 0.1.1 (planned): user-written generics —   *)
+(* type parameters on func / struct / curried_sig    *)
+(* (reusing 0.0.7 `type_params`, D1/D9) and explicit *)
+(* call-site type arguments `generic_args` in square *)
+(* brackets (D2). Declaration heads use `<...>`;     *)
+(* call sites use `[...]` (`id[int](42)`), so `<`   *)
+(* never becomes ambiguous with comparison.          *)
+(* No new keywords, no new tokens, no bytecode       *)
+(* change (content-driven v10 unchanged; zero new    *)
+(* opcodes / FieldTypeTag / table changes).         *)
+(* See docs/0.1.1/PLAN.md.                           *)
+(* ============================================ *)
 
 (* ---------- Program ---------- *)
 
@@ -146,8 +158,13 @@ declaration     = [ "pub" ] , ( const_decl
                 | expr_stmt ;
 
 (* 0.0.3 V02: user-defined aggregate declaration; a struct declaration takes
-   no trailing semicolon (same rule as func) and is not recursive (typeck) *)
-struct_decl     = "struct" , ident , "{" , [ field_decl , { "," , field_decl } ] , [ "," ] , "}" ;
+   no trailing semicolon (same rule as func) and is not recursive (typeck).
+   0.1.1 G-T02 (D1/D4): an optional declaration-local `type_params` head follows
+   the name — `struct Pair<A, B> { first: A, second: B }`. A parameterized
+   struct is fully applied at every use site (a bare `Pair` in type position
+   is `TypeConstructorNeedsArgs`); struct-literal type arguments are spelled
+   explicitly. *)
+struct_decl     = "struct" , ident , [ type_params ] , "{" , [ field_decl , { "," , field_decl } ] , [ "," ] , "}" ;
 
 field_decl      = ident , ":" , type ;
 
@@ -188,8 +205,12 @@ type_annot      = ":" , type ;
    0.0.5 T03: the `unsafe` / `trusted` func modifiers (D3) — an `unsafe`
    body may contain unsafe ops (callable only from unsafe/trusted bodies),
    a `trusted` body is author-attested (callable anywhere); they compose
-   with `async` in either order (one AST state; D4). *)
-func_decl       = [ func_modifiers ] , "func" , ident , "(" , [ param_list ] , ")"
+   with `async` in either order (one AST state; D4).
+   0.1.1 G-T02 (D1): an optional declaration-local `type_params` head follows
+   the name — `func id<T>(x: T): T = x`. Reuses the 0.0.7 `type_params`
+   production; parameters are declaration-local (not values) and invisible
+   outside the declaration. *)
+func_decl       = [ func_modifiers ] , "func" , ident , [ type_params ] , "(" , [ param_list ] , ")"
                   , [ type_annot ]
                   , ( "=" , expr , [ ";" ]
                     | block ) ;
@@ -214,8 +235,12 @@ param           = ident , ":" , type ;
    here, never on the body line. A trailing `;` is tolerated (the ASI pass
    normally ends the line).
    In a flag-on file a top-level `name : type = expr` is still a variable
-   binding (the signature form is only the `name : type` line with no `=`). *)
-curried_sig     = [ func_modifiers ] , ident , ":" , type , [ ";" ] ;
+   binding (the signature form is only the `name : type` line with no `=`).
+   0.1.1 G-T02 (D9): an optional declaration-local `type_params` head follows
+   the name — `id<T> : T -> T`. The body line stays unchanged; the resolver
+   pairs signature and body by name, parameter arity, and type-parameter
+   count. *)
+curried_sig     = [ func_modifiers ] , ident , [ type_params ] , ":" , type , [ ";" ] ;
 
 (* 0.0.8 T02/D3: the body line — bare parameter names (keyword-protected, no
    type annotations: the signature carries the types) and a body that is
@@ -558,7 +583,24 @@ unary           = "box" , cast
    (T02 decision on PLAN §3.2). *)
 unary_prefix    = "-" | "!" | "deref" | "move" | "clone" | "addr" | "deref_ptr" ;
 
-postfix         = primary , { call_suffix | index_suffix | field_suffix | await_suffix | question_suffix } ;
+(* 0.1.1 G-T02 (D2/D7): expression-position explicit type arguments —
+   square brackets only (`id[int](42)`, `f = id[int]`). Angle brackets are
+   NOT accepted for expression-position type arguments (`id<int>(42)` stays a
+   comparison-chain parse error), so `<` never becomes ambiguous with
+   comparison. The parser accepts `[...]` as a `generic_args` candidate only
+   when its contents parse as a type list (a base type such as `int`, a `[T]`
+   / `map[K, V]` / `Result[T, E]` / named type, or a comma-separated list of
+   those); a value index such as `x[0]` does not parse as a type list and
+   stays an index suffix. The resolver then decides between `GenericArgs` and
+   `Index` for type-list-shaped brackets by whether the base resolves to a
+   generic function (D2/D7) — so `a[b]` (identifier-shaped, parseable as a
+   type list) stays an index when the base is not a generic function. In type
+   position, `named_type` already has `type_args` with both `<...>` and
+   `[...]` and needs no grammar change (PLAN §2.1). *)
+generic_args    = "[" , type , { "," , type } , [ "," ] , "]" ;
+
+postfix         = primary , { generic_args | call_suffix | index_suffix
+                             | field_suffix | await_suffix | question_suffix } ;
 
 (* 0.0.2: the ? propagation operator; its operand must be Result<T, E> — see DESIGN.md §8 *)
 question_suffix = "?" ;

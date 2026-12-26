@@ -5,8 +5,9 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01 done** (D1–D12 recap + PLAN landed);
-> **23 cards open** (G-T02–G-T16 implementation, E-T01–E-T06 documentation,
+> **Status**: planning complete; **G-T01/G-T02 done** (D1–D12 recap + PLAN
+> landed; SYNTAX.ebnf generics surface landed);
+> **22 cards open** (G-T03–G-T16 implementation, E-T01–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -150,14 +151,19 @@
 
 ### G-T02 — EBNF: `type_params` on func/struct/curried_sig, `generic_args`
 
-- [ ] Add `docs/SYNTAX.ebnf` header block for 0.1.1 (generics, no bytecode
+- [x] Add `docs/SYNTAX.ebnf` header block for 0.1.1 (generics, no bytecode
       change).
-- [ ] Extend `func_decl`, `struct_decl` and `curried_sig` with `[ type_params ]`
+- [x] Extend `func_decl`, `struct_decl` and `curried_sig` with `[ type_params ]`
       (reusing the 0.0.7 production).
-- [ ] Add `generic_args` postfix and its type-list / resolver disambiguation
+- [x] Add `generic_args` postfix and its type-list / resolver disambiguation
       note (PLAN §2.1).
-- [ ] Unit-test the EBNF file's syntax if the repo has a grammar check; at
+- [x] Unit-test the EBNF file's syntax if the repo has a grammar check; at
       minimum verify no existing production is renamed or removed.
+      No EBNF grammar-check script exists (`scripts/` / `website/scripts/`
+      checked; `website/scripts/fleen-grammar.js` is generated from the lexer
+      keyword table, not from `SYNTAX.ebnf`). Verified by production-name
+      diff: 98 productions before/after = 99 total, only `generic_args` added,
+      none removed or renamed.
 
 ### G-T03 — Lexer: no new tokens, regression pins first
 
