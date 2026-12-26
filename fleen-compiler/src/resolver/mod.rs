@@ -29,9 +29,10 @@ use crate::parser::ast::*;
 use error::{ResolveError, ResolveErrorKind};
 use hir::{
     BindingId, BlockHir, ChooseArmHir, ConstDeclHir, DeclHir, DestructureMode, EnumDeclHir,
-    EnumVariantHir, ExprChooseHir, ExprForHir, ExprHir, ExprIfHir, ExprSelectHir, ExprWhileHir,
-    FuncBodyHir, FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir, InterpPartHir, ParamHir,
-    PatternHir, PatternSite, SelectArmHir, StmtHir, StructDeclHir, StructFieldHir, VarBindingHir,
+    EnumVariantHir, ExprChooseHir, ExprForHir, ExprGenericArgsHir, ExprHir, ExprIfHir,
+    ExprSelectHir, ExprWhileHir, FuncBodyHir, FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir,
+    InterpPartHir, ParamHir, PatternHir, PatternSite, SelectArmHir, StmtHir, StructDeclHir,
+    StructFieldHir, VarBindingHir,
 };
 pub use modules::{
     CrateDef, CrateId, ExportKind, ModuleDef, ModuleId, ModuleTable, ROOT_CRATE, STD_CRATE_NAME,
@@ -194,6 +195,12 @@ struct Resolver {
     /// is global (every signature is predeclared before any body resolves —
     /// recursion and forward reference unchanged), but *matching* enforces
     /// the source order: a body may only match a signature that precedes it.
+    /// 0.1.1 G-T06 (D7): the names of generic functions declared in the
+    /// current module (with their declaration span), used to reject a bare
+    /// generic function name in a value position — `let g = id;` where
+    /// `func id<T>(…)`. The instantiated form `id[int]` is allowed and is
+    /// consumed by G-T07's monomorphization pass.
+    generic_func_names: HashMap<String, Span>,
     pending_sigs: HashMap<String, (CurriedSignature, usize)>,
     /// 0.0.8 T04: names whose signature was already consumed by a matched
     /// body, with the first body's span — a second body for the same name is
@@ -218,6 +225,7 @@ impl Resolver {
             enum_table: HashMap::new(),
             variant_to_enum: HashMap::new(),
             type_param_scope: Vec::new(),
+            generic_func_names: HashMap::new(),
             pending_sigs: HashMap::new(),
             matched_sigs: HashMap::new(),
         }
@@ -545,14 +553,54 @@ impl Resolver {
                         });
                     }
                 }
+                // 0.1.1 G-T06 (D1): register the struct's declaration-local
+                // type parameters, mirroring the 0.0.7 enum rule — a
+                // duplicate name is a registration error, and the names
+                // shadow module items in field-type resolution through the
+                // `type_param_scope`.
+                let mut struct_params: Vec<String> = Vec::with_capacity(s.type_params.len());
+                let mut struct_param_dup: Option<(String, Span, Span)> = None;
+                for p in &s.type_params {
+                    if struct_params.contains(&p.name) {
+                        let first_span = s
+                            .type_params
+                            .iter()
+                            .find(|q| q.name == p.name)
+                            .map(|q| q.span)
+                            .unwrap_or(s.span);
+                        struct_param_dup = Some((p.name.clone(), first_span, p.span));
+                        break;
+                    }
+                    struct_params.push(p.name.clone());
+                }
+                if let Some((name, first_span, span)) = struct_param_dup {
+                    self.errors.push(ResolveError {
+                        kind: ResolveErrorKind::DuplicateTypeParam { name, first_span },
+                        span,
+                    });
+                    continue;
+                }
+                debug_assert!(
+                    self.type_param_scope.is_empty(),
+                    "type-parameter scope must be empty outside payload resolution"
+                );
+                self.type_param_scope = struct_params.clone();
+                let field_tys: Vec<Type> = s
+                    .fields
+                    .iter()
+                    .map(|f| self.resolve_type(&f.ty, f.span))
+                    .collect();
+                self.type_param_scope.clear();
                 structs.push(StructDeclHir {
                     name: mangled,
+                    type_params: struct_params,
                     fields: s
                         .fields
                         .iter()
-                        .map(|f| StructFieldHir {
+                        .zip(field_tys)
+                        .map(|(f, ty)| StructFieldHir {
                             name: f.name.clone(),
-                            ty: self.resolve_type(&f.ty, f.span),
+                            ty,
                             span: f.span,
                         })
                         .collect(),
@@ -853,7 +901,11 @@ impl Resolver {
     ///   `DuplicateBinding` (the same flat-namespace rule as every
     ///   declaration);
     /// - the signature's parameter count disagrees with the body's parameter
-    ///   count → `SignatureArityMismatch`.
+    ///   count → `SignatureArityMismatch`;
+    /// - 0.1.1 G-T06 (D9): the signature's type-parameter count disagrees
+    ///   with the body's (written `type_params` on the body half is 0 today,
+    ///   the parser puts them on the signature) →
+    ///   `SignatureTypeParamMismatch`.
     fn match_curried_body(&mut self, body: &CurriedBody, index: usize) -> Result<FuncDecl, ()> {
         // Inspect the pending signature with a short immutable borrow so the
         // (expensive) parameter-type clone happens only on the success path —
@@ -868,6 +920,12 @@ impl Resolver {
             /// The signature is a function type whose parameter count differs
             /// from the body's.
             Arity { sig_params: usize },
+            /// 0.1.1 G-T06 (D9): the signature declares type parameters the
+            /// body line does not write.
+            TypeParams {
+                sig_type_params: usize,
+                body_type_params: usize,
+            },
             /// The pair matches; the types travel to the synthesis below.
             Ready {
                 param_tys: Vec<Type>,
@@ -885,9 +943,21 @@ impl Resolver {
                     // this match cannot fail on parser-produced ASTs.
                     match &sig.ty {
                         Type::Func(params, ret) => {
+                            // 0.1.1 G-T06 (D9): the type-parameter half of
+                            // the pair check. The signature owns the list;
+                            // the body half writes none today (`CurriedBody`
+                            // has no `type_params` field), so any non-empty
+                            // list on the signature is a mismatch. The value
+                            // arity is checked below, in the same order as
+                            // 0.0.8 T04 (arity first).
                             if params.len() != body.params.len() {
                                 SigMatch::Arity {
                                     sig_params: params.len(),
+                                }
+                            } else if !sig.type_params.is_empty() {
+                                SigMatch::TypeParams {
+                                    sig_type_params: sig.type_params.len(),
+                                    body_type_params: 0,
                                 }
                             } else {
                                 SigMatch::Ready {
@@ -950,6 +1020,26 @@ impl Resolver {
                 // The body did find its signature — the pair is matched, just
                 // not arity-consistent. Consume the signature so the pair is
                 // not *also* reported as orphan halves.
+                self.consume_curried_sig(&body.name, body.span);
+                Err(())
+            }
+            SigMatch::TypeParams {
+                sig_type_params,
+                body_type_params,
+            } => {
+                // 0.1.1 G-T06 (D9): the type-parameter half of the pair
+                // check. The signature declares type parameters the body
+                // line does not write; the value arity is already OK (the
+                // `Arity` arm runs first), so the pair is otherwise
+                // consistent. Same no-double-report rule as the arity path.
+                self.add_error(
+                    ResolveErrorKind::SignatureTypeParamMismatch {
+                        name: body.name.clone(),
+                        sig_type_params,
+                        body_type_params,
+                    },
+                    body.span,
+                );
                 self.consume_curried_sig(&body.name, body.span);
                 Err(())
             }
@@ -1076,11 +1166,58 @@ impl Resolver {
             }
         };
 
-        let (params, body) = self.resolve_function_body(func.params, func.body);
+        // 0.1.1 G-T06 (D1): register the func's declaration-local type
+        // parameters before any signature or body resolution (mirroring
+        // the 0.0.7 enum rule): duplicate names are a registration error,
+        // and the names shadow module items in the parameter and return
+        // types through `type_param_scope`. The scope is installed around
+        // the body walk and cleared afterward — the same single-setter
+        // discipline as enum payload resolution.
+        let mut func_params: Vec<String> = Vec::with_capacity(func.type_params.len());
+        let mut func_param_dup: Option<(String, Span, Span)> = None;
+        for p in &func.type_params {
+            if func_params.contains(&p.name) {
+                let first_span = func
+                    .type_params
+                    .iter()
+                    .find(|q| q.name == p.name)
+                    .map(|q| q.span)
+                    .unwrap_or(func.span);
+                func_param_dup = Some((p.name.clone(), first_span, p.span));
+                break;
+            }
+            func_params.push(p.name.clone());
+        }
+        if let Some((name, first_span, span)) = func_param_dup {
+            self.errors.push(ResolveError {
+                kind: ResolveErrorKind::DuplicateTypeParam { name, first_span },
+                span,
+            });
+        }
+
+        let (params, body) = {
+            debug_assert!(
+                self.type_param_scope.is_empty(),
+                "type-parameter scope must be empty outside payload resolution"
+            );
+            self.type_param_scope = func_params.clone();
+            let out = self.resolve_function_body(func.params, func.body);
+            self.type_param_scope.clear();
+            out
+        };
 
         let hir_id = self.next_hir_id();
         if let Some(binding) = self.scopes.get_mut_by_id(binding_id) {
             binding.hir_id = hir_id;
+        }
+
+        // 0.1.1 G-T06 (D7): record which function names are generic so
+        // `resolve_expr` can reject a bare generic name in a value position
+        // (`let g = id;` where `func id<T>(…)`); the instantiated form
+        // `id[int]` is allowed. A `pub` generic func also exports its arity
+        // through `ExportDef` (modules.rs, D10).
+        if !func_params.is_empty() {
+            self.generic_func_names.insert(func.name.clone(), func.span);
         }
 
         // 0.0.3 V05: use the mangled (fully-qualified) name so multi-module
@@ -1101,6 +1238,7 @@ impl Resolver {
             is_async: func.is_async,
             is_unsafe: func.is_unsafe,
             is_trusted: func.is_trusted,
+            type_params: func_params,
         })
     }
 
@@ -1629,12 +1767,27 @@ impl Resolver {
                 }
             }
             Expr::Block(block) => ExprHir::Block(self.resolve_block(block)?),
-            // 0.1.1 G-T05 emits `GenericArgs` for type-list brackets; the
-            // `GenericArgs`-vs-`Index` verdict (D2) is G-T06's resolver work.
-            // Until then, report a clean diagnostic instead of panicking.
+            // 0.1.1 G-T06 (D2/D7): the `GenericArgs` node emitted by G-T05
+            // carries a parsed type list. The D2 disambiguation (GenericArgs
+            // vs Index) runs in typeck (G-T07), where the base's
+            // generic-function identity is known. The resolver keeps the node
+            // shape so the HIR is well-formed; the type arguments resolve
+            // through the same `resolve_type` walk as every other type
+            // position, so an unknown name is reported there instead of
+            // silently falling back to `Index`. The bare-name value check
+            // (D7) fires on the `Ident` arm below, not here.
             Expr::GenericArgs(g) => {
-                self.add_error(ResolveErrorKind::GenericArgsNotResolvedYet, g.span);
-                return Err(());
+                let base_hir = self.resolve_expr(*g.base.clone())?;
+                // The type arguments are already resolved to `typed_hir::Type`
+                // by the resolver's `resolve_type` walk.
+                // `g.type_args` are `ast::Type`; store them as-is in the HIR node.
+                // Typeck converts them via `convert_type` (see `typeck_generic_args`).
+                let type_args: Vec<Type> = g.type_args.clone();
+                ExprHir::GenericArgs(ExprGenericArgsHir {
+                    base: Box::new(base_hir),
+                    type_args,
+                    span: g.span,
+                })
             }
         };
         Ok(hir)
@@ -2019,6 +2172,18 @@ impl Resolver {
                 span,
             });
         }
+        // 0.1.1 G-T06 (D7): a bare generic function name in a value position
+        // is rejected — `let g = id;` where `func id<T>(…)`. The instantiated
+        // form `id[int]` (parsed as `GenericArgs`) is allowed and is consumed
+        // by G-T07's monomorphization pass.
+        if self.generic_func_names.contains_key(&name) {
+            self.add_error(
+                ResolveErrorKind::GenericFunctionValueNeedsArgs { name: name.clone() },
+                span,
+            );
+            return Err(());
+        }
+
         let binding_id = match self.scopes.get(&name) {
             Some(binding) => binding.id,
             None => {

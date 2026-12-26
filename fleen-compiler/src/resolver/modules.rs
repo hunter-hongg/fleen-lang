@@ -206,6 +206,29 @@ impl ExportDef {
         }
     }
 
+    /// 0.1.1 G-T06 (D10): a func or struct export carrying type-parameter
+    /// arity. The count travels through the module table so a cross-module
+    /// use site (G-T07) can check its explicit type arguments against the
+    /// declared arity before typeck runs. Names stay source-local: the
+    /// resolver re-reads them from the AST (the same convention as the
+    /// 0.0.7 enum export).
+    fn generic_simple(
+        name: String,
+        is_pub: bool,
+        span: Span,
+        kind: ExportKind,
+        type_param_count: usize,
+    ) -> Self {
+        Self {
+            name,
+            is_pub,
+            span,
+            kind,
+            enum_variants: Vec::new(),
+            type_param_count,
+        }
+    }
+
     /// An enum export. 0.0.6 T03: enum names export/import exactly like
     /// struct names — `pub enum` is importable cross-module, a non-`pub`
     /// enum stays module-local; the variant names travel with the export so
@@ -245,7 +268,17 @@ pub(crate) fn exports_of_ast(ast: &Ast) -> HashMap<String, ExportDef> {
             ast::Item::Decl(decl) => {
                 let export = match decl {
                     ast::Decl::Func(f) => {
-                        ExportDef::simple(f.name.clone(), f.is_pub, f.span, ExportKind::Func)
+                        if f.type_params.is_empty() {
+                            ExportDef::simple(f.name.clone(), f.is_pub, f.span, ExportKind::Func)
+                        } else {
+                            ExportDef::generic_simple(
+                                f.name.clone(),
+                                f.is_pub,
+                                f.span,
+                                ExportKind::Func,
+                                f.type_params.len(),
+                            )
+                        }
                     }
                     // 0.0.8 T04 (D3/D6): the signature half is the interface
                     // — it exports exactly as a `func` declaration does
@@ -253,7 +286,22 @@ pub(crate) fn exports_of_ast(ast: &Ast) -> HashMap<String, ExportDef> {
                     // the signature line). The body half contributes nothing:
                     // matching is same-module (D3), so no import table entry.
                     ast::Decl::CurriedSignature(sig) => {
-                        ExportDef::simple(sig.name.clone(), sig.is_pub, sig.span, ExportKind::Func)
+                        if sig.type_params.is_empty() {
+                            ExportDef::simple(
+                                sig.name.clone(),
+                                sig.is_pub,
+                                sig.span,
+                                ExportKind::Func,
+                            )
+                        } else {
+                            ExportDef::generic_simple(
+                                sig.name.clone(),
+                                sig.is_pub,
+                                sig.span,
+                                ExportKind::Func,
+                                sig.type_params.len(),
+                            )
+                        }
                     }
                     ast::Decl::CurriedBody(_) => continue,
                     ast::Decl::Const(c) => {
@@ -263,7 +311,17 @@ pub(crate) fn exports_of_ast(ast: &Ast) -> HashMap<String, ExportDef> {
                         ExportDef::simple(v.name.clone(), v.is_pub, v.span, ExportKind::Global)
                     }
                     ast::Decl::Struct(s) => {
-                        ExportDef::simple(s.name.clone(), s.is_pub, s.span, ExportKind::Struct)
+                        if s.type_params.is_empty() {
+                            ExportDef::simple(s.name.clone(), s.is_pub, s.span, ExportKind::Struct)
+                        } else {
+                            ExportDef::generic_simple(
+                                s.name.clone(),
+                                s.is_pub,
+                                s.span,
+                                ExportKind::Struct,
+                                s.type_params.len(),
+                            )
+                        }
                     }
                     ast::Decl::Enum(e) => ExportDef::enum_export(
                         e.name.clone(),

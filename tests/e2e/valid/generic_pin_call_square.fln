@@ -1,0 +1,9 @@
+// 0.1.1 D12 pin (G-T06): `f[int](...)` is now parseable and resolvable —
+// G-T05 turns a type-list bracket into `GenericArgs` (D2), and G-T06's
+// resolver handles the node. The program now succeeds; the pin moves from
+// `invalid/` to `valid/`.
+func id(x: int): int = x
+
+func main() {
+    print(id[int](42) as string);
+}

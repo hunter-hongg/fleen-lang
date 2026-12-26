@@ -20,15 +20,25 @@ impl ResolveError {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResolveErrorKind {
     /// Variable used before declaration (or not visible from this scope).
-    UndeclaredVariable { name: String },
+    UndeclaredVariable {
+        name: String,
+    },
     /// Assignment to an immutable variable or const.
-    AssignToImmutable { name: String },
+    AssignToImmutable {
+        name: String,
+    },
     /// Assignment target is not a simple identifier (e.g., `f() = 1`).
     InvalidAssignmentTarget,
     /// 0.0.3 V05: a qualified path reached a private item in another module.
-    PrivateAccess { item: String, module: String },
+    PrivateAccess {
+        item: String,
+        module: String,
+    },
     /// 0.0.3 V05: an `import` path named a module with no matching file.
-    ModuleNotFound { path: String, tried: Vec<String> },
+    ModuleNotFound {
+        path: String,
+        tried: Vec<String>,
+    },
     /// 0.0.3: two files resolved to the same absolute module path. With a
     /// dependency graph this means two crates contributed a module of the
     /// same name, or a crate was registered twice.
@@ -49,7 +59,9 @@ pub enum ResolveErrorKind {
         owner: String,
     },
     /// 0.0.3 V05: the import graph contains a cycle.
-    CircularImport { cycle: Vec<String> },
+    CircularImport {
+        cycle: Vec<String>,
+    },
     /// Shadowing with mismatched mutability (DESIGN.md §4.3).
     ShadowingMutabilityMismatch {
         outer_mutable: bool,
@@ -61,23 +73,33 @@ pub enum ResolveErrorKind {
     /// A name is already bound in the same scope (DESIGN.md §3.5: `const`
     /// re-binding, duplicate `func`, duplicate parameters, ...).
     /// Carries the first declaration's span for diagnostics.
-    DuplicateBinding { name: String, first_span: Span },
+    DuplicateBinding {
+        name: String,
+        first_span: Span,
+    },
     /// A destructuring statement mixes names that are already bound with new
     /// names (0.1.0 board A, D12): `(a, b) = expr;` is either a binding (all
     /// names new) or an assignment (all names pre-bound), never both. Carries
     /// one name of each kind so the message can say which is which; the
     /// error's span covers the whole statement.
-    DestructureMixedNewExisting { existing: String, fresh: String },
+    DestructureMixedNewExisting {
+        existing: String,
+        fresh: String,
+    },
     /// `ref T` used in a type position other than a function parameter
     /// (0.0.2 U05, DESIGN §10.4): locals, globals, return types, nested
     /// `ref ref T`, or inside composite types. `context` names the offending
     /// position; the error's span points at the type annotation.
-    RefNotAllowedHere { context: &'static str },
+    RefNotAllowedHere {
+        context: &'static str,
+    },
     /// A new binding re-declares the name of a `ref` parameter in scope
     /// (0.0.2 U05, DESIGN §10.4): borrows are read-only, so `s = …` at a
     /// ref parameter would silently shadow the borrow instead of writing
     /// through it — flagged rather than shadowed.
-    AssignToRefParam { name: String },
+    AssignToRefParam {
+        name: String,
+    },
     /// 0.0.5 T02 (D2): the operand of `addr` is not a place with a storage
     /// slot (a call result, a literal, a deeper-than-one-level path, ...).
     /// Only locals/globals, one-level fields/elements of those, and box
@@ -87,18 +109,26 @@ pub enum ResolveErrorKind {
     /// base for a field/element). A write through the resulting pointer
     /// would bypass the immutability check, so the address itself is
     /// rejected — the static check ptr writes cannot see.
-    AddrOfImmutable { name: String },
+    AddrOfImmutable {
+        name: String,
+    },
     /// 0.0.5 T02: `addr` of (part of) a `ref` parameter. The borrow is
     /// read-only (DESIGN §10.4); a pointer would extend the write path
     /// past the borrow's lifetime and read-only guarantee.
-    AddrOfRefParam { name: String },
+    AddrOfRefParam {
+        name: String,
+    },
     /// 0.0.8 T04 (D3): a two-part curried *body* line whose signature line
     /// has not been seen at its position. The signature must precede the
     /// body (order is enforced, D3) and must be in the same module.
-    BodyWithoutSignature { name: String },
+    BodyWithoutSignature {
+        name: String,
+    },
     /// 0.0.8 T04 (D3): a two-part curried *signature* line never matched by
     /// a body line in the same module.
-    SignatureWithoutBody { name: String },
+    SignatureWithoutBody {
+        name: String,
+    },
     /// 0.0.8 T04 (D3): the signature's parameter chain length (the number
     /// of arrows) disagrees with the body's parameter count.
     SignatureArityMismatch {
@@ -120,10 +150,36 @@ pub enum ResolveErrorKind {
     /// behavior change; the canonical rationale lives at
     /// `check_reserved_binding_name` (the flip is recorded in the T02
     /// as-built notes).
-    ReservedBuiltinName { name: String },
-    /// An explicit generic call suffix (`f[int]`) reached the resolver before
-    /// G-T06 implements the `GenericArgs`-vs-`Index` disambiguation walk.
-    GenericArgsNotResolvedYet,
+    /// 0.1.1 G-T06 (D1): a duplicate declaration-local type parameter
+    /// (`func f<T, T>(…)`). Same rule as every other name collision:
+    /// the first occurrence wins, the error points at the duplicate.
+    DuplicateTypeParam {
+        name: String,
+        /// The span of the first (winning) occurrence.
+        first_span: Span,
+    },
+    /// 0.1.1 G-T06 (D7): a bare generic *function* name used where a value
+    /// is required (`func id<T>(x: T) → T; let g = id;` — `id` is not a
+    /// value, it is a family). Instantiated values (`id[int]`) are allowed;
+    /// the check is on the bare identifier reaching a value position.
+    GenericFunctionValueNeedsArgs {
+        name: String,
+    },
+    /// 0.1.1 G-T06 (D9): a two-part curried signature/body pair disagrees
+    /// on the *type-parameter count* (`id<T, U> : …` vs `func id(x, y) {
+    /// … }`). The value-parameter count is already checked by
+    /// `SignatureArityMismatch`; this is the type-parameter half of D9.
+    SignatureTypeParamMismatch {
+        name: String,
+        /// Type-parameter count declared on the signature half.
+        sig_type_params: usize,
+        /// Type-parameter count on the body half (always 0 today — the
+        /// parser puts `type_params` on the signature, not the body).
+        body_type_params: usize,
+    },
+    ReservedBuiltinName {
+        name: String,
+    },
 }
 
 impl fmt::Display for ResolveErrorKind {
@@ -284,18 +340,42 @@ impl fmt::Display for ResolveErrorKind {
                     if *sig_params == 1 { "" } else { "s" }
                 )
             }
+            ResolveErrorKind::DuplicateTypeParam {
+                name,
+                first_span: _,
+            } => {
+                write!(
+                    f,
+                    "duplicate type parameter `{name}` — each type parameter \
+                     must have a distinct name within one declaration"
+                )
+            }
+            ResolveErrorKind::GenericFunctionValueNeedsArgs { name } => {
+                write!(
+                    f,
+                    "`{name}` is a generic function — pass its type arguments \
+                     to use it as a value (e.g. `{name}[int]`); a bare generic \
+                     function name is not a value"
+                )
+            }
+            ResolveErrorKind::SignatureTypeParamMismatch {
+                name,
+                sig_type_params,
+                body_type_params,
+            } => {
+                write!(
+                    f,
+                    "signature `{name}` declares {sig_type_params} type parameter{} \
+                     but its body line writes {body_type_params} — the type-parameter \
+                     list must match between the two halves",
+                    if *sig_type_params == 1 { "" } else { "s" }
+                )
+            }
             ResolveErrorKind::ReservedBuiltinName { name } => {
                 write!(
                     f,
                     "`{name}` is a builtin name (declared in `std.result`) and \
                      cannot be shadowed — choose a different name"
-                )
-            }
-            ResolveErrorKind::GenericArgsNotResolvedYet => {
-                write!(
-                    f,
-                    "explicit generic type arguments are not resolved yet \
-                     (landed in G-T06)"
                 )
             }
         }

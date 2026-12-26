@@ -12,10 +12,10 @@ use crate::typeck::error::{TypeckError, TypeckErrorKind};
 use crate::typeck::typed_hir::{
     Access, EnumId, EnumInfo, StructId, StructInfo, Type, TypedBlockHir, TypedChooseArmHir,
     TypedConstDeclHir, TypedDeclHir, TypedEnumDef, TypedEnumVariantDef, TypedExprChooseHir,
-    TypedExprForHir, TypedExprHir, TypedExprIfHir, TypedExprSelectHir, TypedExprWhileHir,
-    TypedFuncBodyHir, TypedFuncDeclHir, TypedHir, TypedHirItem, TypedInterpPart, TypedParamHir,
-    TypedPatternHir, TypedSelectArmHir, TypedStmtHir, TypedStructDef, TypedVarBindingHir,
-    substitute_params, visit_params,
+    TypedExprForHir, TypedExprGenericArgsHir, TypedExprHir, TypedExprIfHir, TypedExprSelectHir,
+    TypedExprWhileHir, TypedFuncBodyHir, TypedFuncDeclHir, TypedHir, TypedHirItem, TypedInterpPart,
+    TypedParamHir, TypedPatternHir, TypedSelectArmHir, TypedStmtHir, TypedStructDef,
+    TypedVarBindingHir, substitute_params, visit_params,
 };
 use crate::typeck::unify::{as_func_type, as_result_type, unify, unify_arg, unify_assign};
 use std::collections::{HashMap, HashSet};
@@ -31,6 +31,11 @@ struct StructEntry {
     /// D2 cached verdict: a struct is Copy iff every field is Copy.
     copy: bool,
     decl_span: Span,
+    /// Declaration-local type parameters in declaration order (0.1.1
+    /// G-T06, D1); empty for a monomorphic struct. Drives the
+    /// `Param(i)` conversion of field types, mirroring the 0.0.7 enum
+    /// mechanism (`EnumEntry::type_params` + `convert_enum_payloads`).
+    type_params: Vec<String>,
 }
 
 impl StructEntry {
@@ -1459,6 +1464,7 @@ impl TypeChecker {
                 fields: Vec::new(),
                 copy: false,
                 decl_span: decl.span,
+                type_params: Vec::new(),
             });
             raw.push(
                 decl.fields
@@ -1485,12 +1491,21 @@ impl TypeChecker {
             self.structs[id.0 as usize].copy = copy;
         }
 
-        // Phase 3: convert field types now that every verdict is final.
+        // Phase 3: convert field types now that every verdict is final. The
+        // struct's own type-parameter names resolve to `Param(i)` inside a
+        // field type (0.1.1 G-T06, D1) — the same single-setter scope
+        // discipline as the enum's `param_scope` (0.0.7 T04).
         for (i, fields) in raw.into_iter().enumerate() {
+            debug_assert!(
+                self.enums.param_scope.is_empty(),
+                "type-parameter scope must be empty outside payload resolution"
+            );
+            self.enums.param_scope = self.structs[i].type_params.clone();
             let converted: Vec<(String, Type, Span)> = fields
                 .into_iter()
                 .map(|(name, ty, span)| {
                     let conv = self.convert_type(&ty, span);
+                    self.enums.param_scope.clear();
                     // 0.0.4 T07d: channels are non-storable — a field read
                     // deep-copies owned values, which would fork the shared
                     // buffer silently. 0.0.4 T08: a Future is non-storable
@@ -2899,6 +2914,10 @@ impl TypeChecker {
                 ..
             } => self.typeck_enum_ctor_value(enum_name, variant_name, span, expected),
             ExprHir::Index(arr, idx, span) => self.typeck_index(*arr, *idx, span),
+            // 0.1.1 G-T06: GenericArgs is opaque to typeck until G-T07
+            // monomorphization lands; for now it is treated as a value
+            // whose type is the base expression's type.
+            ExprHir::GenericArgs(g) => self.typeck_generic_args(g.clone()),
             ExprHir::ArrayLit(elems, span) => self.typeck_array_lit(elems, expected, span),
             // 0.0.11 T03 (D1/D5/D6): the `map { k -> v, … }` literal type-checks
             // like an array literal — the first key/value fix the map's key
@@ -5519,6 +5538,24 @@ impl TypeChecker {
     /// without any extra wiring (the 0.0.2 `typeck_question` rule, D4):
     /// `v = m[k]?;` propagates the missing-key error when the enclosing
     /// function returns `Result<_, string>`.
+    /// 0.1.1 G-T06: type-check a `base[type_args]` generic call suffix.
+    fn typeck_generic_args(&mut self, g: ExprGenericArgsHir) -> Result<TypedExprHir, ()> {
+        let base_typed = self.typeck_expr(*g.base, None)?;
+        // Convert the resolver-resolved `ast::Type` arguments to `typed_hir::Type`.
+        let type_args: Vec<Type> = g
+            .type_args
+            .iter()
+            .map(|ty| self.convert_type(ty, g.span))
+            .collect();
+        Ok(TypedExprHir::GenericArgs(Box::new(
+            TypedExprGenericArgsHir {
+                base: base_typed,
+                type_args,
+                span: g.span,
+            },
+        )))
+    }
+
     fn typeck_index(&mut self, arr: ExprHir, idx: ExprHir, span: Span) -> Result<TypedExprHir, ()> {
         let typed_arr = self.typeck_expr(arr, None)?;
         let typed_idx = self.typeck_expr(idx, None)?;

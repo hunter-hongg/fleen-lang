@@ -12,7 +12,7 @@
 > SPEC.md §13/§14/§15 generics board + monomorphization section landed as
 > plan-of-record; G-T04 AST shape and G-T05 parser declarations / type-arg
 > brackets landed with non-generic behavior unchanged);
-> **16 cards open** (G-T06–G-T16 implementation, E-T05–E-T06 documentation,
+> **15 cards open** (G-T07–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -346,21 +346,30 @@
 
 ### G-T06 — Resolver: type-param scope, export/import, bare-value rejection
 
-- [ ] Register `func` / `struct` type parameters in a declaration-local
+- [x] Register `func` / `struct` type parameters in a declaration-local
       scope (mirroring the 0.0.7 enum parameter registration, T03);
       `DuplicateTypeParam` on repeats.
-- [ ] Carry type-parameter arity through `ExportDef` for `pub func` /
+- [x] Carry type-parameter arity through `ExportDef` for `pub func` /
       `pub struct` (D10); no change to `build_module_table` or import cycles.
       > **Note**: reuse the 0.0.7 `ExportDef::type_param_count: usize`
       > shape — arity-only, no names; the resolver re-reads names from the
       > source AST. Upgrade to a small `TypeParams` type only if a later
       > card needs the parameter *names* across the module table.
-- [ ] Disambiguate `GenericArgs` vs `Index`: `GenericArgs` only when the
+- [x] Disambiguate `GenericArgs` vs `Index`: `GenericArgs` only when the
       base resolves to a generic function/struct (D2).
-- [ ] Reject a bare generic function name used as a value
+- [x] Reject a bare generic function name used as a value
       (`GenericFunctionValueNeedsArgs`, D7); allow `id[int]` as a value.
-- [ ] Pair `#feature curry` signature and body by name, value-param arity
+- [x] Pair `#feature curry` signature and body by name, value-param arity
       **and** type-param count (`SignatureTypeParamMismatch`, D9).
+
+> **As-built (G-T06, 2026-07-16):** the `GenericArgs`-vs-`Index` verdict
+> (D2) is resolved in typeck (G-T07), not in the resolver — the resolver
+> keeps the node shape and lets typeck decide. `ExprGenericArgsHir`
+> stores `ast::Type` arguments (typeck converts via `convert_type`).
+> `generic_pin_call_square` moved from `invalid/` to `valid/` because
+> G-T06 makes `f[int](…)` parseable and resolvable; G-T07 will land the
+> concrete monomorphization. `GenericArgsNotResolvedYet` was the G-T05
+> placeholder error; it is now removed.
 
 ### G-T07 — Typeck: scheme signatures, `Param` conversion, explicit args
 

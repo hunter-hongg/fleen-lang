@@ -523,6 +523,11 @@ impl<'a> Cx<'a> {
                 self.walk_expr(arr, false);
                 self.walk_expr(idx, false);
             }
+            TypedExprHir::GenericArgs(g) => {
+                // G-T06: walk the base expression; type args are already
+                // resolved types and carry no ownership obligations.
+                self.walk_expr(&mut g.base, false);
+            }
             // A fresh array consumes its element initializers (V03).
             TypedExprHir::ArrayLit { elems, .. } => {
                 for elem in elems.iter_mut() {
@@ -1148,6 +1153,9 @@ fn scan_owned_local_uses(
         }
         TypedExprHir::AssignField { rhs, .. } => {
             scan_owned_local_uses(rhs, out, globals, global_names, entry)
+        }
+        TypedExprHir::GenericArgs(g) => {
+            scan_owned_local_uses(&g.base, out, globals, global_names, entry)
         }
         TypedExprHir::Block(b) => scan_block_owned_local_uses(b, out, globals, global_names, entry),
         TypedExprHir::If(i) => {

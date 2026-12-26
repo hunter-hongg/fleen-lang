@@ -999,6 +999,9 @@ pub enum TypedExprHir {
         ty: Type,
         span: Span,
     },
+    /// `base[type_args]` — a generic call suffix or instantiated value
+    /// (0.1.1 G-T04/D2, G-T06). Opaque to typeck until G-T07.
+    GenericArgs(Box<TypedExprGenericArgsHir>),
     /// Field access `obj.field` (0.0.3 V02): reads are copies of the field
     /// (deep for owned fields). `field_idx` is the declaration-order index
     /// into the struct table; `ty` is the field's type.
@@ -1068,6 +1071,15 @@ pub enum TypedExprHir {
         payload_is_unit: bool,
         span: Span,
     },
+}
+
+/// A generic call or value suffix in typed HIR (0.1.1 G-T04/D2, G-T06).
+/// Opaque to typeck until G-T07's monomorphization pass.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypedExprGenericArgsHir {
+    pub base: TypedExprHir,
+    pub type_args: Vec<crate::typeck::typed_hir::Type>,
+    pub span: Span,
 }
 
 impl TypedExprHir {
@@ -1142,6 +1154,7 @@ impl TypedExprHir {
             TypedExprHir::ChannelRecv { payload_ty, .. } => payload_ty.clone(),
             TypedExprHir::ChannelSplit { channel, .. } => channel.ty(),
             TypedExprHir::ChannelClose { .. } => Type::Unit,
+            TypedExprHir::GenericArgs(g) => g.base.ty(),
         }
     }
 
@@ -1202,6 +1215,7 @@ impl TypedExprHir {
             | TypedExprHir::ChannelSplit { span, .. }
             | TypedExprHir::ChannelClose { span, .. } => *span,
             TypedExprHir::Block(b) => b.span,
+            TypedExprHir::GenericArgs(g) => g.span,
         }
     }
 }

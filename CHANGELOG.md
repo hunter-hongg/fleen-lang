@@ -1,3 +1,29 @@
+## [0.1.1] - in progress (Generics board)
+
+> 0.1.1 lands Fleen's first abstraction machinery: generic functions and
+> generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
+> `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
+> opcodes are needed. All G-T01–G-T05 cards are complete; G-T06 is in
+> progress (resolver type-param scope, D7 bare-value rejection, and the
+> `GenericArgs` HIR node that typeck/G-T07 will consume for monomorphization).
+
+### Implemented so far
+
+#### G-T01 – G-T05: generics foundation
+- Generic AST (`TypeParam`, `ExprGenericArgs`), parser (`func f<T>`,
+  `struct S<…>`, `f[T](…)`), resolver `ExportDef` arity, and the
+  `ExprGenericArgsHir` HIR node.
+- D12 regression pins committed; `generic_pin_call_square` moved from
+  `invalid/` to `valid/` (G-T06 makes it parseable and resolvable).
+
+#### G-T06: resolver type-param scope + D7
+- `func` / `struct` type parameters registered in a declaration-local
+  scope (`DuplicateTypeParam` on repeats, mirroring the 0.0.7 enum rule).
+- D7: a bare generic function name used as a value is rejected
+  (`GenericFunctionValueNeedsArgs`); the instantiated form `id[T]` is
+  allowed and carried through as `ExprGenericArgsHir` for G-T07.
+- `GenericArgsNotResolvedYet` (the G-T05 placeholder) removed.
+
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
 > **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0

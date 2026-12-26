@@ -81,12 +81,28 @@ pub struct StructDeclHir {
     pub name: String,
     pub fields: Vec<StructFieldHir>,
     pub span: Span,
+    /// Declaration-local type-parameter names in declaration order
+    /// (0.1.1 G-T04/D1; empty for a monomorphic struct). G-T06
+    /// registers them declaration-locally; typeck resolves a field
+    /// type's bare `T` to `Type::Param(i)` by this order.
+    pub type_params: Vec<String>,
 }
 /// One struct field in HIR.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructFieldHir {
     pub name: String,
     pub ty: Type,
+    pub span: Span,
+}
+
+/// A generic call or value suffix in HIR (0.1.1 G-T04/D2, resolved by
+/// G-T06). The type arguments are already resolved to `Type`; the base is
+/// an `ExprHir` (typically `Ident`). G-T07's monomorphization pass
+/// consumes this node; before G-T07 the node stays opaque.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExprGenericArgsHir {
+    pub base: Box<ExprHir>,
+    pub type_args: Vec<Type>,
     pub span: Span,
 }
 
@@ -107,6 +123,11 @@ pub struct FuncDeclHir {
     /// `trusted func` (0.0.5 T02, D3): the author attests the body is safe
     /// despite containing unsafe ops. Consumed by typeck (T03).
     pub is_trusted: bool,
+    /// Declaration-local type-parameter names in declaration order
+    /// (0.1.1 G-T04/D1; empty for a monomorphic func). G-T06 registers
+    /// them in the declaration-local scope; G-T07 consumes them for
+    /// monomorphization.
+    pub type_params: Vec<String>,
 }
 
 /// Function parameter in HIR.
@@ -408,6 +429,9 @@ pub enum ExprHir {
     Call(Box<ExprHir>, Vec<ExprHir>),
     /// Index access — span covers the whole `arr[idx]` (0.0.3 V03).
     Index(Box<ExprHir>, Box<ExprHir>, Span),
+    /// `base[type_args]` — a generic call suffix or instantiated value
+    /// (0.1.1 G-T04/D2; resolved by G-T06, consumed by G-T07).
+    GenericArgs(ExprGenericArgsHir),
     /// Field access
     Field(Box<ExprHir>, String),
     /// Literals (with their source span)
@@ -505,6 +529,7 @@ impl ExprHir {
             ExprHir::Addr { span, .. } => *span,
             ExprHir::Call(f, _) => f.span(),
             ExprHir::Index(_, _, s) => *s,
+            ExprHir::GenericArgs(g) => g.span,
             ExprHir::Field(o, _) => o.span(),
             ExprHir::Interp(_, s) => *s,
             ExprHir::Int(_, s)

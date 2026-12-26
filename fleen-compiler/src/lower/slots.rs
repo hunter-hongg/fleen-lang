@@ -254,6 +254,12 @@ fn collect_expr(alloc: &mut SlotAlloc, expr: &TypedExprHir) {
             collect_expr(alloc, arr);
             collect_expr(alloc, idx);
         }
+        // 0.1.1 G-T06: GenericArgs is opaque to lowering until G-T07's
+        // monomorphization pass produces concrete call sites. For now,
+        // lower the base expression; the type arguments are discarded.
+        TypedExprHir::GenericArgs(g) => {
+            collect_expr(alloc, &g.base);
+        }
         TypedExprHir::ArrayLit { elems, .. } => {
             for elem in elems {
                 collect_expr(alloc, elem);
