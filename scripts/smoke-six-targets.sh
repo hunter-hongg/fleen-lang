@@ -37,7 +37,13 @@ VERSION="$(cat std/VERSION)"
 # Cross-compilation linkers, same as .github/workflows/release.yml.
 case "$TARGET" in
     *-musl) export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc ;;
-    aarch64-*-gnu) export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc ;;
+    aarch64-*-gnu)
+        export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+        # qemu-user-static resolves the guest ELF interpreter inside QEMU_LD_PREFIX;
+        # without it the aarch64 smoke fails with "Could not open
+        # '/lib/ld-linux-aarch64.so.1'" on the x86_64 CI host.
+        export QEMU_LD_PREFIX=/usr/aarch64-linux-gnu
+        ;;
 esac
 
 echo "== build toolchain + manager for $TARGET =="
