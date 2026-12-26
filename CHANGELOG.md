@@ -3,7 +3,8 @@
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
 > `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. G-T01–G-T13 are complete (G-T13: zero-change
+> opcodes are needed. G-T01–G-T14 are complete (G-T14: invalid fixture
+> matrix; G-T13: zero-change
 > bytecode/verify/VM gate pinned; G-T12: lower resolves
 > monomorphized instance names through the existing `func_ids` table; G-T11: compile-time
 > monomorphization pass and per-instance ownership verdicts; G-T09: parameterized struct
@@ -173,6 +174,17 @@
   monomorphized module (declaration-site skeletons and schematic builtins
   exempt); generics-free byte identity remains pinned by
   `fleen-vm/tests/std_byte_identity.rs`.
+
+#### G-T14: invalid fixture matrix
+- Added 11 invalid fixtures with pinned diagnostics: 3 parser
+  (`generic_call_angle` with `.err`, `generic_func_empty_params`,
+  `generic_call_empty`), 3 resolver (`generic_dup_param`,
+  `generic_bare_value`, `generic_curried_mismatch`), 5 typeck
+  (`generic_arg_arity`, `generic_infer_failed`, `generic_arg_conflict`,
+  `generic_bare_struct`, `generic_partial_explicit`), plus the existing
+  e2e `generic_monomorphization_limit`.
+- Generalized `TypeConstructorNeedsArgs`'s help text to "parameterized type"
+  for both enums and structs.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

@@ -5,7 +5,7 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T13 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T14 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
@@ -17,8 +17,9 @@
 > struct literals landed with unit and e2e tests; G-T10/G-T11 monomorphization
 > and per-instance ownership verdicts landed with unit and e2e tests; G-T12
 > confirmed mono instances resolve through lower's `func_ids` with no new
-> MIR instructions; G-T13 pinned the zero-change bytecode/verify/VM gate);
-> **7 cards open** (G-T14–G-T16 implementation, E-T05–E-T06 documentation,
+> MIR instructions; G-T13 pinned the zero-change bytecode/verify/VM gate;
+> G-T14 landed the invalid fixture matrix);
+> **6 cards open** (G-T15–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -662,17 +663,30 @@
 > parameterized enums. Generics-free byte identity with 0.1.0 output stays
 > pinned by `fleen-vm/tests/std_byte_identity.rs` (unchanged on this board).
 
-### G-T14 — Invalid fixtures (parser / resolver / typeck / e2e)
+### G-T14 — Invalid fixtures (parser / resolver / typeck / e2e) — **DONE**
 
-- [ ] Parser: `generic_call_angle.fln` (`id<int>(42)` rejected with the
+- [x] Parser: `generic_call_angle.fln` (`id<int>(42)` rejected with the
       `[...]` help), `generic_func_empty_params.fln`, `generic_call_empty.fln`.
-- [ ] Resolver: `generic_dup_param.fln`, `generic_bare_value.fln`,
+- [x] Resolver: `generic_dup_param.fln`, `generic_bare_value.fln`,
       `generic_curried_mismatch.fln`.
-- [ ] Typeck: `generic_arg_arity.fln`, `generic_infer_failed.fln`,
+- [x] Typeck: `generic_arg_arity.fln`, `generic_infer_failed.fln`,
       `generic_arg_conflict.fln`, `generic_bare_struct.fln`,
       `generic_partial_explicit.fln`.
-- [ ] E2E invalid: `generic_monomorphization_limit.fln` (`.fln` + `.exit`
+- [x] E2E invalid: `generic_monomorphization_limit.fln` (`.fln` + `.exit`
       + `.stderr` naming `MonomorphizationLimit`).
+
+> **As-built (G-T14, 2026-12-26)**: all 11 planned invalid fixtures landed
+> with pinned diagnostics (parser `.err` companions, typeck
+> `// expect-typeck:` directives), probed via `fleen-vm --no-color`:
+> `GenericCallAngleRejected` (`[...]` help),
+> `GenericParamsEmpty`, `GenericCallArgsEmpty`, `DuplicateTypeParam`,
+> `GenericFunctionValueNeedsArgs`, `SignatureTypeParamMismatch`,
+> `GenericArgArityMismatch` (both arity and partial-explicit),
+> `GenericArgInferenceFailed`, `TypeMismatch` on conflicting bindings,
+> `TypeConstructorNeedsArgs` for a bare `Pair`, and
+> `MonomorphizationLimit` for the e2e D8 fixture. Generalized
+> `TypeConstructorNeedsArgs`'s help text from "parameterized enum" to
+> "parameterized type" so `generic_bare_struct.fln` gets accurate guidance.
 
 ### G-T15 — Valid e2e fixtures with `.expected` pins
 
