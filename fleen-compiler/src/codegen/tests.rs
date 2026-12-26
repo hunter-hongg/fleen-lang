@@ -2186,3 +2186,172 @@ fn operand_bytes_equal_to_0xcf_or_0xd0_do_not_lift_the_version() {
     );
     assert_ne!(module.version, MODULE_VERSION_V10);
 }
+
+// ------------------- 0.1.1 G-T13: zero-change bytecode/verify/VM gate -----
+
+#[test]
+fn gt13_version_constants_opcodes_tags_and_v10_triggers_are_unchanged() {
+    // 0.1.1 adds no opcode, no FieldTypeTag, no table and no version bump.
+    // These constants and the content-driven v10 trigger set must mirror
+    // `fleen-verify`'s `V10_OPCODES` exactly.
+    assert_eq!(MODULE_VERSION, 8);
+    assert_eq!(MODULE_VERSION_V8, 8);
+    assert_eq!(MODULE_VERSION_V9, 9);
+    assert_eq!(MODULE_VERSION_V10, 10);
+    assert_eq!(V2_OPCODE_BASE, 0x80);
+    assert_eq!(V3_OPCODE_BASE, 0xB0);
+    assert_eq!(V4_OPCODE_BASE, 0xC0);
+    assert_eq!(V5_OPCODE_BASE, 0xC8);
+    assert_eq!(V6_OPCODE_BASE, 0xCB);
+    assert_eq!(V8_OPCODE_BASE, 0xCE);
+    assert_eq!(V9_OPCODE_BASE, 0xAF);
+
+    assert_eq!(Opcode::MapSet as u8, 0xA6);
+    assert_eq!(Opcode::TupleNew as u8, 0xA7);
+    assert_eq!(Opcode::TupleGet as u8, 0xA8);
+    assert_eq!(Opcode::TupleIs as u8, 0xA9);
+    assert_eq!(Opcode::TuplePayload as u8, 0xAA);
+    assert_eq!(Opcode::MapSetGlobal as u8, 0xAB);
+    assert_eq!(Opcode::NewMap as u8, 0xAF);
+    assert_eq!(Opcode::PartialApply as u8, 0xCE);
+    assert_eq!(Opcode::ChanClose as u8, 0xCF);
+    assert_eq!(Opcode::Select as u8, 0xD0);
+
+    assert_eq!(FieldTypeTag::Struct as u8, 10);
+    assert_eq!(FieldTypeTag::Map as u8, 13);
+    assert_eq!(FieldTypeTag::Tuple as u8, 14);
+    assert_eq!(
+        FieldTypeTag::of(&Type::StructApp(
+            Box::new(crate::typeck::typed_hir::StructInfo {
+                id: crate::typeck::typed_hir::StructId(0),
+                name: "Pair".into(),
+                copy: true,
+                type_param_count: 2,
+                field_skeleton: vec![Type::Param(0), Type::Param(1)],
+            }),
+            vec![Type::Int, Type::String],
+        )),
+        FieldTypeTag::Struct
+    );
+
+    // The exact 8 MIR kinds that must lift a module to v10 (mirroring
+    // `fleen-verify`'s `V10_OPCODES`); all other kinds stay at baseline.
+    let triggers = [
+        MirInstrKind::MapSet,
+        MirInstrKind::MapSetGlobal(0),
+        MirInstrKind::TupleNew(1),
+        MirInstrKind::TupleGet,
+        MirInstrKind::TupleIs,
+        MirInstrKind::TuplePayload(0),
+        MirInstrKind::ChanClose(true),
+        MirInstrKind::Select(0, true),
+    ];
+    for kind in &triggers {
+        assert!(is_v10_trigger(kind), "{kind:?} must lift to v10");
+    }
+    assert!(!is_v10_trigger(&MirInstrKind::NewMap(0)));
+    assert!(!is_v10_trigger(&MirInstrKind::PartialApply(1)));
+    assert!(!is_v10_trigger(&MirInstrKind::ChannelNew(Type::Int)));
+}
+
+#[test]
+fn gt13_no_placeholders_reach_field_type_tag_of_on_monomorphized_module() {
+    // 0.1.1 G-T13 / D5: `FieldTypeTag::of` maps `Param` to `Unit` as a
+    // declaration-site placeholder, so a leaked `Param` would silently emit
+    // the wrong shape tag. Verify the invariant on every consumed MIR type
+    // of a monomorphized module (declaration-site skeletons are exempt, as
+    // in 0.0.7 parameterized enums).
+    let source = r#"
+struct Holder { a: int, b: string }
+struct Pair<A, B> { first: A, second: B }
+func id<T>(x: T): T = x
+func make<T>(x: T): Holder = Holder { a: 1, b: "ok" }
+func main() {
+    p = Pair[int, string] { first: id(42), second: "hi" };
+    p2 = Pair[int, string] { first: id(7), second: "ok" };
+    h = make(move p2);
+    print(h.a as string);
+    print(h.b);
+    print(p.first as string);
+    print(p.second);
+}
+"#;
+    let tokens = crate::lexer::tokenize(source).expect("lex");
+    let ast = crate::parser::parse(tokens).expect("parse");
+    let hir = crate::resolver::resolve(ast).expect("resolve");
+    let typed = crate::typeck::typeck(hir).expect("typeck");
+    crate::typeck::mono::assert_no_placeholders(&typed);
+    let mir = crate::lower::lower(typed).expect("lower");
+
+    let mut checked = 0usize;
+    let mut check = |ty: &Type| {
+        assert!(
+            !crate::typeck::builtins::contains_unbound_placeholder(ty),
+            "placeholder leaked into consumed MIR type: {ty:?}"
+        );
+        let tag = FieldTypeTag::of(ty);
+        if *ty != Type::Unit {
+            assert_ne!(tag, FieldTypeTag::Unit, "non-unit type {ty:?} tagged Unit");
+        }
+        checked += 1;
+    };
+
+    for func in &mir.funcs {
+        // D11: schematic std builtin stubs keep `Var(n)` in their signatures;
+        // they are never passed to `FieldTypeTag::of` (only struct/enum
+        // skeletons and global types are).
+        if func.is_builtin {
+            continue;
+        }
+        check(&func.ret_type);
+        for block in &func.blocks {
+            for instr in &block.instrs {
+                match &instr.kind {
+                    MirInstrKind::ChannelNew(ty)
+                    | MirInstrKind::ChannelSend(ty)
+                    | MirInstrKind::ChannelRecv(ty) => check(ty),
+                    _ => {}
+                }
+            }
+        }
+    }
+    for global in &mir.globals {
+        check(&global.ty);
+    }
+    for def in &mir.structs {
+        // A parameterized declaration legitimately keeps `Param` only in its
+        // declaration-site skeleton; concrete `Holder` fields must be clean.
+        if !def
+            .field_types
+            .iter()
+            .any(|ty| matches!(ty, Type::Param(_)))
+        {
+            for ty in &def.field_types {
+                check(ty);
+            }
+        }
+    }
+    for def in &mir.enums {
+        if def.type_param_count == 0 {
+            for variant in &def.variants {
+                for ty in &variant.payload_types {
+                    check(ty);
+                }
+            }
+        }
+    }
+    assert!(checked > 0, "expected consumed types to check");
+
+    let module = codegen(mir).expect("codegen");
+    assert_eq!(module.version, MODULE_VERSION);
+    assert!(
+        module
+            .struct_defs
+            .iter()
+            .any(|def| *def.field_types == [FieldTypeTag::Int, FieldTypeTag::Str]),
+        "concrete Holder field tags must be unchanged: {:?}",
+        module.struct_defs
+    );
+    // Byte-identical generics-free output is pinned by
+    // `fleen-vm/tests/std_byte_identity.rs` (unchanged since 0.1.0).
+}
