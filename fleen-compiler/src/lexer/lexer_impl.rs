@@ -1009,6 +1009,51 @@ mod tests {
         assert_eq!(TokenKind::Select.to_string(), "select");
     }
 
+    /// 0.1.1 G-T03: generics add **no** keyword and no token kind. The whole
+    /// syntax package (declaration heads `<...>`, call-site type args
+    /// `[...]`, PLAN D1/D2) is spelled with the four existing punctuation
+    /// tokens, and whether a `<` / `[` opens a generic construct or stays a
+    /// comparison / index is a *parser* decision — the lexer is
+    /// context-free and must not learn the difference.
+    #[test]
+    fn generics_need_no_new_tokens() {
+        use TokenKind::*;
+        // Declaration heads and call-site type args lex to plain punctuation.
+        let tokens = tokenize("id<T>(x) id[int](42) a < b").unwrap();
+        let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                Ident("id".to_string()),
+                Lt,
+                Ident("T".to_string()),
+                Gt,
+                LParen,
+                Ident("x".to_string()),
+                RParen,
+                Ident("id".to_string()),
+                LBracket,
+                IntType,
+                RBracket,
+                LParen,
+                IntLit(42),
+                RParen,
+                Ident("a".to_string()),
+                Lt,
+                Ident("b".to_string()),
+                Eof,
+            ]
+        );
+        // No new keyword: the only keyword token is the pre-existing `int`
+        // type keyword, reused as a type argument.
+        assert!(
+            kinds
+                .iter()
+                .filter(|k| k.is_keyword())
+                .all(|k| *k == IntType)
+        );
+    }
+
     #[test]
     fn ownership_keyword_metadata() {
         assert!(TokenKind::Move.is_keyword());

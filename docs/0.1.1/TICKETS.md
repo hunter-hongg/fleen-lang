@@ -5,9 +5,10 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01/G-T02 done** (D1–D12 recap + PLAN
-> landed; SYNTAX.ebnf generics surface landed);
-> **22 cards open** (G-T03–G-T16 implementation, E-T01–E-T06 documentation,
+> **Status**: planning complete; **G-T01/G-T02/G-T03 done** (D1–D12 recap +
+> PLAN landed; SYNTAX.ebnf generics surface landed; D12 regression pins
+> committed, lexer confirmed token-free);
+> **21 cards open** (G-T04–G-T16 implementation, E-T01–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -167,14 +168,51 @@
 
 ### G-T03 — Lexer: no new tokens, regression pins first
 
-- [ ] Pin (as committed fixtures, since the G-T01 recap commit is docs-only and
+- [x] Pin (as committed fixtures, since the G-T01 recap commit is docs-only and
       the pins cannot land at the merge-base; the G-T05 commit is the parser
       change): `a < b`, `x[0]`, `f(1) < g(2)`
       compile and run with unchanged output; `func f<T>(...)` and `f[int](...)`
       are currently rejected.
-- [ ] Confirm the lexer needs no new keyword or token kind (`<`, `>`, `[`,
+- [x] Confirm the lexer needs no new keyword or token kind (`<`, `>`, `[`,
       `]` already exist) and add a comment/regression test saying so.
 - [ ] Flip the newly-valid shape pins in the same commit as G-T05.
+
+> **As-built (G-T03)**: zero source changes in `fleen-compiler/src/lexer/`;
+> the only code edit is the regression test
+> `lexer::lexer_impl::tests::generics_need_no_new_tokens`, which asserts an
+> exact token-kind vector for `id<T>(x) id[int](42) a < b` and that the only
+> keyword token present is the pre-existing `IntType` — the lexer is
+> context-free, so the `<` / `[` disambiguation stays in the parser (G-T05,
+> PLAN D2).
+>
+> Committed pin fixtures:
+>
+> - `tests/e2e/valid/generic_pins_merge_base.fln` + `.expected` — the three
+>   merge-base pins (`a < b` / `a > b`, `xs[1]`, `f(1) < g(2)`), exit 0 with
+>   unchanged output. This one must stay green through every later 0.1.1
+>   card.
+> - `tests/e2e/invalid/generic_pin_func_decl_angle.fln` — `func id<T>(x: T)`
+>   rejected (`expected `(` after function name`); flips to valid in G-T05.
+> - `tests/e2e/invalid/generic_pin_struct_decl_angle.fln` — `struct S<A> { … }`
+>   rejected (`expected `{` after struct name`); flips in G-T05.
+> - `tests/e2e/invalid/generic_pin_call_square.fln` — `id[int](42)` rejected
+>   as an `Index` whose bracket is a type keyword (`expected expression, found
+>   int`); flips in G-T05.
+> - `tests/e2e/invalid/generic_pin_call_angle.fln` — `id<int>(42)` rejected at
+>   the merge-base. It stays rejected after G-T05, but as the dedicated
+>   `GenericCallAngleRejected` diagnostic, so G-T05 **updates** this fixture
+>   rather than removing it (D2).
+> - `tests/parser/invalid/generic_pin_func_decl_angle.fln` /
+>   `generic_pin_struct_decl_angle.fln` /
+>   `generic_pin_call_square.fln` (+ `.err` companions) — the same three
+>   shapes at the parser level, pinning the error text so a future parser
+>   change cannot silently start accepting a different error.
+> - `tests/lexer/valid/generics_tokens.fln` — the full generics surface
+>   tokenizes (the fixture the G-T03 lexer claim is tested by).
+>
+> Note the pin file's expected output is newline-free within a line:
+> `print` does not separate its arguments, so the pin prints one value per
+> statement (an earlier two-argument draft produced concatenated output).
 
 ### G-T04 — AST: type parameters and generic call suffix
 

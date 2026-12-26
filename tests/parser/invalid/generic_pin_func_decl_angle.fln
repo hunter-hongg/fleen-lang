@@ -1,0 +1,4 @@
+// 0.1.1 D12 pin (G-T03): the `<` of a `func f<T>` head is not a declaration
+// production at the merge-base. Flips (removed from invalid) in the G-T05
+// commit, which adds the declaration head (D1).
+func id<T>(x: T): T = x

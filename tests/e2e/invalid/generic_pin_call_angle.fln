@@ -1,0 +1,9 @@
+// 0.1.1 D12 pin (G-T03): `f<int>(...)` is rejected at the merge-base. It stays
+// rejected after G-T05 too, but as a dedicated diagnostic
+// (`GenericCallAngleRejected`, naming the `[...]` spelling) instead of a
+// generic parse error — this pin is updated in the G-T05 commit (D2).
+func id(x: int): int = x
+
+func main() {
+    print(id<int>(42) as string);
+}

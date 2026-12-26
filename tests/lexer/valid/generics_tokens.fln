@@ -1,0 +1,18 @@
+// 0.1.1 G-T03 (lexer only): the generics syntax package (declaration heads
+// `<...>`, call-site type args `[...]`) adds NO keyword and NO token kind.
+// `<`, `>`, `[` and `]` already exist as `Lt` / `Gt` / `LBracket` /
+// `RBracket`, and the disambiguation between a comparison / index and a
+// generic head / argument list is the parser's job (G-T05, PLAN D2) — the
+// lexer stays context-free. This fixture only asserts the file tokenizes.
+func id<T>(x: T): T = x
+
+struct S<A, B> {
+    a: A,
+    b: B,
+}
+
+func main() {
+    print(id[int](42) as string);
+    p = S[int, string] { a: 1, b: "x" };
+    print(p.a as string);
+}

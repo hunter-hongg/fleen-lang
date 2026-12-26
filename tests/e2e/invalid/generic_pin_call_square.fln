@@ -1,0 +1,9 @@
+// 0.1.1 D12 pin (G-T03): `f[int](...)` is rejected at the merge-base — the
+// bracket contents are parsed as an `Index` expression and `int` is a type
+// keyword, not an expression (G-T05 turns a type-list bracket into
+// `generic_args`, D2).
+func id(x: int): int = x
+
+func main() {
+    print(id[int](42) as string);
+}

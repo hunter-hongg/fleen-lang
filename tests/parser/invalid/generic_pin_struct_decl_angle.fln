@@ -1,0 +1,5 @@
+// 0.1.1 D12 pin (G-T03): `struct S<A>` head rejected at the merge-base; flips
+// in the G-T05 commit (D1).
+struct S<A> {
+    x: A,
+}

@@ -1,0 +1,5 @@
+// 0.1.1 D12 pin (G-T03): `func f<T>(...)` is rejected at the merge-base —
+// `expected `(`` after the function name, because the `<` of a declaration
+// head has no production until G-T05 (D1). This fixture flips (to a valid
+// program) in the G-T05 commit.
+func id<T>(x: T): T = x

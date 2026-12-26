@@ -1,0 +1,27 @@
+// 0.1.1 D12 (regression-first, SPEC §7): the three merge-base pins for the
+// generics work. `<`, `>`, `[` and `]` stay comparison / index operators at
+// the call site after the 0.1.1 parser change (G-T05) — a `<` only opens a
+// declaration head after a declaration name and a `[` only becomes a type-arg
+// list when its contents parse as a type list (D1/D2). Committed by G-T03 as
+// the pin the parser change must not move; this file must keep printing the
+// same output through every later 0.1.1 card.
+//
+// Pin 1: comparison (`a < b` / `a > b`).
+// Pin 2: indexing (`xs[1]`), which must stay an `Index` expression.
+// Pin 3: a comparison in an argument position (`f(1) < g(2)`), the shape where
+//         the `(` of the callee closes immediately before the `<`.
+func lt(a: int, b: int): bool = a < b
+
+func gt(a: int, b: int): bool = a > b
+
+func f(n: int): int = n
+
+func g(n: int): int = n + 1
+
+func main() {
+    print(lt(1, 2) as string);
+    print(gt(1, 2) as string);
+    xs = [10, 20, 30];
+    print(xs[1] as string);
+    print((f(1) < g(2)) as string);
+}

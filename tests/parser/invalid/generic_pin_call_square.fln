@@ -1,0 +1,9 @@
+// 0.1.1 D12 pin (G-T03): `f[int](...)` parses as an `Index` at the merge-base
+// and the type keyword `int` is not an expression. Flips (removed from
+// invalid) in the G-T05 commit, which reads a type-list bracket as
+// `generic_args` (D2).
+func id(x: int): int = x
+
+func main() {
+    print(id[int](42) as string);
+}
