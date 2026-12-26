@@ -742,7 +742,7 @@ pub(crate) fn contains_unbound_placeholder(ty: &Type) -> bool {
     }
 }
 
-/// Whether a schematic `Type::Var` survives in `ty`. Distinct from
+/// Whether a schematic `Type::Var` or declaration-local `Type::Param` survives in `ty`. Distinct from
 /// [`contains_unbound_placeholder`]: 0.1.1 generic scheme bodies legitimately
 /// carry the *enclosing* declaration's `Param(i)` into nested generic calls
 /// (substituted by G-T11's monomorphization), whereas an unresolved `Var`

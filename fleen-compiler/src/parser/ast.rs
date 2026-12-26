@@ -711,7 +711,7 @@ pub enum Expr {
     Call(Box<Expr>, Vec<Expr>),
     /// `arr[idx]` — span covers the whole `arr[idx]`, including the `]`.
     Index(Box<Expr>, Box<Expr>, Span),
-    /// `base<type_args>` — a generic call suffix or instantiated function
+    /// `base[type_args]` — a generic call suffix or instantiated function
     /// value (0.1.1 G-T04, PLAN D2/D7): `f[int]` as a value and
     /// `f[int](...)` as a call (the call is an ordinary [`Expr::Call`] whose
     /// callee is this node). `base` is kept because a bare value must

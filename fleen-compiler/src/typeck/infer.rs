@@ -5879,14 +5879,12 @@ impl TypeChecker {
     /// without any extra wiring (the 0.0.2 `typeck_question` rule, D4):
     /// `v = m[k]?;` propagates the missing-key error when the enclosing
     /// function returns `Result<_, string>`.
-    /// Type check a `base[type_args]` generic call or value (0.1.1 G-T07/D2/D3/D7).
     ///
-    /// The G-T06 placeholder treated the node as opaque (base type passes
-    /// through). Now:
+    /// Type check a `base[type_args]` generic call or value (0.1.1 G-T07/D2/D3/D7).
     /// - arity: the explicit `[...]` list must match the scheme's type-param
     ///   count (`GenericArgArityMismatch`, D3); a bare value's type is the
-    ///   instantiated function type (the G-T11 pass produces the concrete
-    ///   instance, so G-T12's `LoadFunc` / `PartialApply` resolve through it).
+    ///   instantiated function type (G-T11 produces the concrete instance, so
+    ///   G-T12's `LoadFunc` / `PartialApply` resolve through it).
     /// - the concrete argument tuple is recorded on the typed node so the
     ///   monomorphization pass can instantiate it; no `Param` / `Var` leaks
     ///   into TypedHir (the hard invariant).

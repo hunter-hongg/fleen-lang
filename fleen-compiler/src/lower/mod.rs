@@ -2066,9 +2066,9 @@ impl<'a> FnBodyCx<'a> {
                 self.lower_expr_into(fb, idx)?;
                 fb.emit(MirInstr::new(MirInstrKind::ArrGet, *span));
             }
-            // 0.1.1 G-T06: GenericArgs lowers the base expression only;
-            // the type arguments are discarded until G-T07's monomorphization
-            // pass produces concrete instances.
+            // Defensive arm: G-T11's monomorphization rewrites every
+            // `GenericArgs` into a concrete `Ident` before lowering; if one
+            // survives, lower its base only (type arguments carry no MIR).
             TypedExprHir::GenericArgs(g) => {
                 self.lower_expr_into(fb, &g.base)?;
             }
