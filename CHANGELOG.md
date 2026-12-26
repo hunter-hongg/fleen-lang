@@ -3,7 +3,8 @@
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
 > `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. G-T01–G-T14 are complete (G-T14: invalid fixture
+> opcodes are needed. G-T01–G-T15 are complete (G-T15: valid e2e fixture
+> matrix; G-T14: invalid fixture
 > matrix; G-T13: zero-change
 > bytecode/verify/VM gate pinned; G-T12: lower resolves
 > monomorphized instance names through the existing `func_ids` table; G-T11: compile-time
@@ -185,6 +186,15 @@
   e2e `generic_monomorphization_limit`.
 - Generalized `TypeConstructorNeedsArgs`'s help text to "parameterized type"
   for both enums and structs.
+
+#### G-T15: valid e2e fixtures with `.expected` pins
+- Added `generic_demo.fln`, `generic_option.fln`, `generic_pair.fln`,
+  `generic_recursive_call.fln`, and `generic_content_version.fln` (with
+  `gt15_generics_only_module_stays_at_content_driven_version` asserting v8).
+- `generic_curried.fln` (curried generic declaration + partial application)
+  is not landed: settled D9's `SignatureTypeParamMismatch` limits curried
+  body lines to zero type parameters in 0.1.1 (pinned in G-T14); reopening
+  D9 requires a new PLAN decision entry.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

@@ -5,7 +5,7 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T14 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T15 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
@@ -18,8 +18,9 @@
 > and per-instance ownership verdicts landed with unit and e2e tests; G-T12
 > confirmed mono instances resolve through lower's `func_ids` with no new
 > MIR instructions; G-T13 pinned the zero-change bytecode/verify/VM gate;
-> G-T14 landed the invalid fixture matrix);
-> **6 cards open** (G-T15–G-T16 implementation, E-T05–E-T06 documentation,
+> G-T14 landed the invalid fixture matrix; G-T15 landed the valid e2e
+> fixtures with the D9 curried limitation recorded);
+> **5 cards open** (G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -688,20 +689,40 @@
 > `TypeConstructorNeedsArgs`'s help text from "parameterized enum" to
 > "parameterized type" so `generic_bare_struct.fln` gets accurate guidance.
 
-### G-T15 — Valid e2e fixtures with `.expected` pins
+### G-T15 — Valid e2e fixtures with `.expected` pins — **DONE**
 
-- [ ] `generic_demo.fln` — `id` inferred + explicit `[...]`, Copy and owned
+- [x] `generic_demo.fln` — `id` inferred + explicit `[...]`, Copy and owned
       instantiations (`move` split from D6).
-- [ ] `generic_option.fln` — generic function over the 0.0.7 `Option[T]`
-      (`unwrap_or`, `map_opt`).
-- [ ] `generic_pair.fln` — `struct Pair<A, B>`, `Pair[int, string] { ... }`,
+- [x] `generic_option.fln` — generic function over the 0.0.7 `Option[T]`
+      (`unwrap_or`, `has_value`).
+- [x] `generic_pair.fln` — `struct Pair<A, B>`, `Pair[int, string] { ... }`,
       Copy vs owned `is_copy`.
-- [ ] `generic_recursive_call.fln` — recursive generic function reusing one
+- [x] `generic_recursive_call.fln` — recursive generic function reusing one
       monomorphized instance (D8).
-- [ ] `generic_curried.fln` — `#feature curry` `id<T> : T -> T`, instantiated
-      value and partial application.
-- [ ] `generic_content_version.fln` — module version assertion for a
+- [x] `generic_content_version.fln` — module version assertion for a
       generics-only module (no new opcode ⇒ stays content-driven).
+
+> **Not landed (settled D9 limitation)**: `generic_curried.fln`
+> (`#feature curry` `id<T> : T -> T` + instantiated partial application) is
+> not valid in 0.1.1 because G-T06's D9 check rejects curried signature/body
+> type-parameter count mismatches (`SignatureTypeParamMismatch`), pinned by
+> `tests/resolver/invalid/generic_curried_mismatch.fln` and the G-T12
+> as-built note. Reopening D9 requires a new decision entry in `PLAN.md`, not
+> a silent edit; no partial-application syntax for a mangled instance exists
+> in 0.1.1.
+
+> **As-built (G-T15, 2026-12-26)**: five new valid fixtures with `.expected`
+> pins, all probed via `fleen-vm --no-color` and driven by the e2e harness:
+> `generic_demo.fln` (`42 / 7 / hi / ok`), `generic_option.fln`
+> (`5 / 42 / true / false / hello`, `choose clone o` makes `unwrap_or` /
+> `has_value` work for both Copy `Option<int>` and owned `Option<string>`),
+> `generic_pair.fln` (`1 / true / 43 / age / key / 7`),
+> `generic_recursive_call.fln` (`3 / 4`), and
+> `generic_content_version.fln` (`42`) plus
+> `gt15_generics_only_module_stays_at_content_driven_version` asserting
+> `module.version == MODULE_VERSION` (v8). Alongside the earlier
+> `generic_mono.fln`, `generic_lower.fln`, `generic_struct_lit.fln` and
+> `generic_pins_merge_base.fln`, the valid generics e2e matrix is covered.
 
 ### G-T16 — Regression net: 0.0.7 enums + 0.1.0 full suite
 
