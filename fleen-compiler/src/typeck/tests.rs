@@ -5576,3 +5576,106 @@ fn gt08_bare_generic_value_still_rejected_outside_call() {
         "expected GenericFunctionValueNeedsArgs, got {errs:?}"
     );
 }
+
+#[test]
+fn gt07_explicit_type_arg_arity_mismatch_is_the_only_error() {
+    // SPEC §7: one test for GenericArgArityMismatch. The error path returns
+    // `Err` instead of leaving a scheme-typed `GenericArgs` node in TypedHir,
+    // so no cascading `GenericArgInferenceFailed` / `Param` leak occurs.
+    for src in [
+        "func id<T>(x: T): T = x; id[int, string](42);",
+        "func pick<T, U>(x: T, y: U): U = y; pick[int](42, \"hi\");",
+        "func pick<T, U>(x: T, y: U): U = y; func main() { g = pick[int]; }",
+    ] {
+        let errs = compile_err(src);
+        assert_eq!(
+            err_kinds(&errs).len(),
+            1,
+            "expected one error for {src:?}: {errs:?}"
+        );
+        assert!(
+            matches!(
+                &errs[0].kind,
+                TypeckErrorKind::GenericArgArityMismatch { .. }
+            ),
+            "expected GenericArgArityMismatch for {src:?}, got {errs:?}"
+        );
+    }
+    let errs = compile_err("func id<T>(x: T): T = x; id[int, string](42);");
+    assert!(matches!(
+        &errs[0].kind,
+        TypeckErrorKind::GenericArgArityMismatch { name, expected: 1, found: 2 }
+            if name == "id"
+    ));
+}
+
+/// The last expression of a named function, expected to be a call; returns
+/// `(call_ty, type_args, callee_ty)`.
+fn last_call_in_func(source: &str, func_name: &str) -> (Type, Option<Vec<Type>>, Type) {
+    let hir = compile_ok(source);
+    let func = hir
+        .items
+        .iter()
+        .find_map(|item| match item {
+            TypedHirItem::Decl(TypedDeclHir::Func(f)) if f.name == func_name => Some(f),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("expected function `{func_name}`: {hir:?}"));
+    let expr = match &func.body {
+        TypedFuncBodyHir::SingleExpr(e) => e.as_ref(),
+        TypedFuncBodyHir::Block(b) => b
+            .tail_expr
+            .as_deref()
+            .unwrap_or_else(|| panic!("expected tail call in `{func_name}`: {:?}", func.body)),
+    };
+    let TypedExprHir::Call {
+        ty,
+        type_args,
+        callee,
+        ..
+    } = expr
+    else {
+        panic!("expected trailing call in `{func_name}`: {expr:?}");
+    };
+    (ty.clone(), type_args.clone(), callee.ty())
+}
+
+#[test]
+fn gt08_local_binding_shadows_generic_scheme() {
+    // A parameter sharing the generic function's name keeps its own type;
+    // the scheme must not rewrite the callee or the call result.
+    let (ty, type_args, callee_ty) = last_call_in_func(
+        "func id<T>(x: T): T = x; func g(id: (string) -> bool): bool = id(\"hi\");",
+        "g",
+    );
+    assert_eq!(ty, Type::Bool);
+    assert_eq!(type_args, None);
+    assert_eq!(
+        callee_ty,
+        Type::Func(vec![Type::String], Box::new(Type::Bool))
+    );
+
+    // The resolver's D7 rejection (bare generic value) also ignores a local
+    // binding that shadows the generic function's name.
+    let tokens =
+        tokenize("func id<T>(x: T): T = x; func g(id: (string) -> bool): (string) -> bool = id")
+            .unwrap();
+    let ast = parse(tokens).unwrap();
+    resolve(ast).expect("a local shadowing a generic name is a legal value");
+}
+
+#[test]
+fn gt08_infers_type_param_from_ref_arg() {
+    // `unify_arg_ref_aware` strips `Ref` from the argument side; inference
+    // must bind `T = int` through `func f<T>(x: ref T)`.
+    let (ty, type_args, callee_ty) = last_call_in_func(
+        "func f<T>(x: ref T): int = 1; func main(): int { v = 1; f(v) }",
+        "main",
+    );
+    assert_eq!(ty, Type::Int);
+    assert_eq!(type_args, Some(vec![Type::Int]));
+    assert_eq!(
+        callee_ty,
+        Type::Func(vec![Type::Ref(Box::new(Type::Int))], Box::new(Type::Int))
+    );
+}

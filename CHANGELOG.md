@@ -26,9 +26,9 @@
 - `GenericArgsNotResolvedYet` (the G-T05 placeholder) removed.
 
 #### G-T07: typeck scheme signatures + `Param` conversion + explicit args
-- `func_schemes` records `(type_param_names, scheme_params, scheme_ret)` alongside
-  `func_signatures`; the concrete table keeps the scheme's types so a
-  call-site arity/shape check sees the right count before G-T11's
+- `func_schemes` records `FuncScheme { type_param_names, params, ret }`
+  alongside `func_signatures`; the concrete table keeps the scheme's types
+  so a call-site arity/shape check sees the right count before G-T11's
   monomorphization substitutes.
 - `convert_type` resolves a bare `Named` name against the active
   `param_scope` to `Type::Param(i)`; an applied parameter (`T<int>`) is
@@ -68,7 +68,22 @@
   `GenericFunctionValueNeedsArgs`.
 - `TypedExprHir::Call.type_args` records the concrete type-argument tuple
   on every generic call; the callee's `Type::Func` is rewritten to
-  concrete types so no `Var` / `Param` leaks into TypedHir.
+  concrete types so no `Var` / `Param` leaks into TypedHir at call sites
+  (declaration-side `Param` stays until G-T11's monomorphization pass).
+
+#### G-T07/G-T08 review fold
+- Explicit `[...]` arity errors return `Err` from `typeck_generic_args` and
+  are checked again before substitution in `typeck_call`, so no `Param` /
+  `Unsupported` leaks into TypedHir on the error path
+  (`gt07_explicit_type_arg_arity_mismatch_is_the_only_error`).
+- A local binding shadowing a generic function name keeps its own type:
+  resolver D7 matches the declaration span, and typeck skips the scheme
+  rewrite (`gt08_local_binding_shadows_generic_scheme`).
+- Inferred calls bind `Param(i)` through `ref T` parameters like
+  `unify_arg_ref_aware` (`gt08_infers_type_param_from_ref_arg`).
+- `build_enum_app` / `build_struct_app` share `check_type_app_arity`;
+  `build_struct_app` reuses `check_payload_storable`; `FuncScheme::instantiate`
+  is the single substitution path for call and value forms.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

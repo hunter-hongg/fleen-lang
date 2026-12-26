@@ -2216,8 +2216,17 @@ impl Resolver {
         // 0.1.1 G-T06 (D7): a bare generic function name in a value position
         // is rejected — `let g = id;` where `func id<T>(…)`. The instantiated
         // form `id[int]` (parsed as `GenericArgs`) is allowed and is consumed
-        // by G-T07's monomorphization pass.
-        if !allow_generic_callee && self.generic_func_names.contains_key(&name) {
+        // by G-T07's monomorphization pass. A local binding that happens to
+        // shadow the generic function's name is *not* a generic function
+        // value, so match the declaration span on the resolved binding.
+        if !allow_generic_callee
+            && self
+                .generic_func_names
+                .get(&name)
+                .is_some_and(|(decl_span, _)| {
+                    self.scopes.get(&name).is_some_and(|b| b.span == *decl_span)
+                })
+        {
             self.add_error(
                 ResolveErrorKind::GenericFunctionValueNeedsArgs { name: name.clone() },
                 span,

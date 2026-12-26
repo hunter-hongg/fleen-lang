@@ -1158,16 +1158,16 @@ pub enum TypedExprHir {
     },
 }
 
-/// A generic call or value suffix in typed HIR (0.1.1 G-T04/D2, G-T06).
-/// Opaque to typeck until G-T07's monomorphization pass.
+/// A generic call or value suffix in typed HIR (0.1.1 G-T04/D2, G-T07).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedExprGenericArgsHir {
     pub base: TypedExprHir,
     pub type_args: Vec<crate::typeck::typed_hir::Type>,
-    /// The instantiated value type: the scheme's return with the concrete
-    /// arguments substituted (0.1.1 G-T07/D5). The G-T11 monomorphization
-    /// pass consumes it; until then the typed HIR carries it so the hard
-    /// invariant (no `Param`/`Var` leak) is already true at the use site.
+    /// The instantiated *function* type `Func(concrete_params, concrete_ret)`
+    /// (0.1.1 G-T07/D5): `id[int]` is `int -> int`, not `int`, so
+    /// `typeck_call` can call it and `let g = id[int]` keeps a callable
+    /// value. G-T11's monomorphization pass consumes this type together with
+    /// `type_args`; no `Param` / `Var` survives at the use site.
     pub ty: crate::typeck::typed_hir::Type,
     pub span: Span,
 }

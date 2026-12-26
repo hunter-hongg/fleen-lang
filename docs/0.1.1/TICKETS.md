@@ -5,14 +5,16 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T05 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T08 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
 > SPEC.md §13/§14/§15 generics board + monomorphization section landed as
 > plan-of-record; G-T04 AST shape and G-T05 parser declarations / type-arg
-> brackets landed with non-generic behavior unchanged);
-> **15 cards open** (G-T07–G-T16 implementation, E-T05–E-T06 documentation,
+> brackets landed with non-generic behavior unchanged; G-T06 resolver scope
+> and G-T07/G-T08 typeck scheme signatures, `Param` conversion, explicit args,
+> call-site inference and instantiation recording landed with unit tests);
+> **12 cards open** (G-T09–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -401,6 +403,25 @@
 >   now pass typeck and fail at codegen (no `main`); their `.stderr`
 >   fixtures are updated in place.
 
+> **Review fold (G-T07/G-T08 two-axis review, 2026-12-26):**
+> - Erratum to the note above: `func_schemes` is
+>   `HashMap<String, FuncScheme>`, where `FuncScheme` holds
+>   `type_param_names: Vec<String>`, `params: Vec<Type>`, `ret: Type` plus
+>   `instantiate(&[Type])`; the earlier `(usize, Vec<Type>, Type)` sketch
+>   was never landed.
+> - `check_type_app_arity` shares the arity check between `build_enum_app`
+>   and `build_struct_app`; `build_struct_app` reuses
+>   `check_payload_storable`.
+> - `typeck_generic_args` returns `Err` on `GenericArgArityMismatch`, and
+>   `typeck_call` checks the explicit argument list length before
+>   `FuncScheme::instantiate`, so no `Param` / `Unsupported` leaks into
+>   TypedHir on the error path (SPEC §7; probed by
+>   `gt07_explicit_type_arg_arity_mismatch_is_the_only_error`).
+> - D12 pins `generic_pin_func_decl_angle` / `generic_pin_struct_decl_angle`
+>   report `no \`main\` function found` at codegen — the advanced failure
+>   confirms typeck accepted the generic declarations; their `.fln`
+>   comments record the stage.
+
 ### G-T08 — Typeck: call-site inference and instantiation recording
 
 > **Done (as-built notes):**
@@ -427,6 +448,31 @@
 >   tuple for G-T11. Every generic callee's `Type::Func` is rewritten to
 >   concrete types, so no `Type::Var` / `Type::Param` survives in TypedHir.
 > - `visit_params` (`typed_hir.rs`) now descends into `Type::Tuple` as well.
+
+> **Review fold (G-T08 two-axis review, 2026-12-26):**
+> - Erratum to "no `Type::Var` / `Type::Param` survives in TypedHir": that
+>   holds at every generic *call site* (callee `Type::Func` and
+>   `TypedExprHir::Call.type_args`); declaration-side `Param(i)` stays in
+>   `TypedFuncDeclHir` until G-T11's monomorphization pass (DESIGN §9.8).
+> - Resolver `resolve_ident_with` and typeck `generic_name` now ignore a
+>   generic function name when a local binding shadows it: D7's value
+>   rejection matches the declaration span, and the scheme rewrite is
+>   skipped when the name is in typeck's scope. Probed by
+>   `func id<T>(x: T): T = x; func g(id: (string) -> bool): bool = id("hi");`
+>   and `func g(id: (string) -> bool): (string) -> bool = id` (unit test
+>   `gt08_local_binding_shadows_generic_scheme`).
+> - Inferred calls unwrap `Type::Ref` on the schema side and strip `Ref`
+>   from the argument side like `unify_arg_ref_aware`, so
+>   `func f<T>(x: ref T): int = 1; func main(): int { v = 1; f(v) }`
+>   binds `T = int` (`gt08_infers_type_param_from_ref_arg`).
+> - `collect_bindings` intentionally zips composite variants without
+>   constructor-identity / arity checks so a shape mismatch reaches
+>   `unify_arg_ref_aware` and reports `ArgTypeMismatch` rather than a
+>   misleading `GenericArgInferenceFailed` (probed by
+>   `f(B.MkB(1))` over `A<T>` and `f((1, 2, 3))` over `(T, U)`; unit test
+>   `collect_bindings_zips_mismatched_constructors_without_bogus_conflict`).
+> - `unreachable!` sites now carry SPEC §4 comments; the placeholder arm
+>   uses a total `placeholder_id` helper instead.
 
 ### G-T09 — Typeck: parameterized struct literals and `is_copy`
 

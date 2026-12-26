@@ -742,6 +742,15 @@ pub(crate) fn contains_unbound_placeholder(ty: &Type) -> bool {
     }
 }
 
+/// Declaration index shared by `Var(n)` and `Param(i)` binding tables.
+fn placeholder_id(ty: &Type) -> Option<u32> {
+    match ty {
+        Type::Var(n) => Some(*n),
+        Type::Param(i) => Some(*i as u32),
+        _ => None,
+    }
+}
+
 /// Walk `schema` (a type containing `Var(n)` or `Param(n)` placeholders) and
 /// `concrete` (the actual argument type), recording bindings for each
 /// placeholder encountered. A `Var(n)` / `Param(n)` in an
@@ -758,12 +767,9 @@ pub(crate) fn collect_bindings(
     conflict: &mut Option<VarConflict>,
 ) {
     match (schema, concrete) {
-        (Type::Var(_) | Type::Param(_), _) => {
-            let n = match schema {
-                Type::Var(n) => *n,
-                Type::Param(i) => *i as u32,
-                _ => unreachable!("matched a placeholder arm"),
-            };
+        // `Var(n)` (schematic builtins) and `Param(i)` (generic schemes)
+        // share one binding table; both are keyed by declaration index.
+        (schema, _) if let Some(n) = placeholder_id(schema) => {
             match subst.iter().find(|(id, _)| *id == n) {
                 // Already bound: a different second binding is a conflict
                 // (`push(["a"], 1)`); the same type again is fine.
@@ -780,6 +786,12 @@ pub(crate) fn collect_bindings(
                 None => subst.push((n, concrete.clone())),
             }
         }
+        // Composite arms bind placeholders structurally without checking
+        // constructor identity or arity: a shape mismatch (e.g. `Option<T>`
+        // against `Other<int>`, or a 2-tuple against a 3-tuple) still binds
+        // what it can, leaving `typeck_call`'s `unify_arg_ref_aware` to
+        // report `ArgTypeMismatch` instead of a misleading
+        // `GenericArgInferenceFailed`.
         (Type::Array(se), Type::Array(ce))
         | (Type::Box(se), Type::Box(ce))
         | (Type::Ref(se), Type::Ref(ce))
@@ -927,6 +939,30 @@ mod tests {
                 arg_index: 1,
             })
         );
+    }
+
+    #[test]
+    fn collect_bindings_zips_mismatched_constructors_without_bogus_conflict() {
+        // A shape mismatch binds what it can so `typeck_call`'s
+        // `unify_arg_ref_aware` reports `ArgTypeMismatch` on the whole
+        // argument rather than a misleading inference failure.
+        let (enum_info, _) = info();
+        let other = crate::typeck::typed_hir::EnumInfo {
+            id: EnumId(1),
+            name: "Other".into(),
+            ..enum_info.clone()
+        };
+        let mut subst = Vec::new();
+        let mut conflict = None;
+        collect_bindings(
+            &Type::App(Box::new(enum_info), vec![Type::Param(0)]),
+            &Type::App(Box::new(other), vec![Type::Int]),
+            0,
+            &mut subst,
+            &mut conflict,
+        );
+        assert_eq!(subst, vec![(0, Type::Int)]);
+        assert!(conflict.is_none());
     }
 
     #[test]
