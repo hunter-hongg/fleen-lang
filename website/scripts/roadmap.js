@@ -4,9 +4,8 @@
 // and release/<version>/RELEASE_NOTES.md; whether docs/<version>/PLAN.md exists is a
 // fact check (present → the link works; missing → an honest "no PLAN.md on disk" note).
 // D9: all versions/facts come from the repo; a missing RELEASE_NOTES.md or a meta
-// field shape mismatch fails the build. No dates are hard-coded; the post-0.1.0
-// trio (Generics / Operator overloading / FFI) is only labeled "0.1.0 or later",
-// with no date (PLAN §7.8).
+// field shape mismatch fails the build. No dates are hard-coded; the post-0.1.1
+// pair (Operator overloading / FFI) is only listed with content, no date (PLAN §7.8).
 //
 // Outputs `src/config/roadmap.js` + `src/config/repo.js` (generated, gitignored).
 // repo.js: the contribute page's repo links (repoUrl + the version of the latest
@@ -113,7 +112,7 @@ export function readRoadmap(opts = {}) {
   return nodes.sort((a, b) => semverDesc(b.version, a.version));
 }
 
-// 诚实现状（0.1.1）：Generics 已在 0.1.1 落地（见 docs/0.1.1/PLAN.md），
+// 诚实现状（0.1.1 待发布）：Generics 的实现已完成（见 docs/0.1.1/PLAN.md），
 // Operator overloading 与 FFI 仍排在 0.1.1 之后。
 // 0.1.0 本身是 feature-completion（tuples / map write / string escapes /
 // channel close+select）；后两项只标 "0.1.1 之后"，不给日期。

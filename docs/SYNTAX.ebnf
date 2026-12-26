@@ -2,7 +2,7 @@
 (* Fleen EBNF Grammar v0.1.1                    *)
 (* Includes the 0.1.0 additions already in the  *)
 (* body below (tuples, map writes, escapes,     *)
-(* close/select); see the 0.1.0 block at line 84.*)
+(* close/select); see the 0.1.0 block at line 87.*)
 (* New in 0.0.2: box/deref/move/clone prefix    *)
 (* expressions, the ? suffix, Ok/Err patterns,  *)
 (* deref assignment targets, the as cast layer, *)

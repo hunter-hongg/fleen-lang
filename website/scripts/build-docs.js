@@ -1,4 +1,4 @@
-// T06+T07 — build-time: generate the 16 chapters + README of lang_docs/<each-version>/{en,zh}
+// T06+T07 — build-time: generate the version's chapters + README of lang_docs/<each-version>/{en,zh}
 // as a Starlight docs collection. Routing layout (slug→locale is decided by the first path
 // segment of the slug; docs always live under the docs/ subdirectory to match the /docs/...
 // routes of PLAN D3/D4):
@@ -20,7 +20,7 @@
 //
 // Assertions (PLAN D9):
 //   (a) generated chapter cross-links all point to real chapter slugs (a bad link fails);
-//   (c) en / zh chapter counts agree and chapter numbers align one-for-one; per-version chapter count == CHAPTER_COUNT.
+//   (c) en / zh chapter counts agree and chapter numbers align one-for-one; per-version chapter count == chapterCountFor(version).
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

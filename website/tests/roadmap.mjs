@@ -68,7 +68,7 @@ test('readRoadmap: release/ 全集 = meta.json 节点 ∪ 0.0.1–0.0.3 的 RELE
   }
 });
 
-test('readRoadmap: 0.1.1 之后三件套（generics / operator overloading / FFI）无日期', () => {
+test('readRoadmap: 0.1.1 之后两项（operator overloading / FFI）无日期', () => {
   const dir = mkdtempSync(join(tmpdir(), 't15-roadmap-'));
   try {
     writeFileSync(join(dir, 'Cargo.toml'), '[workspace]\n');

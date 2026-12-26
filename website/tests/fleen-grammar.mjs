@@ -115,10 +115,14 @@ test('0.1.1 generics: `<...>` declaration heads and `[...]` type args highlight'
   assert.equal(typeHead.captures[4].name, 'entity.name.type.parameter.fleen');
   assert.equal(typeArgs.captures[2].name, 'entity.name.type.fleen');
   assert.match('func id<T>(x: T): T = x', new RegExp(funcHead.match));
+  assert.match('func f<A,>(x: A): A = x', new RegExp(funcHead.match)); // D1 trailing comma
   assert.match('struct Pair<A, B> { first: A }', new RegExp(typeHead.match));
   assert.match('enum Option<T> { Some(T) }', new RegExp(typeHead.match));
   assert.match('id[int](42)', new RegExp(typeArgs.match));
   assert.match('Pair[int, string] { first: 1, second: "a" }', new RegExp(typeArgs.match));
+  assert.match('Pair[int, string,] { first: 1, second: "a" }', new RegExp(typeArgs.match)); // D1 trailing comma
+  assert.match('show[(int, string)]((1, "x"))', new RegExp(typeArgs.match));
+  assert.match('id[Option[int]](Option.Some(1))', new RegExp(typeArgs.match));
   // Array indexing with a lowercase variable must not be captured as generic args.
   assert.doesNotMatch('arr[i]', new RegExp(typeArgs.match));
   assert.ok(grammar.patterns.some((p) => p.include === '#generic_args'));

@@ -151,6 +151,15 @@ function altPattern(words) {
   return sorted.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 }
 
+// 0.1.1 generics: shared declaration/type-argument fragments (PLAN D1 permits
+// a trailing comma in both lists).
+const IDENT = '[a-zA-Z_][a-zA-Z0-9_]*';
+const TYPE_PARAM_LIST = `${IDENT}(?:\\s*,\\s*${IDENT})*`;
+const GENERIC_DECL_HEAD = `(?:\\s*(<)\\s*(${TYPE_PARAM_LIST})\\s*(,?)\\s*(>))?`;
+const TYPE_HEAD = `(?:int|float|bool|string|unit|box|ref|ptr|channel|map|[A-Z][a-zA-Z0-9_]*)`;
+const TYPE_ATOM = `(?:${TYPE_HEAD}(?:\\s*\\[[^\\]]*\\])?|\\([^\\]]*\\)|\\[[^\\]]*\\])`;
+const TYPE_ARG_LIST = `${TYPE_ATOM}(?:\\s*,\\s*${TYPE_ATOM})*`;
+
 // ---- Grammar construction ----
 
 export function buildGrammar(keywords) {
@@ -321,40 +330,43 @@ export function buildGrammar(keywords) {
           {
             // 0.1.1: `func id<T>(x: T): T = x` — optional `<...>` type
             // parameter list highlighted before `<` / `>` become comparisons.
-            match: '\\b(func)\\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\\s*(<)\\s*([a-zA-Z_][a-zA-Z0-9_]*(?:\\s*,\\s*[a-zA-Z_][a-zA-Z0-9_]*)*)\\s*(>))?',
+            match: `\\b(func)\\s+(${IDENT})${GENERIC_DECL_HEAD}`,
             captures: {
               1: { name: 'keyword.declaration.fleen' },
               2: { name: 'entity.name.function.fleen' },
               3: { name: 'punctuation.definition.typeparams.begin.fleen' },
               4: { name: 'entity.name.type.parameter.fleen' },
-              5: { name: 'punctuation.definition.typeparams.end.fleen' },
+              5: { name: 'punctuation.separator.comma.fleen' },
+              6: { name: 'punctuation.definition.typeparams.end.fleen' },
             },
           },
           {
             // 0.1.1: `struct Pair<A, B>` / `enum Option<T>`
-            match: '\\b(struct|enum)\\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\\s*(<)\\s*([a-zA-Z_][a-zA-Z0-9_]*(?:\\s*,\\s*[a-zA-Z_][a-zA-Z0-9_]*)*)\\s*(>))?',
+            match: `\\b(struct|enum)\\s+(${IDENT})${GENERIC_DECL_HEAD}`,
             captures: {
               1: { name: 'keyword.declaration.fleen' },
               2: { name: 'entity.name.type.fleen' },
               3: { name: 'punctuation.definition.typeparams.begin.fleen' },
               4: { name: 'entity.name.type.parameter.fleen' },
-              5: { name: 'punctuation.definition.typeparams.end.fleen' },
+              5: { name: 'punctuation.separator.comma.fleen' },
+              6: { name: 'punctuation.definition.typeparams.end.fleen' },
             },
           },
         ],
       },
 
-      // 0.1.1: `id[int](42)`, `id[int]`, `Pair[int, string] { ... }`.
+      // 0.1.1: `id[int](42)`, `id[int]`, `Pair[int, string] { ... }`,
+      // `show[(int, string)](...)`, `id[Option[int]]`.
       generic_args: {
         patterns: [
           {
-            // Require a type-shaped element (builtin type keyword or
-            // capitalized identifier) so `arr[i]` stays indexing.
-            match: '(\\[)\\s*((?:int|float|bool|string|unit|box|ref|ptr|channel|map|[A-Z][a-zA-Z0-9_]*)(?:\\s*,\\s*(?:int|float|bool|string|unit|box|ref|ptr|channel|map|[A-Z][a-zA-Z0-9_]*))*)\\s*(\\])',
+            // Require a type-shaped head so `arr[i]` stays indexing.
+            match: `(\\[)\\s*(${TYPE_ARG_LIST})\\s*(,?)\\s*(\\])`,
             captures: {
               1: { name: 'punctuation.definition.typeargs.begin.fleen' },
               2: { name: 'entity.name.type.fleen' },
-              3: { name: 'punctuation.definition.typeargs.end.fleen' },
+              3: { name: 'punctuation.separator.comma.fleen' },
+              4: { name: 'punctuation.definition.typeargs.end.fleen' },
             },
           },
         ],
