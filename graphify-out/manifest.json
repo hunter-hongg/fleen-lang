@@ -1,18 +1,4 @@
 {
-  ".dream/memory.yaml": {
-    "mtime": 1796649114.4915826,
-    "seen": 1797510847.7186017,
-    "ast_hash": "a46723013a10a73f4ac82900118e1d1b",
-    "semantic_hash": "a46723013a10a73f4ac82900118e1d1b",
-    "ast_empty": true
-  },
-  ".dream/pending.yaml": {
-    "mtime": 1796649705.6492782,
-    "seen": 1797510847.7186077,
-    "ast_hash": "4eaf31f9ec04706a5c38106bf22783fc",
-    "semantic_hash": "4eaf31f9ec04706a5c38106bf22783fc",
-    "ast_empty": true
-  },
   ".github/workflows/ci.yml": {
     "mtime": 1796732487.9057093,
     "seen": 1797510847.7186115,
@@ -32,11 +18,10 @@
     "semantic_hash": "ac1db67ef065cae76fd4a6207147706d"
   },
   "Cargo.toml": {
-    "mtime": 1796451302.5113504,
-    "seen": 1797510847.7188995,
-    "ast_hash": "fc54eb55945c66157cc91b09bbcb08bd",
-    "semantic_hash": "fc54eb55945c66157cc91b09bbcb08bd",
-    "ast_empty": true
+    "mtime": 1798205368.0428574,
+    "seen": 1798242508.3433728,
+    "ast_hash": "1948c0d7fdd1f4e6592734b43150a249",
+    "semantic_hash": "1948c0d7fdd1f4e6592734b43150a249"
   },
   "archive/clear/ontology/SCHEMA.json": {
     "mtime": 1792795700.146281,
@@ -58,16 +43,16 @@
     "semantic_hash": "b7a10512f2e95b5f3c6900823c9a13ee"
   },
   "fleen-compiler/src/codegen/bytecode.rs": {
-    "mtime": 1797065678.5129766,
-    "seen": 1797510847.71905,
-    "ast_hash": "08edc048c3666aaf2f0e3fbd57020e04",
-    "semantic_hash": "08edc048c3666aaf2f0e3fbd57020e04"
+    "mtime": 1798114077.10641,
+    "seen": 1798242508.3439822,
+    "ast_hash": "9b47fa11b4c95f46c5449206e02b04a6",
+    "semantic_hash": "9b47fa11b4c95f46c5449206e02b04a6"
   },
   "fleen-compiler/src/codegen/encoder.rs": {
-    "mtime": 1797065514.9558327,
-    "seen": 1797510847.7191007,
-    "ast_hash": "2a7b10f665701c17df201acbdb4dd82c",
-    "semantic_hash": "2a7b10f665701c17df201acbdb4dd82c"
+    "mtime": 1798114077.3274126,
+    "seen": 1798242508.3439906,
+    "ast_hash": "91548a1871c7c3c8efc4a9c312290a8b",
+    "semantic_hash": "91548a1871c7c3c8efc4a9c312290a8b"
   },
   "fleen-compiler/src/codegen/flnc.rs": {
     "mtime": 1797118537.1945274,
@@ -76,16 +61,16 @@
     "semantic_hash": "26fd8ca2047cebe5cf7b08adc082720b"
   },
   "fleen-compiler/src/codegen/mod.rs": {
-    "mtime": 1797253898.722963,
-    "seen": 1797510847.719192,
-    "ast_hash": "fc711ee7dd68fbbe2d4a862c764da77d",
-    "semantic_hash": "fc711ee7dd68fbbe2d4a862c764da77d"
+    "mtime": 1798114077.3754132,
+    "seen": 1798242508.3443558,
+    "ast_hash": "cc13af32bc889b3e5d9e42f4be7cf231",
+    "semantic_hash": "cc13af32bc889b3e5d9e42f4be7cf231"
   },
   "fleen-compiler/src/codegen/tests.rs": {
-    "mtime": 1797253732.192652,
-    "seen": 1797510847.7192366,
-    "ast_hash": "95634cef7a1897bd074477ff357ea266",
-    "semantic_hash": "95634cef7a1897bd074477ff357ea266"
+    "mtime": 1798114364.7365863,
+    "seen": 1798242508.3443606,
+    "ast_hash": "4a83fc458f72432e8edc32e3ba82b07e",
+    "semantic_hash": "4a83fc458f72432e8edc32e3ba82b07e"
   },
   "fleen-compiler/src/diag.rs": {
     "mtime": 1793522994.6575406,
@@ -100,10 +85,10 @@
     "semantic_hash": "44f7d4dd12052d3493b322da3f1a1fc1"
   },
   "fleen-compiler/src/lexer/lexer_impl.rs": {
-    "mtime": 1795828188.9397032,
-    "seen": 1797510847.7193983,
-    "ast_hash": "080c555c11ed2da2369583b65bb81325",
-    "semantic_hash": "080c555c11ed2da2369583b65bb81325"
+    "mtime": 1797938173.29588,
+    "seen": 1798242508.344603,
+    "ast_hash": "6ea9b1e537d8e6bba31d30a9baeba747",
+    "semantic_hash": "6ea9b1e537d8e6bba31d30a9baeba747"
   },
   "fleen-compiler/src/lexer/mod.rs": {
     "mtime": 1791712991.2845953,
@@ -112,16 +97,16 @@
     "semantic_hash": "dc368d2bf9c516f151c2df43cce5b1e7"
   },
   "fleen-compiler/src/lexer/token.rs": {
-    "mtime": 1795693498.320992,
-    "seen": 1797510847.7194889,
-    "ast_hash": "93b8e51cc482b56a520eff953294ee53",
-    "semantic_hash": "93b8e51cc482b56a520eff953294ee53"
+    "mtime": 1797938173.2968802,
+    "seen": 1798242508.344706,
+    "ast_hash": "2b4442ba6916227e4dfbaeb25309b645",
+    "semantic_hash": "2b4442ba6916227e4dfbaeb25309b645"
   },
   "fleen-compiler/src/lib.rs": {
-    "mtime": 1794737693.6902092,
-    "seen": 1797510847.7195337,
-    "ast_hash": "b1e88bc0358166c9a4fa7ab2e8284c7a",
-    "semantic_hash": "b1e88bc0358166c9a4fa7ab2e8284c7a"
+    "mtime": 1798111514.8711207,
+    "seen": 1798242508.3447099,
+    "ast_hash": "f2c0a6264815d542adc1f1fe0ecbcb3f",
+    "semantic_hash": "f2c0a6264815d542adc1f1fe0ecbcb3f"
   },
   "fleen-compiler/src/lower/cfg.rs": {
     "mtime": 1795091529.6185496,
@@ -130,28 +115,28 @@
     "semantic_hash": "2562014ddf3a86d86283067359174f25"
   },
   "fleen-compiler/src/lower/mir.rs": {
-    "mtime": 1797057408.4035008,
-    "seen": 1797510847.7196198,
-    "ast_hash": "d7403edb2675b75d8b3d27911078a2a0",
-    "semantic_hash": "d7403edb2675b75d8b3d27911078a2a0"
+    "mtime": 1798114076.9714086,
+    "seen": 1798242508.3448248,
+    "ast_hash": "0e088236473485ca870e68e9343fd82b",
+    "semantic_hash": "0e088236473485ca870e68e9343fd82b"
   },
   "fleen-compiler/src/lower/mod.rs": {
-    "mtime": 1797339089.5234842,
-    "seen": 1797510847.7196643,
-    "ast_hash": "f41921e25210ad72c245726d4ac58a91",
-    "semantic_hash": "f41921e25210ad72c245726d4ac58a91"
+    "mtime": 1798114364.4925838,
+    "seen": 1798242508.3448308,
+    "ast_hash": "01fac29a11ff7e08f30179cea02599ee",
+    "semantic_hash": "01fac29a11ff7e08f30179cea02599ee"
   },
   "fleen-compiler/src/lower/slots.rs": {
-    "mtime": 1797338868.878984,
-    "seen": 1797510847.7197073,
-    "ast_hash": "bfccfdc99cbd70f27394f8df33a12b44",
-    "semantic_hash": "bfccfdc99cbd70f27394f8df33a12b44"
+    "mtime": 1798031698.5291762,
+    "seen": 1798242508.3448346,
+    "ast_hash": "30aa718a18e6b22b52b713c56f404220",
+    "semantic_hash": "30aa718a18e6b22b52b713c56f404220"
   },
   "fleen-compiler/src/lower/tests.rs": {
-    "mtime": 1797339040.4077435,
-    "seen": 1797510847.7197511,
-    "ast_hash": "d7e48eaa03bb4143473bd74f55656b43",
-    "semantic_hash": "d7e48eaa03bb4143473bd74f55656b43"
+    "mtime": 1798114364.8155873,
+    "seen": 1798242508.34484,
+    "ast_hash": "2dae615d15fbd005a09f0104d194f69a",
+    "semantic_hash": "2dae615d15fbd005a09f0104d194f69a"
   },
   "fleen-compiler/src/main.rs": {
     "mtime": 1791286567.172165,
@@ -160,58 +145,58 @@
     "semantic_hash": "84eb8d3dd6f79d9af8d8e74dca2d1a31"
   },
   "fleen-compiler/src/parser/asi.rs": {
-    "mtime": 1795693563.9781623,
-    "seen": 1797510847.7198358,
-    "ast_hash": "4b11696c27745bd44715aac5bb4346fc",
-    "semantic_hash": "4b11696c27745bd44715aac5bb4346fc"
+    "mtime": 1797938188.5396724,
+    "seen": 1798242508.345104,
+    "ast_hash": "283a4a3042408e4f513c64de905959fa",
+    "semantic_hash": "283a4a3042408e4f513c64de905959fa"
   },
   "fleen-compiler/src/parser/ast.rs": {
-    "mtime": 1797425635.086385,
-    "seen": 1797510847.7198792,
-    "ast_hash": "7b2cf53d8dc971280769a6b14117d644",
-    "semantic_hash": "7b2cf53d8dc971280769a6b14117d644"
+    "mtime": 1797944834.1237216,
+    "seen": 1798242508.3451083,
+    "ast_hash": "f974800fe4bb9e0884bd4c08109123de",
+    "semantic_hash": "f974800fe4bb9e0884bd4c08109123de"
   },
   "fleen-compiler/src/parser/error.rs": {
-    "mtime": 1796908915.9460242,
-    "seen": 1797510847.719922,
-    "ast_hash": "ba4fbd6e3fa9877a84ac35153924ae64",
-    "semantic_hash": "ba4fbd6e3fa9877a84ac35153924ae64"
+    "mtime": 1797944884.4012537,
+    "seen": 1798242508.3451126,
+    "ast_hash": "669d090ce25a245011598582d1f4c06a",
+    "semantic_hash": "669d090ce25a245011598582d1f4c06a"
   },
   "fleen-compiler/src/parser/expr.rs": {
-    "mtime": 1797425635.0856714,
-    "seen": 1797510847.7199657,
-    "ast_hash": "15b9470f396a1ff8bc1a3a6ffdd85d93",
-    "semantic_hash": "15b9470f396a1ff8bc1a3a6ffdd85d93"
+    "mtime": 1797944884.4042537,
+    "seen": 1798242508.3451164,
+    "ast_hash": "bb71637bddacfac550abc71c97535789",
+    "semantic_hash": "bb71637bddacfac550abc71c97535789"
   },
   "fleen-compiler/src/parser/mod.rs": {
-    "mtime": 1797155526.2981973,
-    "seen": 1797510847.7200205,
-    "ast_hash": "d91c7c940f90be3c77b5c21928fa5999",
-    "semantic_hash": "d91c7c940f90be3c77b5c21928fa5999"
+    "mtime": 1797938188.5400598,
+    "seen": 1798242508.34512,
+    "ast_hash": "4365c2a09008aca505447f319fc20308",
+    "semantic_hash": "4365c2a09008aca505447f319fc20308"
   },
   "fleen-compiler/src/parser/tests.rs": {
-    "mtime": 1797339019.0319319,
-    "seen": 1797510847.7200634,
-    "ast_hash": "68bf3a095dab1fb70b8a11e25c011b7b",
-    "semantic_hash": "68bf3a095dab1fb70b8a11e25c011b7b"
+    "mtime": 1797944884.407254,
+    "seen": 1798242508.345126,
+    "ast_hash": "ad1a0e1cafe73a8dacce03b9ddc2a1ee",
+    "semantic_hash": "ad1a0e1cafe73a8dacce03b9ddc2a1ee"
   },
   "fleen-compiler/src/resolver/error.rs": {
-    "mtime": 1796994656.187742,
-    "seen": 1797510847.720106,
+    "mtime": 1797640922.1480246,
+    "seen": 1798242508.3452315,
     "ast_hash": "266dc84b2428fa29a5b99cafbd686dce",
     "semantic_hash": "266dc84b2428fa29a5b99cafbd686dce"
   },
   "fleen-compiler/src/resolver/hir.rs": {
-    "mtime": 1797338394.978879,
-    "seen": 1797510847.7201493,
-    "ast_hash": "b6a9198f555b9d9cdd7308f66601323e",
-    "semantic_hash": "b6a9198f555b9d9cdd7308f66601323e"
+    "mtime": 1797945600.515792,
+    "seen": 1798242508.3452387,
+    "ast_hash": "8ca4a883655fde21fb416c9e72533ffc",
+    "semantic_hash": "8ca4a883655fde21fb416c9e72533ffc"
   },
   "fleen-compiler/src/resolver/mod.rs": {
-    "mtime": 1797425694.894196,
-    "seen": 1797510847.7201927,
-    "ast_hash": "ecfb98f0a334664607eccbf59369da24",
-    "semantic_hash": "ecfb98f0a334664607eccbf59369da24"
+    "mtime": 1797945811.057183,
+    "seen": 1798242508.345243,
+    "ast_hash": "b9fee32e16889c1cdba069e93e8468eb",
+    "semantic_hash": "b9fee32e16889c1cdba069e93e8468eb"
   },
   "fleen-compiler/src/resolver/modules.rs": {
     "mtime": 1795263397.7453668,
@@ -250,22 +235,22 @@
     "semantic_hash": "42cc2097c5c69bc9319ab66a1fce6a48"
   },
   "fleen-compiler/src/typeck/builtins.rs": {
-    "mtime": 1795789674.2938778,
-    "seen": 1797510847.7204814,
-    "ast_hash": "aa42936fd6cbe50d24c5ab83f2339050",
-    "semantic_hash": "aa42936fd6cbe50d24c5ab83f2339050"
+    "mtime": 1798031713.7346864,
+    "seen": 1798242508.345946,
+    "ast_hash": "4ae2f092b88faa1a2b500ff272a101aa",
+    "semantic_hash": "4ae2f092b88faa1a2b500ff272a101aa"
   },
   "fleen-compiler/src/typeck/error.rs": {
-    "mtime": 1797339680.5802984,
-    "seen": 1797510847.7205245,
-    "ast_hash": "68b3fd81be883be242892356ead5bb9f",
-    "semantic_hash": "68b3fd81be883be242892356ead5bb9f"
+    "mtime": 1798031279.6435595,
+    "seen": 1798242508.3459496,
+    "ast_hash": "c773105e56a8d07d121a99472a2e05c4",
+    "semantic_hash": "c773105e56a8d07d121a99472a2e05c4"
   },
   "fleen-compiler/src/typeck/infer.rs": {
-    "mtime": 1797425635.0919797,
-    "seen": 1797510847.7205691,
-    "ast_hash": "cdea03d6df92d86a279cd8e1f175f470",
-    "semantic_hash": "cdea03d6df92d86a279cd8e1f175f470"
+    "mtime": 1798031279.5902777,
+    "seen": 1798242508.3459527,
+    "ast_hash": "a2c719ecf3bd0d2bcc03b76b7f5224ef",
+    "semantic_hash": "a2c719ecf3bd0d2bcc03b76b7f5224ef"
   },
   "fleen-compiler/src/typeck/mod.rs": {
     "mtime": 1794734183.9816737,
@@ -274,22 +259,22 @@
     "semantic_hash": "ed763d409486597554687aa7890652e8"
   },
   "fleen-compiler/src/typeck/ownership.rs": {
-    "mtime": 1797043784.1873717,
-    "seen": 1797510847.7206542,
-    "ast_hash": "0660df9253dd0fb3b61d12325ad41c41",
-    "semantic_hash": "0660df9253dd0fb3b61d12325ad41c41"
+    "mtime": 1798031253.0834844,
+    "seen": 1798242508.3460836,
+    "ast_hash": "99cc2eedc859730b8e825ace3b560478",
+    "semantic_hash": "99cc2eedc859730b8e825ace3b560478"
   },
   "fleen-compiler/src/typeck/tests.rs": {
-    "mtime": 1797159301.8853645,
-    "seen": 1797510847.7206974,
-    "ast_hash": "e64f86adc2a2401a8b889651ed2ab248",
-    "semantic_hash": "e64f86adc2a2401a8b889651ed2ab248"
+    "mtime": 1798111478.032712,
+    "seen": 1798242508.346088,
+    "ast_hash": "7a47da5a61bfd76e6f970696779e7e14",
+    "semantic_hash": "7a47da5a61bfd76e6f970696779e7e14"
   },
   "fleen-compiler/src/typeck/typed_hir.rs": {
-    "mtime": 1797338846.417414,
-    "seen": 1797510847.7207406,
-    "ast_hash": "f3b3599a715762a008284c8078a621e9",
-    "semantic_hash": "f3b3599a715762a008284c8078a621e9"
+    "mtime": 1797945612.2823887,
+    "seen": 1798242508.3460925,
+    "ast_hash": "10b03c84862600de9680fa9a875f49b2",
+    "semantic_hash": "10b03c84862600de9680fa9a875f49b2"
   },
   "fleen-compiler/src/typeck/unify.rs": {
     "mtime": 1791268050.1152058,
@@ -310,8 +295,8 @@
     "semantic_hash": "05d3b28331db44850248e36f3d2d9710"
   },
   "fleen-compiler/tests/lexer_integration.rs": {
-    "mtime": 1791206781.531288,
-    "seen": 1797510847.7209072,
+    "mtime": 1797755233.145279,
+    "seen": 1798242508.3464198,
     "ast_hash": "5cbd9d5c0c9e6c5702f364b866ad849f",
     "semantic_hash": "5cbd9d5c0c9e6c5702f364b866ad849f"
   },
@@ -322,16 +307,16 @@
     "semantic_hash": "3f2d606a49567eba7a9b03ff30701f2e"
   },
   "fleen-compiler/tests/resolver_integration.rs": {
-    "mtime": 1797339889.3999841,
-    "seen": 1797510847.7209866,
-    "ast_hash": "943b98b158b5ddc0b053d8d01d80ecaf",
-    "semantic_hash": "943b98b158b5ddc0b053d8d01d80ecaf"
+    "mtime": 1797945772.7346554,
+    "seen": 1798242508.34653,
+    "ast_hash": "5aacbbbb7a9ca978651e5a815c21af6a",
+    "semantic_hash": "5aacbbbb7a9ca978651e5a815c21af6a"
   },
   "fleen-compiler/tests/typeck_integration.rs": {
-    "mtime": 1797252394.9118364,
-    "seen": 1797510847.721037,
-    "ast_hash": "8cccf4391f2d4e9315dd505ff94017ab",
-    "semantic_hash": "8cccf4391f2d4e9315dd505ff94017ab"
+    "mtime": 1797723768.9805648,
+    "seen": 1798242508.3465335,
+    "ast_hash": "5a55a1d369dc2f9e27fd22800ed318f4",
+    "semantic_hash": "5a55a1d369dc2f9e27fd22800ed318f4"
   },
   "fleen-verify/Cargo.toml": {
     "mtime": 1793522933.265862,
@@ -358,16 +343,16 @@
     "semantic_hash": "f17cc3cfb8d5613d2a32b81e731745a1"
   },
   "fleen-verify/src/tests.rs": {
-    "mtime": 1797067772.6114745,
-    "seen": 1797510847.721235,
-    "ast_hash": "1477d6e0fba1bfffa46261dcd86c060a",
-    "semantic_hash": "1477d6e0fba1bfffa46261dcd86c060a"
+    "mtime": 1798114365.05459,
+    "seen": 1798242508.346942,
+    "ast_hash": "b95e32e563e325a89966902dcc849649",
+    "semantic_hash": "b95e32e563e325a89966902dcc849649"
   },
   "fleen-verify/src/verify.rs": {
-    "mtime": 1797118812.459257,
-    "seen": 1797510847.7212753,
-    "ast_hash": "17b0fe5aeb2b1f19ab588f0656eb3afb",
-    "semantic_hash": "17b0fe5aeb2b1f19ab588f0656eb3afb"
+    "mtime": 1798114390.0558677,
+    "seen": 1798242508.3469462,
+    "ast_hash": "008ec9e45d616457e9107c37bb6cd163",
+    "semantic_hash": "008ec9e45d616457e9107c37bb6cd163"
   },
   "fleen-verify/tests/cli.rs": {
     "mtime": 1793524597.1451447,
@@ -388,10 +373,10 @@
     "semantic_hash": "610812bfc37461b9f60d70f5ad360069"
   },
   "fleen-vm/src/error.rs": {
-    "mtime": 1797066668.153386,
-    "seen": 1797510847.7214317,
-    "ast_hash": "15f52373c275652e6052cf1345e0c2c8",
-    "semantic_hash": "15f52373c275652e6052cf1345e0c2c8"
+    "mtime": 1798114153.435249,
+    "seen": 1798242508.3472493,
+    "ast_hash": "1c54bb497a8dd1500936af5c918f06c6",
+    "semantic_hash": "1c54bb497a8dd1500936af5c918f06c6"
   },
   "fleen-vm/src/executor.rs": {
     "mtime": 1796645109.3617156,
@@ -424,22 +409,22 @@
     "semantic_hash": "eba5f5bfe9c8c9689a349f1ae47cfa78"
   },
   "fleen-vm/src/tests.rs": {
-    "mtime": 1797118737.5009575,
-    "seen": 1797510847.7216644,
-    "ast_hash": "2bc3e9d6fd60d809fec2909635097844",
-    "semantic_hash": "2bc3e9d6fd60d809fec2909635097844"
+    "mtime": 1798116410.5108304,
+    "seen": 1798242508.3481193,
+    "ast_hash": "8add804176a02ce7096b655783d05bd6",
+    "semantic_hash": "8add804176a02ce7096b655783d05bd6"
   },
   "fleen-vm/src/value.rs": {
-    "mtime": 1797118704.8084037,
-    "seen": 1797510847.7217035,
-    "ast_hash": "548f7e7dd8dfde66acdd7fbabdb98a16",
-    "semantic_hash": "548f7e7dd8dfde66acdd7fbabdb98a16"
+    "mtime": 1798114129.3558958,
+    "seen": 1798242508.3481243,
+    "ast_hash": "46b4ea9c6bf71aa5d80d51ec18fbdfc8",
+    "semantic_hash": "46b4ea9c6bf71aa5d80d51ec18fbdfc8"
   },
   "fleen-vm/src/vm.rs": {
-    "mtime": 1797118675.2649016,
-    "seen": 1797510847.7217422,
-    "ast_hash": "9cb30fbbbf204743552da0e62ae158a6",
-    "semantic_hash": "9cb30fbbbf204743552da0e62ae158a6"
+    "mtime": 1798116369.5250995,
+    "seen": 1798242508.3481283,
+    "ast_hash": "cb6698252c6023cf33dda4b4921ede29",
+    "semantic_hash": "cb6698252c6023cf33dda4b4921ede29"
   },
   "fleen-vm/tests/cli.rs": {
     "mtime": 1793524765.2635977,
@@ -478,10 +463,10 @@
     "semantic_hash": "a71aefab567d5acf7c8e6104b6f93ba4"
   },
   "fleen-vm/tests/std_byte_identity.rs": {
-    "mtime": 1795820179.4115062,
-    "seen": 1797510847.7220259,
-    "ast_hash": "2fa2d469b0a61255cd852d89256c4fd7",
-    "semantic_hash": "2fa2d469b0a61255cd852d89256c4fd7"
+    "mtime": 1797945865.040952,
+    "seen": 1798242508.348821,
+    "ast_hash": "2f2307c10d977db3e24718ea224b3a49",
+    "semantic_hash": "2f2307c10d977db3e24718ea224b3a49"
   },
   "fleen-vm/tests/v1_compat.rs": {
     "mtime": 1794052356.095659,
@@ -786,10 +771,10 @@
     "semantic_hash": "08f0c59595032509d3b1938738f1dfd7"
   },
   "website/scripts/fleen-grammar.js": {
-    "mtime": 1796389973.9251654,
-    "seen": 1797510847.7236767,
-    "ast_hash": "632741fc2feb49aec008873d479b07a4",
-    "semantic_hash": "632741fc2feb49aec008873d479b07a4"
+    "mtime": 1798240561.296495,
+    "seen": 1798242508.3544133,
+    "ast_hash": "9eac137a5fa5be481b38e33a73bf32f2",
+    "semantic_hash": "9eac137a5fa5be481b38e33a73bf32f2"
   },
   "website/scripts/fleenup-init.js": {
     "mtime": 1796643790.6121519,
@@ -828,10 +813,10 @@
     "semantic_hash": "b2f3f92f3c95519dbf7af0bafc4b673d"
   },
   "website/scripts/std.js": {
-    "mtime": 1796390004.9596226,
-    "seen": 1797510847.7239468,
-    "ast_hash": "e7b59e46789efd05bfcec14aff99badc",
-    "semantic_hash": "e7b59e46789efd05bfcec14aff99badc"
+    "mtime": 1798240561.378496,
+    "seen": 1798242508.3555923,
+    "ast_hash": "df3ec34e35ae3f648e4c8bb56393d19c",
+    "semantic_hash": "df3ec34e35ae3f648e4c8bb56393d19c"
   },
   "website/src/components/ContributeContent.astro": {
     "mtime": 1796390118.586755,
@@ -1304,10 +1289,10 @@
     "semantic_hash": "b2066bc0a3533fba00ead01641cb1830"
   },
   "website/tests/std.mjs": {
-    "mtime": 1796390225.9254863,
-    "seen": 1797510847.727742,
-    "ast_hash": "815675f60ec50759dbe0a3cdd3539746",
-    "semantic_hash": "815675f60ec50759dbe0a3cdd3539746"
+    "mtime": 1798240561.6024988,
+    "seen": 1798242508.366157,
+    "ast_hash": "4600faa0087f3b014c4b8e93b59e1301",
+    "semantic_hash": "4600faa0087f3b014c4b8e93b59e1301"
   },
   "website/tests/t15-static.mjs": {
     "mtime": 1796390204.9037042,
@@ -1321,10 +1306,16 @@
     "ast_hash": "00334e7953d65d91fe7552c67acb8d78",
     "semantic_hash": "00334e7953d65d91fe7552c67acb8d78"
   },
-  "website/package-lock.json": {
-    "mtime": 1796375717.20989,
-    "seen": 1797510847.727859,
-    "ast_hash": "4d6953140cb1b590ac6674001d0c4b81",
-    "semantic_hash": "4d6953140cb1b590ac6674001d0c4b81"
+  "openspec/config.yaml": {
+    "mtime": 1798025029.7503674,
+    "seen": 1798242508.352302,
+    "ast_hash": "500a0a16229f8fd0848dc7cff85d21e9",
+    "semantic_hash": "500a0a16229f8fd0848dc7cff85d21e9"
+  },
+  "release/0.1.0/meta.json": {
+    "mtime": 1798240981.1168242,
+    "seen": 1798242508.3529644,
+    "ast_hash": "b05a8d6a5758719a75c798ca36094e09",
+    "semantic_hash": "b05a8d6a5758719a75c798ca36094e09"
   }
 }
