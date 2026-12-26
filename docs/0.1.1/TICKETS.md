@@ -578,6 +578,31 @@
 > in `builtins.rs` separates schematic `Var` (typeck error) from an enclosing
 > scheme's `Param` in nested generic calls (substituted here).
 
+> **Review fold (G-T10/G-T11 two-axis review, 2026-12-26):**
+> - Standards (SPEC §11/§12): removed the two `.expect(...)` calls in
+>   non-test `mono.rs`; malformed `GenericArgs` now falls back totally.
+> - D8 per-module cap now counts `total_instances` rather than pending queue
+>   length (`MonomorphizationLimitScope::{PerScheme, PerModule}`), and
+>   `report_limit` emits at most one diagnostic per cap scope. Probed with a
+>   5-scheme × 210-shallow-type program (1050 instances): before the fix no
+>   module cap fired and 1045 errors flooded; after the fix exactly one
+>   per-module `MonomorphizationLimit` (`gt11_per_module_cap_reports_monomorphization_limit`,
+>   `/tmp/gt10probe/modulecap.fln`).
+> - D6 deferred ownership verdicts now also cover channel sends and map-value
+>   tuple Copy checks: `infer.rs` guards both `Param`-carrying queries and
+>   `InstantiatedArgChecker` re-evaluates them on concrete instances. Probes:
+>   `send_it<T>(ch: channel<T>, x: T)` with `ch.send(x)` on `T = string`
+>   reported `OwnedChannelArgRequiresMove(x)` where the monomorphic equivalent
+>   errors (`gt10_channel_send_owned_arg_requires_move_for_string_instance`);
+>   `f<T>(x: T)` with `map[int, (T, int)]` compiles for `T = int` and reports
+>   `MapValueNotOwned((string, int))` for `T = string`
+>   (`gt10_map_value_tuple_copy_verdict_is_per_instance`).
+> - `InstantiatedArgChecker::call_args` consults concrete `user_param_types`
+>   so builtin arguments and `ref` parameters are not treated as consuming.
+> - Smell cleanup: `GenericRef`, `canonical_args`, `Monomorphizer`,
+>   `NoPlaceholders`, and `Span` on `Visit::ty`. Known baseline smell retained:
+>   the parallel `Walker` / `RewriteCtx` traversals remain arm-for-arm mirrors.
+
 ### G-T12 — Lower: mangled `func_ids`, `LoadFunc`, `PartialApply`
 
 - [ ] Register monomorphized `Func` names in `LowerCtx::func_ids`

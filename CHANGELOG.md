@@ -133,6 +133,21 @@
 - Unit tests plus `tests/e2e/valid/generic_mono.fln` and
   `tests/e2e/invalid/generic_monomorphization_limit.fln`.
 
+#### G-T10 / G-T11 review fold
+- Removed non-test `.expect(...)` in `mono.rs` (SPEC §11/§12) with a total
+  fallback for malformed `GenericArgs`.
+- D8 per-module cap now counts total emitted instances, not pending worklist
+  length, with `MonomorphizationLimitScope` and one diagnostic per cap scope;
+  verified by `gt11_per_module_cap_reports_monomorphization_limit` on a
+  1050-instance program.
+- Deferred per-instance ownership verdicts to channel sends and map-value
+  tuple Copy checks (`gt10_channel_send_owned_arg_requires_move_for_string_instance`,
+  `gt10_map_value_tuple_copy_verdict_is_per_instance`); `call_args` now reads
+  concrete `user_param_types` so builtin and `ref` arguments are not
+  misclassified as consuming.
+- Named `GenericRef`, `canonical_args`, `Monomorphizer`, `NoPlaceholders` and
+  threaded `Span` through `Visit::ty`.
+
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
 > **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0
