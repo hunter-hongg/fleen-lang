@@ -1,0 +1,418 @@
+# 0.1.1 — The Generics Release (Tickets)
+
+> Companion to `docs/0.1.1/PLAN.md`. One card = one unit of work, closed with
+> tests. Decisions D1–D12 are **settled at planning level** (PLAN §1); a card
+> may reopen one only by adding a new decision entry to `PLAN.md`, not by
+> editing it silently.
+>
+> **Status**: planning complete; **G-T01 done** (D1–D12 recap + PLAN landed);
+> **23 cards open** (G-T02–G-T16 implementation, E-T01–E-T06 documentation,
+> R-T01–R-T02 release/CI).
+>
+> **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
+> table changes, zero `fleen-verify` / `fleen-vm` changes; bytecode stays
+> content-driven v10 (PLAN §4). Every generic instance is a concrete `Func`
+> emitted by a new compile-time monomorphization pass between typeck and
+> lower. The hard invariant is that `Type::Param` / `Type::Var` never reach
+> `lower`, `codegen`, `verify` or `vm` (`FieldTypeTag::of` maps `Param` to
+> `Unit` as a declaration-site placeholder, so a leak would emit a wrong
+> shape tag silently). Every card touching a shared path keeps non-generic
+> behavior byte-identical; the full 0.1.0 e2e suite is the standing
+> regression net and must stay green with unchanged `.expected` output.
+>
+> **Regression-test-first rule** (SPEC §7): D12's three pins (comparison,
+> indexing, and the previously-invalid `func f<T>` / `struct S<A>` /
+> `f[int](...)` shapes) are written at the merge-base before the parser
+> change, then flipped in the same commit as the parser change.
+>
+> **Note 段 append-only**: once a card has a `> **Note` / `> **As-built` /
+> `> **Recap audit` block, that block is appended to and never rewritten or
+> deleted; corrections go into a new appended block (0.1.0 TICKETS H-T01
+> precedent).
+>
+> **Board order**: cards are ordered by dependency within board G; boards E
+> and R may run in parallel with G where they only touch docs/CI, except
+> E-T03–E-T06 which claim the Generics ✅ matrix row only after G-T16 is
+> green.
+
+---
+
+## Board G — Generics (16 cards)
+
+### G-T01 — Decision recap + PLAN.md landing (D1–D12)
+
+- [x] Verify the 12 decisions in PLAN §1 are complete and non-overlapping:
+      D1/D2/D9 are form rules, D3/D4/D6/D7 are type/ownership rules, D5/D8
+      are the monomorphization architecture, D10–D12 are module/std/break
+      rules.
+- [x] Confirm the maintainer-approved syntax package (2026-12-26): explicit
+      call-site type args `[...]`, declaration heads `<...>`.
+- [x] Confirm PLAN §0.1 leaves every other 0.1.1 abstraction-machinery item
+      (traits / bounds / closures / recursive types / deep `==` / …) on the
+      0.1.x backlog with its own future board. Audit cross-checked all 21
+      historical "0.1.1" rows in `docs/0.1.0/PLAN.md §0.1`; none beyond the
+      two generics rows is claimed by this board, and the seven not named
+      individually in PLAN §0.1/§8 are now listed in PLAN §0.1.1 "Backlog
+      coverage".
+- [x] Land `docs/0.1.1/PLAN.md` (drafted at planning time — closes when
+      committed).
+
+> **Note (planning)**: D5's monomorphization choice is forced by 0.0.7 D7's
+> "no runtime type tags on non-enum values" posture; the reverse choice
+> (type erasure) would break `Value`, `FieldTypeTag`, `struct_defs` /
+> `enum_defs`, bytecode version and `fleen-verify` together. L2 requires
+> that cost to stay visible in D5, not be hand-waved as "replaceable later".
+
+> **Recap audit (2026-12-26)**: the 12 decisions are **complete and
+> non-overlapping** — D1/D2/D9 own the form surface, D3/D4/D6/D7 own the
+> type/ownership rules, D5/D8 own the monomorphization architecture, and
+> D10–D12 own module/std/break policy. Every check below is against the
+> 0.1.0 release tree (`3c0c69b`) with `fleen-vm --no-color` probes under
+> `/tmp/gt01/` (throwaway files, not committed fixtures); this card adds no
+> compiler source and no test.
+>
+> - **D1 / D9 (declaration heads) — confirmed; shared `type_params`.**
+>   `docs/SYNTAX.ebnf:170` already defines `type_params = "<" , ident ,
+>   { "," , ident } , [ "," ] , ">" ;` for `enum_decl` (0.0.7 T01), and
+>   `ast::TypeParam` at `fleen-compiler/src/parser/ast.rs:162` carries
+>   `name` + `span`; `EnumDecl` (`ast.rs:151`) already has
+>   `type_params: Vec<TypeParam>`, while `FuncDecl` (`:193`), `StructDecl`
+>   (`:175`) and `CurriedSignature` (`:247`) do not yet. Probes: `func id<T>(x: T): T
+>   = x` → `parse: parse error: expected '(' after function name, found <
+>   at 7..8`; `struct S<A> { x: A }` → `parse: parse error: expected '{'
+>   after struct name, found < at 8..9`. D9 specializes D1 for the
+>   `#feature curry` signature line and leaves the body line unchanged;
+>   `SignatureTypeParamMismatch` is a new resolver diagnostic (G-T06), not
+>   an overlap with D1.
+> - **D2 / D12 (explicit `[...]` and regression baseline) — confirmed.**
+>   Merge-base probes: `a < b`, `xs[1]`, `f(1) < g(2)` print `true`, `20`,
+>   `true` (exit 0); `id[int](42)` → `parse: parse error: expected
+>   expression, found int at 48..51`. Type-position `named_type` already
+>   accepts both `<...>` and `[...]` (`docs/SYNTAX.ebnf:291-294`, 0.0.7 D9)
+>   and `channel<T>(capacity)` is a reserved-word constructor, so D2's
+>   expression-position rule leaves both untouched.
+> - **D3 (inference) — confirmed; the machinery to generalize has a real
+>   gap.** `collect_bindings` (`fleen-compiler/src/typeck/builtins.rs:739`)
+>   and `resolve_schematic_call` / `resolve_schematic_partial` (`:628` /
+>   `:678`) provide the `VarConflict` and unbound-variable pattern, but
+>   `collect_bindings` currently covers only `Var`, `Array`, `Map`, `Result`,
+>   `Func`, and `contains_unbound_var` (`:717`) does not descend into
+>   `Tuple` or `Map`. G-T08's all-variant unification is therefore required,
+>   not cosmetic.
+> - **D4 (fully-applied constructors) — confirmed.** The enum half is
+>   already `Type::App(Box<EnumInfo>, Vec<Type>)` at
+>   `fleen-compiler/src/typeck/typed_hir.rs:93`; `StructInfo` (`:51`) has
+>   no `type_param_count` yet, so D4's `StructApp` + arity diagnostics
+>   extend the same rule to structs.
+> - **D5 / D8 (monomorphization, termination) — confirmed.**
+>   `typeck::typed_hir::rewrite_type` (`:544`) already walks every composite
+>   variant, so `substitute_params` (`:432`) is reusable as planned.
+>   `codegen/bytecode.rs:181` `FieldTypeTag::of` maps `Type::Param` to
+>   `Unit` (`:205`) and already has a `debug_assert!` for `Var` (`:232`)
+>   but not `Param` (G-T13's pin); `lower` mentions neither `Param` nor
+>   `Var`. `ModuleDef::mangled_name` (`resolver/modules.rs:141`) is the
+>   existing module-qualification helper, not an instance mangler — D5's
+>   `id<int>` names a *rendered*, safe constant-pool identifier, not a
+>   source spelling (D2 still governs source).
+> - **D6 (ownership) — confirmed in rule content; the stage boundary is
+>   the cross-stage seam already assigned to G-T10/G-T11.**
+>   `app_is_copy` (`typeck/typed_hir.rs:446`, the line G-T09 cites as
+>   `typed_hir.rs:446`) and `contains_in_value_position` (`:467`) are the
+>   argument-dependent predicates to extend; `reject_bare_owned_arg` lives
+>   in `typeck/infer.rs` and `typeck/ownership.rs` runs a second pass over
+>   `TypedHir`. Because D5 places monomorphization after typeck while D6
+>   forbids any ownership verdict on a `Type` still containing `Param`, the
+>   ownership check must see the *instantiated* body; G-T10's planning Note
+>   and G-T11's worklist card own that wiring.
+> - **D7 (bare generic values) — confirmed.** Distinct from D2/D4: D2
+>   defines the `[...]` spelling, D7 forbids the uninstantiated base as a
+>   value while allowing `id[int]` in `LoadFunc` / `PartialApply` (G-T06,
+>   G-T12).
+> - **D10 / D11 / D12 (integration) — confirmed.** `ExportDef` carries
+>   `pub` arity today; no change to `build_module_table` / import cycles.
+>   Schematic std builtins stay in `builtins.rs`. D12's three pins above
+>   are all confirmed at `3c0c69b`.
+>
+> **Maintainer syntax package (2026-12-26)**: PLAN §0.4 records the approved
+> `[...]` call-site / `<...>` declaration-head split; no drift found in
+> D1–D12 or in the card text above.
+>
+> **Backlog coverage (G-T01 bullet 3)**: all 21 rows destined "0.1.1" in
+> `docs/0.1.0/PLAN.md §0.1` were cross-checked against PLAN §0.1's split
+> table and §8's out-of-scope table. Two land on this board (function-level
+> generics, struct parameterization); the other 19 stay on later 0.1.x
+> boards. Seven of those 19 were not named individually (full `as`
+> conversion matrix, user-defined `Drop` + `ref` at local/global/return
+> position, multi-thread executor / `Send`, `ptr` across channels/await,
+> generic unsafe `UnsafeCell<T>`, higher-order map helpers, `for` over
+> `string`) and are now listed in PLAN §0.1.1 "Backlog coverage".
+> `website/scripts/roadmap.js:120` `POST_011` still lists Generics +
+> Operator overloading + FFI; R-T02 removes Generics.
+
+### G-T02 — EBNF: `type_params` on func/struct/curried_sig, `generic_args`
+
+- [ ] Add `docs/SYNTAX.ebnf` header block for 0.1.1 (generics, no bytecode
+      change).
+- [ ] Extend `func_decl`, `struct_decl` and `curried_sig` with `[ type_params ]`
+      (reusing the 0.0.7 production).
+- [ ] Add `generic_args` postfix and its type-list / resolver disambiguation
+      note (PLAN §2.1).
+- [ ] Unit-test the EBNF file's syntax if the repo has a grammar check; at
+      minimum verify no existing production is renamed or removed.
+
+### G-T03 — Lexer: no new tokens, regression pins first
+
+- [ ] Pin at the merge-base (before G-T05): `a < b`, `x[0]`, `f(1) < g(2)`
+      compile and run with unchanged output; `func f<T>(...)` and `f[int](...)`
+      are currently rejected.
+- [ ] Confirm the lexer needs no new keyword or token kind (`<`, `>`, `[`,
+      `]` already exist) and add a comment/regression test saying so.
+- [ ] Flip the newly-valid shape pins in the same commit as G-T05.
+
+### G-T04 — AST: type parameters and generic call suffix
+
+- [ ] Add `type_params: Vec<TypeParam>` to `ast::FuncDecl` and
+      `ast::StructDecl` (reusing the 0.0.7 `TypeParam` at
+      `parser/ast.rs:162`), and to `ast::CurriedSignature`.
+- [ ] Add `generic_args: Vec<Type>` (or an `Expr` variant carrying base +
+      type args) to represent `f[int]` / `f[int](...)` distinctly from
+      `Index` until the resolver disambiguates (D2/D7).
+- [ ] Keep `Display` / `Debug` output for all existing nodes byte-identical.
+
+### G-T05 — Parser: declarations, calls, instantiated values
+
+- [ ] Parse `func ident<T>(...)` / `func ident<A, B>(...)` with trailing
+      comma and empty-`<>` rejection (D1).
+- [ ] Parse `struct ident<A, B> { ... }` (D1) and `ident<T> : type` under
+      `#feature curry` (D9).
+- [ ] Parse `f[int](...)` and `f[int]` as `generic_args` when the bracket
+      contents parse as a type list (D2/D7); keep `x[0]` as `Index`.
+- [ ] Parser errors: `GenericParamsEmpty`, `GenericCallArgsEmpty`,
+      `GenericCallAngleRejected` (a diagnostic for `id<int>(42)` naming
+      the `[...]` spelling, per SPEC §4 actionable errors).
+- [ ] Flip the regression pins from G-T03 in the same commit.
+
+### G-T06 — Resolver: type-param scope, export/import, bare-value rejection
+
+- [ ] Register `func` / `struct` type parameters in a declaration-local
+      scope (mirroring the 0.0.7 enum parameter registration, T03);
+      `DuplicateTypeParam` on repeats.
+- [ ] Carry type-parameter arity through `ExportDef` for `pub func` /
+      `pub struct` (D10); no change to `build_module_table` or import cycles.
+- [ ] Disambiguate `GenericArgs` vs `Index`: `GenericArgs` only when the
+      base resolves to a generic function/struct (D2).
+- [ ] Reject a bare generic function name used as a value
+      (`GenericFunctionValueNeedsArgs`, D7); allow `id[int]` as a value.
+- [ ] Pair `#feature curry` signature and body by name, value-param arity
+      **and** type-param count (`SignatureTypeParamMismatch`, D9).
+
+### G-T07 — Typeck: scheme signatures, `Param` conversion, explicit args
+
+- [ ] Extend `TypeChecker::func_signatures` (`infer.rs:756`) to store a
+      scheme (type-param count + template params/ret) alongside the existing
+      concrete signatures; keep concrete signatures unchanged for
+      non-generic functions.
+- [ ] Make `convert_type` resolve `Type::Param(i)` against the current
+      declaration-local scope; reject out-of-range `Param` as an internal
+      error, never silently `Unsupported`.
+- [ ] Check explicit `[...]` arity (`GenericArgArityMismatch`) and substitute
+      into the scheme signature before argument checking (D3 all-or-nothing).
+- [ ] Add `Type::StructApp(StructInfo, Vec<Type>)` (or generalize `App`) for
+      parameterized struct use sites, with arity checks (D4).
+
+### G-T08 — Typeck: call-site inference and instantiation recording
+
+- [ ] Generalize `collect_bindings` (`builtins.rs:739`) to a shared
+      structural unification over all `Type` variants (`Tuple`, `App`,
+      `StructApp`, `Map`, `Result`, `Func`, `Array`, `Box`, `Ref`, `Future`,
+      `Channel`, `Ptr`, `Var`, `Param`).
+- [ ] Bind scheme type parameters from argument types; report
+      `GenericArgInferenceFailed` for unbound parameters and a
+      `TypeMismatch`-shaped `VarConflict` for conflicting bindings (D3).
+- [ ] Record the concrete type-argument tuple on the `TypedExprHir::Call`
+      (or `Ident`) node so the monomorphization pass can instantiate it;
+      ensure no `Type::Var` / `Type::Param` leaks into TypedHir.
+
+### G-T09 — Typeck: parameterized struct literals and `is_copy`
+
+- [ ] Type-check `Pair[int, string] { first: ..., second: ... }` against
+      substituted field types; bare `Pair` in type position →
+      `TypeConstructorNeedsArgs`, too many args → `ArityMismatch` (D4).
+- [ ] Extend argument-dependent `is_copy` (0.0.7 D2, `typed_hir.rs:446`) to
+      `StructApp`; `Pair[int, bool]` is Copy, `Pair[string, int]` is owned.
+- [ ] Apply the storable discipline (`contains_future` /
+      `contains_channel` / `contains_ptr`, `typed_hir.rs:467`) to every
+      substituted field / enum payload; no `ptr[T]` / `Future[T]` /
+      `channel[T]` slot for any instance (D6).
+
+### G-T10 — Typeck: ownership verdicts on monomorphized instances
+
+- [ ] Define the exact pass boundary with G-T11: bare `T` in a generic
+      definition body is opaque (no Copy/owned assumption); the ownership
+      check (`typeck/ownership.rs`) runs over each instantiated body with
+      concrete field/param types (D6).
+- [ ] Ensure `reject_bare_owned_arg` and `move` / `clone` checks see the
+      instantiated parameter types (`id(42)` ok, `id(move s)` required for
+      `T = string`).
+- [ ] Verify no ownership decision is made from a `Type` still containing
+      `Param` (assert in the ownership pass).
+
+> **Note (planning)**: this is the main cross-stage seam. If the definition
+> body is checked with `T` conservatively owned, `id(x)`-shaped calls on
+> owned instantiations would wrongly require `move` / reject legal copies;
+> deferring the verdict to the instance is the decision recorded in D6.
+
+### G-T11 — Monomorphization pass (new, typeck → lower)
+
+- [ ] Implement the worklist over `(scheme id, canonical concrete type-arg
+      tuple)` with a deterministic mangled name per instance (D5).
+- [ ] Clone each referenced generic `TypedHir` body with `substitute_params`
+      rewritten for function type parameters; emit concrete `Func` entries
+      into `TypedHirItem` / `lower`'s `func_ids` table.
+- [ ] Deduplicate recursive instantiations of the same key; reject unbounded
+      instance growth with `MonomorphizationLimit` at the planning caps
+      (256/scheme, 1024/module, D8).
+- [ ] Assert no `Type::Param` or `Type::Var` survives the pass; emit
+      instantiated `Func`s for imported `pub` generic schemes (D10).
+- [ ] Keep schematic std builtins (`builtins.rs`) untouched (D11).
+
+### G-T12 — Lower: mangled `func_ids`, `LoadFunc`, `PartialApply`
+
+- [ ] Register monomorphized `Func` names in `LowerCtx::func_ids`
+      (`lower/mod.rs:175`); no new MIR instructions.
+- [ ] Resolve `LoadFunc` / `Call` / `PartialApply` for instantiated function
+      values (`let g = id[int];`) through the concrete `FuncId` (D7, D9).
+- [ ] Confirm `lower_global_init` resolves instantiated generic calls
+      (`lower/mod.rs:392`) without introducing control flow in global inits.
+
+### G-T13 — Bytecode / verify / VM: zero-change assertion
+
+- [ ] Assert `MODULE_VERSION` and the content-driven v10 trigger set are
+      unchanged (`codegen/mod.rs:21-66`, `fleen-verify/src/verify.rs`).
+- [ ] Assert no new opcode, no `FieldTypeTag` change, no `struct_defs` /
+      `enum_defs` layout change; `fleen-vm` / `fleen-verify` diff is empty
+      on this board.
+- [ ] Add a unit test that `FieldTypeTag::of` is never called with
+      `Type::Param` or `Type::Var` on a monomorphized module (D5).
+- [ ] Add a codegen test that a generics-free module is byte-identical to
+      0.1.0 output.
+
+### G-T14 — Invalid fixtures (parser / resolver / typeck / e2e)
+
+- [ ] Parser: `generic_call_angle.fln` (`id<int>(42)` rejected with the
+      `[...]` help), `generic_func_empty_params.fln`, `generic_call_empty.fln`.
+- [ ] Resolver: `generic_dup_param.fln`, `generic_bare_value.fln`,
+      `generic_curried_mismatch.fln`.
+- [ ] Typeck: `generic_arg_arity.fln`, `generic_infer_failed.fln`,
+      `generic_arg_conflict.fln`, `generic_bare_struct.fln`,
+      `generic_partial_explicit.fln`.
+- [ ] E2E invalid: `generic_monomorphization_limit.fln` (`.fln` + `.exit`
+      + `.stderr` naming `MonomorphizationLimit`).
+
+### G-T15 — Valid e2e fixtures with `.expected` pins
+
+- [ ] `generic_demo.fln` — `id` inferred + explicit `[...]`, Copy and owned
+      instantiations (`move` split from D6).
+- [ ] `generic_option.fln` — generic function over the 0.0.7 `Option[T]`
+      (`unwrap_or`, `map_opt`).
+- [ ] `generic_pair.fln` — `struct Pair[A, B]`, `Pair[int, string] { ... }`,
+      Copy vs owned `is_copy`.
+- [ ] `generic_recursive_call.fln` — recursive generic function reusing one
+      monomorphized instance (D8).
+- [ ] `generic_curried.fln` — `#feature curry` `id<T> : T -> T`, instantiated
+      value and partial application.
+- [ ] `generic_content_version.fln` — module version assertion for a
+      generics-only module (no new opcode ⇒ stays content-driven).
+
+### G-T16 — Regression net: 0.0.7 enums + 0.1.0 full suite
+
+- [ ] Run the full `cargo test --workspace` and `fleen-vm` e2e suite; every
+      0.1.0 `.expected` file is byte-identical.
+- [ ] Run the existing parameterized-enum fixtures
+      (`tests/typeck/invalid/enum_param_*`, `tests/e2e/valid/*enum*`) and
+      confirm identical diagnostics / output.
+- [ ] Confirm `cargo fmt -- --check`, `cargo clippy --workspace --all-targets
+      -- -D warnings`, `cargo doc --no-deps` are green ("the build is the
+      check").
+
+---
+
+## Board E — Documentation (6 cards)
+
+### E-T01 — `docs/0.1.1/PLAN.md` (done at planning time)
+
+- [x] Landed `docs/0.1.1/PLAN.md` with D1–D12, bytecode/verify/VM impact,
+      test matrix and out-of-scope table.
+
+### E-T02 — `docs/0.1.1/TICKETS.md` (this file)
+
+- [x] Landed the 24-card ticket file.
+- [ ] Keep every card's `Note` / `As-built` block append-only as work lands.
+
+### E-T03 — `docs/DESIGN.md` §17 Feature Matrix + §18 Roadmap
+
+- [ ] Mark `Generics` ✅ in the `0.1.1` column; explicitly restrict this row
+      to **unconstrained** function-level generics + parameterized structs
+      (bounds / traits / closures stay ❌).
+- [ ] Update the §18 0.1.1 roadmap paragraph to describe the generics board
+      and point remaining abstraction-machinery items to later 0.1.x boards.
+- [ ] Add a short section on monomorphization and the `Param`/`Var` invariant
+      alongside the 0.0.7 parameterized-types section.
+
+### E-T04 — `SPEC.md` §13 Versioning + §14 quick reference + §15 matrix
+
+- [ ] Update the §13 0.1.1 goal paragraph from "Planning not started" to the
+      settled generics board, listing what remains on the 0.1.x backlog.
+- [ ] Add a "Generic Functions and Structs (0.1.1)" subsection to §14 with
+      `func id<T>`, `id[int](42)`, `struct Pair[A, B]`, and the `[...]` /
+      `<...>` rule (D1/D2/D4).
+- [ ] Mark `Generics` ✅ in §15's `0.1.1` column; leave Operator overloading,
+      Closures, bounds, HKT unchanged.
+
+### E-T05 — `docs/SYNTAX.ebnf` (linked to G-T02)
+
+- [ ] Confirm G-T02's EBNF additions are consistent with `SPEC.md §14` and
+      every example in `docs/0.1.1/PLAN.md §2` parses against the grammar.
+- [ ] Bump the grammar header comment from `v0.0.9` to `v0.1.1` and note the
+      0.1.0 additions already present in the body.
+
+### E-T06 — `CHANGELOG.md [0.1.1]` + version bump + `lang_docs/0.1.1/`
+
+- [ ] Open `## [0.1.1]` at the top of `CHANGELOG.md` with the generics
+      summary, the "0.1.x is not a semver stability promise" note, and no
+      breaking set.
+- [ ] Create `lang_docs/0.1.1/{en,zh}/` with the generics chapter(s) and
+      `README.md` index (0.1.0 layout).
+- [ ] Bump `Cargo.toml [workspace.package] version` and `std/VERSION` to
+      `0.1.1` **only** after R-T01's tag-first release sequence (see the
+      0.1.0 release-flow memory / `docs/0.1.0/TICKETS.md` R-T01).
+
+---
+
+## Board R — Release / CI (2 cards)
+
+### R-T01 — Website grammar + roadmap + release pipeline
+
+- [ ] Update `website/scripts/fleen-grammar.js` so `<T>` declaration heads
+      and `[...]` generic calls highlight correctly (0.1.0's `select` gap
+      broke `site.yml` — do not repeat).
+- [ ] Update `website/scripts/roadmap.js` `POST_011`: remove `Generics`,
+      keep `Operator overloading` and `FFI`; update the adjacent comment.
+- [ ] Run `npm test` and `npm run build` in `website/`; update any
+      hard-coded version facts in `website/tests/std.mjs` / `std.js` to read
+      from the repo instead of pinning `0.1.0`.
+- [ ] Cut `release/0.1.1/` with the proven 0.1.0 sequence: push annotated
+      tag `v0.1.1` alone first, wait for `release.yml` to publish the six
+      archives, then push the master version bump with the six committed
+      `.sha256` sidecars and `meta.json` (`status: released`,
+      `artifact_count: 6`).
+
+### R-T02 — Version-consistency gate + known CI smoke gaps
+
+- [ ] `bash scripts/check-versions.sh` and `bash scripts/validate-meta.sh`
+      agree across `Cargo.toml`, `std/VERSION`, `CHANGELOG.md`, `release/`,
+      `lang_docs/`.
+- [ ] Audit the two pre-existing `fleenup-smoke` failures (aarch64-linux qemu
+      `ld-linux-aarch64.so.1` sysroot; x86_64-windows `.ps1 -Encoding`) and
+      decide whether to fix them in this release or record them as
+      non-blocking again.
