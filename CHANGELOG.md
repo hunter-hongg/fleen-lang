@@ -3,9 +3,10 @@
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
 > `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. All G-T01–G-T05 cards are complete; G-T06 is in
-> progress (resolver type-param scope, D7 bare-value rejection, and the
-> `GenericArgs` HIR node that typeck/G-T07 will consume for monomorphization).
+> opcodes are needed. G-T01–G-T07 are complete (G-T07: typeck scheme
+> signatures, `Param(i)` declaration-local resolution, explicit `[...]`
+> arity checking, `Type::StructApp`, and the resolver/typeck fixes that
+> close the D12 func/struct pins' typeck gap).
 
 ### Implemented so far
 
@@ -23,6 +24,33 @@
   (`GenericFunctionValueNeedsArgs`); the instantiated form `id[T]` is
   allowed and carried through as `ExprGenericArgsHir` for G-T07.
 - `GenericArgsNotResolvedYet` (the G-T05 placeholder) removed.
+
+#### G-T07: typeck scheme signatures + `Param` conversion + explicit args
+- `func_schemes` records `(count, scheme_params, scheme_ret)` alongside
+  `func_signatures`; the concrete table keeps the scheme's types so a
+  call-site arity/shape check sees the right count before G-T11's
+  monomorphization substitutes.
+- `convert_type` resolves a bare `Named` name against the active
+  `param_scope` to `Type::Param(i)`; an applied parameter (`T<int>`) is
+  rejected with `TypeParameterTakesNoArgs`.
+- Explicit `[...]` arity is checked against the scheme in
+  `typeck_generic_args` (`GenericArgArityMismatch`); the substituted
+  result is stored on `TypedExprGenericArgsHir.ty`.
+- `Type::StructApp(StructInfo, Vec<Type>)` (D4): fully-applied
+  parameterized struct; `StructInfo` carries `type_param_count` and
+  `field_skeleton`; `build_struct_app` re-runs storable seals on the
+  substituted fields. `bytecode.rs` maps `FieldTypeTag::Struct` through
+  `StructApp`.
+- Resolver fix: `resolve_func_decl` now resolves `ret_type` inside the
+  `type_param_scope` block (params and body were already scoped; the
+  return type was the gap that left a bare `T` unresolvable).
+- Typeck fix: `typeck_func_decl` reuses the already-converted `ret_ty`
+  for `TypedFuncDeclHir.ret_type` instead of re-converting after the
+  scope is cleared (the old second conversion ran with an empty scope
+  and mis-reported `UnknownType` for a legal `Param(i)`).
+- D12 pins `generic_pin_func_decl_angle` / `generic_pin_struct_decl_angle`
+  now pass typeck and fail at codegen (`no \`main\` function found`);
+  their `.stderr` fixtures are updated in place.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

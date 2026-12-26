@@ -373,17 +373,33 @@
 
 ### G-T07 — Typeck: scheme signatures, `Param` conversion, explicit args
 
-- [ ] Extend `TypeChecker::func_signatures` (`infer.rs:756`) to store a
-      scheme (type-param count + template params/ret) alongside the existing
-      concrete signatures; keep concrete signatures unchanged for
-      non-generic functions.
-- [ ] Make `convert_type` resolve `Type::Param(i)` against the current
-      declaration-local scope; reject out-of-range `Param` as an internal
-      error, never silently `Unsupported`.
-- [ ] Check explicit `[...]` arity (`GenericArgArityMismatch`) and substitute
-      into the scheme signature before argument checking (D3 all-or-nothing).
-- [ ] Add `Type::StructApp(StructInfo, Vec<Type>)` (or generalize `App`) for
-      parameterized struct use sites, with arity checks (D4).
+> **Done (as-built notes):**
+> - `func_schemes: HashMap<String, (usize, Vec<Type>, Type)>` records
+>   `(type_param_count, scheme_params, scheme_ret)` alongside
+>   `func_signatures`; the concrete table keeps the scheme's parameter/return
+>   types so a call-site arity/shape check sees the right count before
+>   monomorphization (G-T11 substitutes).
+> - `convert_type` resolves a bare `Named` name against the current
+>   `param_scope` to `Type::Param(i)` (declaration order); out-of-range is
+>   impossible because the scope is set from the declaration's own
+>   `type_params`, and an applied parameter (`T<int>`) is rejected with
+>   `TypeParameterTakesNoArgs`.
+> - Explicit `[...]` arity is checked in `typeck_generic_args` against the
+>   scheme (`GenericArgArityMismatch`); the substituted result is stored on
+>   `TypedExprGenericArgsHir.ty`.
+> - `Type::StructApp(StructInfo, Vec<Type>)` (D4) carries the applied field
+>   types; `build_struct_app` re-runs storable seals on the substituted
+>   fields. `StructInfo` gained `type_param_count` and `field_skeleton`.
+> - The resolver's `resolve_func_decl` now resolves `ret_type` inside the
+>   `type_param_scope` block so a bare `T` in the return position stays
+>   declaration-local (the body/params were already scoped; the return type
+>   was the gap).
+> - `typeck_func_decl` reuses the already-converted `ret_ty` for
+>   `TypedFuncDeclHir.ret_type` instead of re-converting after the scope
+>   is cleared (the old second conversion ran with an empty scope).
+> - The D12 pins `generic_pin_func_decl_angle` / `generic_pin_struct_decl_angle`
+>   now pass typeck and fail at codegen (no `main`); their `.stderr`
+>   fixtures are updated in place.
 
 ### G-T08 — Typeck: call-site inference and instantiation recording
 
