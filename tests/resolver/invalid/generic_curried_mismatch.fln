@@ -1,0 +1,6 @@
+// 0.1.1 G-T14 (D9): curried signature/body type-parameter counts must match.
+#feature curry
+id<T> : T -> T
+id(x) = x
+main: () -> unit
+main() { }

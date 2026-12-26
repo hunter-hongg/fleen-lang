@@ -1,0 +1,4 @@
+// 0.1.1 G-T14 (D3): conflicting inferred bindings for one type parameter.
+// expect-typeck: TypeMismatch
+func same<T>(x: T, y: T): int = 1
+func main() { print(same(1, "hi") as string); }

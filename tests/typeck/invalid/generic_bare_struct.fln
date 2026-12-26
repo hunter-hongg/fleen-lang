@@ -1,0 +1,4 @@
+// 0.1.1 G-T14 (D4): a bare parameterized struct is not a type.
+// expect-typeck: TypeConstructorNeedsArgs
+struct Pair<A, B> { first: A, second: B }
+func main() { p = Pair { first: 1, second: 2 }; }

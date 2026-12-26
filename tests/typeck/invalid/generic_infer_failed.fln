@@ -1,0 +1,4 @@
+// 0.1.1 G-T14 (D3): a type parameter absent from all arguments cannot be inferred.
+// expect-typeck: GenericArgInferenceFailed
+func phantom<T>(x: int): int = 1
+func main() { print(phantom(42) as string); }

@@ -1,0 +1,3 @@
+// 0.1.1 G-T14 (D2): expression-position type args use `[...]`, not `<...>`.
+func id<T>(x: T): T = x
+func main() { print(id<int>(42) as string); }

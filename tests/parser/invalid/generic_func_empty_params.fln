@@ -1,0 +1,2 @@
+// 0.1.1 G-T14 (D1): an empty `<>` type parameter list is rejected.
+func id<>(x: int): int = x

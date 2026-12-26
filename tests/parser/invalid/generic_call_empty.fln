@@ -1,0 +1,3 @@
+// 0.1.1 G-T14 (D2): an empty `[]` type argument list is rejected.
+func id<T>(x: T): T = x
+func main() { id[](42); }

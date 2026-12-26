@@ -1,0 +1,1 @@
+generic type arguments in expression position use `[...]`, not `<...>`

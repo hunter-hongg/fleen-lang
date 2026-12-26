@@ -1,0 +1,4 @@
+// 0.1.1 G-T14 (D3): explicit type args cannot supply only part of the list.
+// expect-typeck: GenericArgArityMismatch
+func pair<T, U>(x: T, y: U): int = 1
+func main() { print(pair[int](1, "hi") as string); }

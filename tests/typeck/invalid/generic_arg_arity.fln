@@ -1,0 +1,4 @@
+// 0.1.1 G-T14 (D3): explicit type-arg count must match the scheme's arity.
+// expect-typeck: GenericArgArityMismatch
+func id<T>(x: T): T = x
+func main() { print(id[int, string](42) as string); }
