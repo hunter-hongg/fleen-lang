@@ -1,0 +1,26 @@
+// 0.1.1 G-T10/G-T11 (D5/D6/D8): monomorphization with concrete per-instance
+// ownership, Copy/owned split, explicit/inferred args, and recursive dedup.
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+func id<T>(x: T): T = x
+
+func count<T>(x: T, n: int): int =
+    if n == 0 { 0 } else { count(clone x, n - 1) + 1 }
+
+func wrap<T>(x: T): Pair[T, int] = Pair[T, int] { first: clone x, second: 7 }
+
+func main() {
+    print(id(42) as string);
+    s = "hi";
+    print(id(move s));
+    g = id[int];
+    print(g(9) as string);
+    print(count("a", 3) as string);
+    print(count(1, 4) as string);
+    p = wrap[string]("key");
+    print(p.first);
+    print(p.second as string);
+}

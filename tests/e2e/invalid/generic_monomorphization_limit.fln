@@ -1,0 +1,7 @@
+// 0.1.1 G-T11 (D8): unbounded recursive type-argument growth hits the
+// per-scheme MonomorphizationLimit (256 instances) instead of looping forever.
+func grow<T>(x: T): int = { y: [T] = [x]; grow(move y) }
+
+func main() {
+    print(grow(1) as string);
+}

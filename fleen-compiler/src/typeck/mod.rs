@@ -11,6 +11,7 @@
 pub mod builtins;
 pub mod error;
 pub mod infer;
+pub mod mono;
 pub mod ownership;
 pub mod typed_hir;
 pub mod unify;
@@ -54,7 +55,15 @@ pub fn typeck_with_features(
     hir: Hir,
     features: &crate::FeatureTable,
 ) -> Result<TypedHir, Vec<TypeckError>> {
-    let mut typed = TypeChecker::with_features(features).typeck(hir)?;
+    let typed = TypeChecker::with_features(features).typeck(hir)?;
+    // 0.1.1 G-T11 (D5/D8): monomorphization runs after typeck on the merged
+    // TypedHir and before ownership / lower. G-T10 (D6) then decides every
+    // ownership verdict on instantiated bodies with concrete types.
+    let mut typed = mono::monomorphize(typed)?;
+    let instantiated_errors = ownership::check_instantiated_owned_args(&typed);
+    if !instantiated_errors.is_empty() {
+        return Err(instantiated_errors);
+    }
     let ownership_errors = ownership::check_ownership(&mut typed);
     if !ownership_errors.is_empty() {
         return Err(ownership_errors);

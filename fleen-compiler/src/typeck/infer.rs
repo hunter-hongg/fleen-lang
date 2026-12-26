@@ -7,9 +7,7 @@ use crate::lexer::Span;
 use crate::parser::ast::{self, *};
 use crate::resolver::hir::*;
 use crate::resolver::scope::{Binding, BindingKind, ScopeStack};
-use crate::typeck::builtins::{
-    BuiltinParam, collect_bindings, contains_unbound_placeholder, find_builtin,
-};
+use crate::typeck::builtins::{BuiltinParam, collect_bindings, contains_unbound_var, find_builtin};
 use crate::typeck::error::{TypeckError, TypeckErrorKind};
 use crate::typeck::typed_hir::{
     Access, EnumId, EnumInfo, StructId, StructInfo, Type, TypedBlockHir, TypedChooseArmHir,
@@ -2437,6 +2435,7 @@ impl TypeChecker {
 
         Ok(TypedFuncDeclHir {
             name: func.name,
+            type_params: scheme_scope,
             params: typed_params,
             ret_type: ret_ty,
             body: typed_body,
@@ -4527,8 +4526,13 @@ impl TypeChecker {
                 return Err(());
             }
             let (concrete_params, concrete_ret) = scheme.instantiate(&type_args);
-            if concrete_params.iter().any(contains_unbound_placeholder)
-                || contains_unbound_placeholder(&concrete_ret)
+            // 0.1.1 G-T10/G-T11 (D5/D6): a `Param` in the instantiated
+            // signature is the *enclosing* scheme's parameter, legal inside a
+            // generic body and substituted when that scheme is monomorphized
+            // (e.g. `func f<T>(x: T): int = f([x])`). Only an unresolved
+            // schematic `Var` is an error at typeck time.
+            if concrete_params.iter().any(contains_unbound_var)
+                || contains_unbound_var(&concrete_ret)
             {
                 self.add_error(
                     TypeckErrorKind::GenericArgInferenceFailed {
@@ -4608,7 +4612,10 @@ impl TypeChecker {
                         }
                     }
                 }
-                param if param.is_owned() => {
+                // G-T10 (D6): do not query `is_owned` on a `Param`-carrying
+                // parameter type; the instantiated-body check covers all
+                // consuming call arguments with concrete types.
+                param if !crate::typeck::mono::contains_placeholder(param) && param.is_owned() => {
                     self.reject_bare_owned_arg(&typed_arg, typed_arg.span())?;
                 }
                 _ => {}
@@ -5414,6 +5421,11 @@ impl TypeChecker {
             access,
             ..
         } = expr
+            // 0.1.1 G-T10 (D6): a `Type` still containing `Param` is opaque
+            // at definition time; defer the ownership verdict to
+            // `ownership::check_instantiated_owned_args` on each concrete
+            // instance produced by G-T11.
+            && !crate::typeck::mono::contains_placeholder(ty)
             && *access == Access::Copy
             && (ty.is_owned() || matches!(ty, Type::Ref(_)))
             && !self.global_ids.contains(binding_id)
@@ -5448,7 +5460,10 @@ impl TypeChecker {
                 span: ident_span,
             } => {
                 let ty = self.lookup_type(&name, ident_span)?;
-                if ty.is_copy() {
+                // G-T10 (D6): a `Param`-carrying `ty` is opaque here; the
+                // instantiated-body check reports `MoveOfCopyType` if a
+                // concrete instance makes `move x` a move of a Copy type.
+                if !crate::typeck::mono::contains_placeholder(&ty) && ty.is_copy() {
                     self.add_error(
                         TypeckErrorKind::MoveOfCopyType {
                             name: name.clone(),
@@ -5558,7 +5573,12 @@ impl TypeChecker {
                     self.add_error(TypeckErrorKind::CloneOfPointer, ident_span);
                     return Err(());
                 }
-                let access = if value_ty.is_copy() {
+                // G-T10 (D6): a `Param`-carrying `value_ty` is opaque here;
+                // keep `Access::Clone` and let `check_ownership` normalize it
+                // to `Access::Copy` on Copy instantiations.
+                let access = if value_ty.is_copy()
+                    && !crate::typeck::mono::contains_placeholder(&value_ty)
+                {
                     Access::Copy
                 } else {
                     Access::Clone

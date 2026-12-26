@@ -774,6 +774,13 @@ pub enum TypedDeclHir {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedFuncDeclHir {
     pub name: String,
+    /// Declaration-local type parameters in declaration order (0.1.1 G-T11,
+    /// D5): empty for an ordinary concrete function, non-empty for a generic
+    /// *scheme* template whose body carries `Type::Param(i)` placeholders.
+    /// The monomorphization pass consumes these templates and emits one
+    /// concrete `Func` per `(scheme, type-args)` instance, so no template
+    /// survives into `lower`.
+    pub type_params: Vec<String>,
     pub params: Vec<TypedParamHir>,
     pub ret_type: Option<Type>,
     pub body: TypedFuncBodyHir,

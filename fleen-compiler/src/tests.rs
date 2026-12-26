@@ -545,6 +545,21 @@ fn dependency_module_is_addressable_by_crate_name() {
 }
 
 #[test]
+fn dependency_pub_generic_scheme_is_monomorphized() {
+    // 0.1.1 G-T11 (D10): an imported `pub` generic scheme arrives as an
+    // ordinary template in the merged TypedHir and is instantiated here with
+    // no new cross-module symbol table.
+    let (session, root) = session_with_jsonlite(
+        "pub func id<T>(x: T): T = x\n",
+        "import jsonlite.util;\nfunc main(): int = jsonlite.util.id(42)\n",
+    );
+    let module = session
+        .compile_project(root)
+        .expect("imported generic scheme");
+    assert!(!module.functions.is_empty());
+}
+
+#[test]
 fn dependency_crate_root_is_addressable() {
     let mut session = Session::new();
     let root = session.add_file(

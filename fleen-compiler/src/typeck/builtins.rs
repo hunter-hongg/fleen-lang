@@ -742,6 +742,21 @@ pub(crate) fn contains_unbound_placeholder(ty: &Type) -> bool {
     }
 }
 
+/// Whether a schematic `Type::Var` survives in `ty`. Distinct from
+/// [`contains_unbound_placeholder`]: 0.1.1 generic scheme bodies legitimately
+/// carry the *enclosing* declaration's `Param(i)` into nested generic calls
+/// (substituted by G-T11's monomorphization), whereas an unresolved `Var`
+/// means a builtin scheme was not fully instantiated at typeck time.
+pub(crate) fn contains_unbound_var(ty: &Type) -> bool {
+    use std::cell::Cell;
+    let found = Cell::new(false);
+    let _ = rewrite_type(ty, &|i| Type::Param(i), &|v| {
+        found.set(true);
+        Type::Var(v)
+    });
+    found.get()
+}
+
 /// Declaration index shared by `Var(n)` and `Param(i)` binding tables.
 fn placeholder_id(ty: &Type) -> Option<u32> {
     match ty {

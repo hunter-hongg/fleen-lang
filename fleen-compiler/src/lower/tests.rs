@@ -2486,6 +2486,7 @@ fn lower_for_range_desugar_uses_range_bounds_once() {
     let typed = TypedHir {
         items: vec![TypedHirItem::Decl(TypedDeclHir::Func(TypedFuncDeclHir {
             name: "f".to_string(),
+            type_params: vec![],
             params: vec![TypedParamHir {
                 name: "r".to_string(),
                 ty: Type::Range,
@@ -2627,6 +2628,7 @@ fn make_helper_decl(name: &str, param_tys: &[Type], ret: Type) -> TypedHirItem {
         .collect();
     TypedHirItem::Decl(TypedDeclHir::Func(TypedFuncDeclHir {
         name: name.to_string(),
+        type_params: vec![],
         params,
         ret_type: Some(ret.clone()),
         body: TypedFuncBodyHir::Block(crate::typeck::typed_hir::TypedBlockHir {
@@ -2673,6 +2675,7 @@ fn make_inline_iter_hir(
     let mut items = helpers;
     items.push(TypedHirItem::Decl(TypedDeclHir::Func(TypedFuncDeclHir {
         name: "main".to_string(),
+        type_params: vec![],
         params: vec![],
         ret_type: Some(Type::Int),
         body: TypedFuncBodyHir::Block(crate::typeck::typed_hir::TypedBlockHir {

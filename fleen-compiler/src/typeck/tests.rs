@@ -7,6 +7,7 @@ use crate::typeck::error::{TypeckError, TypeckErrorKind};
 use crate::typeck::typeck;
 use crate::typeck::typed_hir::*;
 use crate::typeck_with_std;
+use std::collections::HashMap;
 
 /// Helper: compile source to TypedHir.
 fn compile_to_typed(source: &str) -> Result<TypedHir, Vec<TypeckError>> {
@@ -14,6 +15,18 @@ fn compile_to_typed(source: &str) -> Result<TypedHir, Vec<TypeckError>> {
     let ast = parse(tokens).unwrap();
     let hir = resolve(ast).unwrap();
     typeck(hir)
+}
+
+/// Helper: run only type inference (before G-T11 monomorphization). The
+/// G-T08 tests observe typeck's recorded `type_args` / `GenericArgs` before
+/// the monomorphization pass rewrites references into mangled concrete names.
+fn compile_to_typed_pre_mono(source: &str) -> TypedHir {
+    let tokens = tokenize(source).unwrap();
+    let ast = parse(tokens).unwrap();
+    let hir = resolve(ast).unwrap();
+    crate::typeck::infer::TypeChecker::with_features(&crate::FeatureTable::empty())
+        .typeck(hir)
+        .expect("typeck should succeed")
 }
 
 /// Helper: compile source and expect success.
@@ -5470,7 +5483,7 @@ fn close_typeck_rejects_non_channel_and_wrong_arity() {
 /// The top-level expression of a single-expression program, expected to be a
 /// call; returns `(call_ty, type_args, callee_ty, arg_types)`.
 fn top_call_shape(source: &str) -> (Type, Option<Vec<Type>>, Type, Vec<Type>) {
-    let hir = compile_ok(source);
+    let hir = compile_to_typed_pre_mono(source);
     let Some(TypedHirItem::Expr(TypedExprHir::Call {
         ty,
         type_args,
@@ -5612,7 +5625,7 @@ fn gt07_explicit_type_arg_arity_mismatch_is_the_only_error() {
 /// The last expression of a named function, expected to be a call; returns
 /// `(call_ty, type_args, callee_ty)`.
 fn last_call_in_func(source: &str, func_name: &str) -> (Type, Option<Vec<Type>>, Type) {
-    let hir = compile_ok(source);
+    let hir = compile_to_typed_pre_mono(source);
     let func = hir
         .items
         .iter()
@@ -5836,5 +5849,180 @@ fn gt09_struct_app_field_write_uses_substituted_type() {
                 if *expected == Type::Int && *found == Type::String
         )),
         "expected AssignTypeMismatch(Int, String), got {errs:?}"
+    );
+}
+
+// ========== 0.1.1 G-T10 / G-T11: monomorphization & per-instance ownership ==========
+
+/// The top-level `Func` declarations of a monomorphized `TypedHir`, by name.
+fn mono_funcs(hir: &TypedHir) -> HashMap<String, &TypedFuncDeclHir> {
+    hir.items
+        .iter()
+        .filter_map(|item| match item {
+            TypedHirItem::Decl(TypedDeclHir::Func(f)) => Some((f.name.clone(), f)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn gt11_emits_distinct_concrete_funcs_and_no_placeholders() {
+    let hir = compile_ok(
+        "func id<T>(x: T): T = x; \
+         func main() { a = id(42); s = id(\"hi\"); }",
+    );
+    crate::typeck::mono::assert_no_placeholders(&hir);
+    let funcs = mono_funcs(&hir);
+    assert!(
+        funcs.values().all(|f| f.type_params.is_empty()),
+        "no generic scheme template may survive: {funcs:?}"
+    );
+    for (name, param_ty) in [("id<int>", Type::Int), ("id<string>", Type::String)] {
+        let f = funcs
+            .get(name)
+            .unwrap_or_else(|| panic!("expected concrete instance `{name}`: {funcs:?}"));
+        assert_eq!(f.params.len(), 1);
+        assert_eq!(f.params[0].ty, param_ty);
+        assert_eq!(f.ret_type, Some(param_ty.clone()));
+        let TypedFuncBodyHir::SingleExpr(expr) = &f.body else {
+            panic!("expected single-expr body in `{name}`");
+        };
+        assert_eq!(expr.ty(), param_ty);
+    }
+    // Every call callee points at a concrete emitted Func, not a scheme name.
+    let TypedHirItem::Decl(TypedDeclHir::Func(main)) = hir
+        .items
+        .iter()
+        .find(|item| matches!(item, TypedHirItem::Decl(TypedDeclHir::Func(f)) if f.name == "main"))
+        .expect("expected main")
+    else {
+        unreachable!("matched a Func above")
+    };
+    let TypedFuncBodyHir::Block(b) = &main.body else {
+        panic!("expected block body in main");
+    };
+    let mut callees = Vec::new();
+    for stmt in &b.stmts {
+        if let TypedStmtHir::Decl(TypedDeclHir::Var(v)) = stmt
+            && let TypedExprHir::Call { callee, .. } = v.init.as_ref()
+        {
+            callees.push(callee.ty());
+            let TypedExprHir::Ident { name, .. } = callee.as_ref() else {
+                panic!("expected rewritten Ident callee: {callee:?}");
+            };
+            assert!(funcs.contains_key(name), "dangling callee `{name}`");
+        }
+    }
+    assert_eq!(callees.len(), 2);
+}
+
+#[test]
+fn gt11_recursive_generic_reuses_one_instance_per_type_arg() {
+    let hir = compile_ok(
+        "func count<T>(x: T, n: int): int = \
+             if n == 0 { 0 } else { count(clone x, n - 1) + 1 }; \
+         func main() { print(count(\"hi\", 3) as string); print(count(42, 5) as string); }",
+    );
+    let funcs = mono_funcs(&hir);
+    let names: Vec<&str> = funcs.keys().map(String::as_str).collect();
+    assert_eq!(names.len(), 3, "main + two instances: {names:?}");
+    assert!(names.contains(&"count<string>"), "{names:?}");
+    assert!(names.contains(&"count<int>"), "{names:?}");
+}
+
+#[test]
+fn gt11_unbounded_growth_reports_monomorphization_limit() {
+    let errs = compile_err(
+        "func grow<T>(x: T): int = { y: [T] = [x]; grow(move y) }; \
+         func main() { print(grow(1) as string); }",
+    );
+    assert_eq!(err_kinds(&errs).len(), 1, "expected one error: {errs:?}");
+    assert!(
+        matches!(
+            &errs[0].kind,
+            TypeckErrorKind::MonomorphizationLimit {
+                name,
+                cap: 256,
+                scope: "per-scheme"
+            } if name == "grow"
+        ),
+        "expected MonomorphizationLimit, got {errs:?}"
+    );
+}
+
+#[test]
+fn gt11_generic_value_form_points_to_concrete_instance() {
+    let hir = compile_ok("func id<T>(x: T): T = x; func main(): int = { g = id[int]; g(42) }");
+    crate::typeck::mono::assert_no_placeholders(&hir);
+    let funcs = mono_funcs(&hir);
+    assert!(funcs.contains_key("id<int>"), "{funcs:?}");
+    let TypedHirItem::Decl(TypedDeclHir::Func(main)) = hir
+        .items
+        .iter()
+        .find(|item| matches!(item, TypedHirItem::Decl(TypedDeclHir::Func(f)) if f.name == "main"))
+        .expect("expected main")
+    else {
+        unreachable!("matched a Func above")
+    };
+    let b = match &main.body {
+        TypedFuncBodyHir::SingleExpr(e) => match e.as_ref() {
+            TypedExprHir::Block(b) => b,
+            other => panic!("expected block expression: {other:?}"),
+        },
+        TypedFuncBodyHir::Block(b) => b,
+    };
+    let TypedStmtHir::Decl(TypedDeclHir::Var(g)) = &b.stmts[0] else {
+        panic!("expected binding for g");
+    };
+    let TypedExprHir::Ident { name, ty, .. } = g.init.as_ref() else {
+        panic!("expected GenericArgs rewritten to Ident: {:?}", g.init);
+    };
+    assert_eq!(name, "id<int>");
+    assert_eq!(*ty, Type::Func(vec![Type::Int], Box::new(Type::Int)));
+}
+
+#[test]
+fn gt10_call_site_owned_arg_requires_move_for_string_instance() {
+    compile_ok("func id<T>(x: T): T = x; func main() { s = \"hi\"; print(id(move s)); }");
+    let errs = compile_err("func id<T>(x: T): T = x; func main() { s = \"hi\"; print(id(s)); }");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::OwnedArgRequiresMove { name, ty }
+                if name == "s" && *ty == Type::String
+        )),
+        "expected OwnedArgRequiresMove(s, string), got {errs:?}"
+    );
+}
+
+#[test]
+fn gt10_instantiated_body_ownership_verdict_is_per_instance() {
+    compile_ok(
+        "func f<T>(x: T): string = { y = clone x; \"ok\" }; func main() { s = \"hi\"; print(f(move s)); }",
+    );
+    let errs = compile_err(
+        "func f<T>(x: T): string = { y = x; \"ok\" }; \
+         func main() { s = \"hi\"; print(f(move s)); }",
+    );
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::OwnedArgRequiresMove { name, ty }
+                if name == "x" && *ty == Type::String
+        )),
+        "expected OwnedArgRequiresMove(x, string) on the `f<string>` instance, got {errs:?}"
+    );
+}
+
+#[test]
+fn gt10_move_of_copy_type_reported_on_copy_instance() {
+    let errs = compile_err("func f<T>(x: T): T = move x; func main() { print(f(42) as string); }");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::MoveOfCopyType { name, ty }
+                if name == "x" && *ty == Type::Int
+        )),
+        "expected MoveOfCopyType(x, int) on the `f<int>` instance, got {errs:?}"
     );
 }

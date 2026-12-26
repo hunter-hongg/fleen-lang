@@ -1244,6 +1244,122 @@ fn scan_block_owned_local_uses(
     }
 }
 
+/// 0.1.1 G-T10 (D6): re-evaluate consuming-position ownership verdicts on
+/// monomorphized instances.
+///
+/// Inside a generic scheme body a bare `T` is opaque — typeck skips
+/// `is_copy` / `is_owned` queries on types still containing `Param`, so
+/// `y = x` in `func f<T>(x: T)` is neither accepted nor rejected there. Once
+/// G-T11 substitutes `T` with a concrete type, this pass applies the same
+/// `reject_bare_owned_arg` predicate to every instantiated body: `id(42)`
+/// needs no `move`, while `T = string` requires `move x` / `clone x`.
+/// It also reports `MoveOfCopyType` for `move x` on a Copy instantiation.
+pub(crate) fn check_instantiated_owned_args(program: &TypedHir) -> Vec<TypeckError> {
+    let (global_ids, global_names) = collect_global_ids(program);
+    let user_param_types: HashMap<String, Vec<Type>> = program
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            TypedHirItem::Decl(TypedDeclHir::Func(f)) => Some((
+                f.name.clone(),
+                f.params.iter().map(|p| p.ty.clone()).collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let mut checker = InstantiatedArgChecker {
+        globals: &global_ids,
+        global_names: &global_names,
+        user_param_types,
+        errors: Vec::new(),
+    };
+    crate::typeck::mono::Walker::new(&mut checker).items(&program.items);
+    checker.errors
+}
+
+struct InstantiatedArgChecker<'a> {
+    globals: &'a HashSet<BindingId>,
+    global_names: &'a HashSet<String>,
+    user_param_types: HashMap<String, Vec<Type>>,
+    errors: Vec<TypeckError>,
+}
+
+impl crate::typeck::mono::Visit for InstantiatedArgChecker<'_> {
+    fn call_args(&mut self, callee: &TypedExprHir, args: &[TypedExprHir]) {
+        // Mirror `typeck_call`'s builtin dispatch and owned-parameter check:
+        // a builtin's arguments are read-only except for Future-carrying
+        // values, and a user call's owned parameters are consuming positions
+        // (`ref` parameters borrow their argument instead).
+        let TypedExprHir::Ident { name, .. } = callee else {
+            return;
+        };
+        let is_builtin = !self.user_param_types.contains_key(name)
+            && crate::typeck::builtins::find_builtin(name).is_some();
+        for (i, arg) in args.iter().enumerate() {
+            let consuming = if is_builtin {
+                arg.ty().contains_future()
+            } else {
+                self.user_param_types
+                    .get(name)
+                    .and_then(|ps| ps.get(i))
+                    .is_some_and(|p| !crate::typeck::mono::contains_placeholder(p) && p.is_owned())
+            };
+            if consuming {
+                self.consumed_expr(arg);
+            }
+        }
+    }
+
+    fn consumed_expr(&mut self, expr: &TypedExprHir) {
+        if let TypedExprHir::Ident {
+            name,
+            binding_id,
+            ty,
+            access,
+            span,
+            ..
+        } = expr
+            && *access == Access::Copy
+            && (ty.is_owned() || matches!(ty, Type::Ref(_)))
+            && !self.globals.contains(binding_id)
+            && !self.global_names.contains(name)
+        {
+            let reported = match ty {
+                Type::Ref(inner) => (**inner).clone(),
+                other => other.clone(),
+            };
+            self.errors.push(TypeckError::new(
+                TypeckErrorKind::OwnedArgRequiresMove {
+                    name: name.clone(),
+                    ty: reported,
+                },
+                *span,
+            ));
+        }
+    }
+
+    fn ident(&mut self, expr: &TypedExprHir) {
+        if let TypedExprHir::Ident {
+            name,
+            ty,
+            access,
+            span,
+            ..
+        } = expr
+            && *access == Access::Move
+            && ty.is_copy()
+        {
+            self.errors.push(TypeckError::new(
+                TypeckErrorKind::MoveOfCopyType {
+                    name: name.clone(),
+                    ty: ty.clone(),
+                },
+                *span,
+            ));
+        }
+    }
+}
+
 /// Run the ownership check over a typed program, filling in every
 /// `Ident`'s `Access` in place.
 ///
@@ -1254,6 +1370,11 @@ fn scan_block_owned_local_uses(
 /// Ownership errors (empty on success). Access annotations are filled in
 /// regardless.
 pub fn check_ownership(program: &mut TypedHir) -> Vec<TypeckError> {
+    // 0.1.1 G-T10 (D6): the ownership pass runs only on monomorphized
+    // instances, so no `is_copy` / `is_owned` verdict is ever made from a
+    // `Type` still carrying `Param` / `Var`. Assert the D5 invariant before
+    // any type is queried (PLAN §5 rule 2).
+    crate::typeck::mono::assert_no_placeholders(program);
     let (global_ids, global_names) = collect_global_ids(program);
     let mut errors: Vec<TypeckError> = Vec::new();
     for item in program.items.iter_mut() {

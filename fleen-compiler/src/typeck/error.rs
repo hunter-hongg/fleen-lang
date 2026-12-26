@@ -256,6 +256,15 @@ pub enum TypeckErrorKind {
     /// inference). Carries the unresolved parameter names for an actionable
     /// message pointing at the explicit `[...]` spelling.
     GenericArgInferenceFailed { name: String, params: Vec<String> },
+    /// 0.1.1 G-T11 (D8): monomorphization exceeded the per-scheme (256) or
+    /// per-module (1024) instance cap because a recursive generic call grew
+    /// its type arguments without bound (e.g. `func f<T>(x: T) { f([x]) }`).
+    /// `scope` names the cap that fired ("per-scheme" or "per-module").
+    MonomorphizationLimit {
+        name: String,
+        cap: usize,
+        scope: &'static str,
+    },
     /// Two struct declarations share one name.
     DuplicateStructName { name: String },
     // ---- 0.0.3 V03: array error family ----
@@ -963,6 +972,15 @@ impl TypeckErrorKind {
                 write!(
                     f,
                     "generic `{name}` declares {expected} type parameter(s), found {found} — \n                     help: supply the full explicit type argument list, e.g. `{name}[…]`"
+                )
+            }
+            TypeckErrorKind::MonomorphizationLimit { name, cap, scope } => {
+                write!(
+                    f,
+                    "MonomorphizationLimit: {scope} cap of {cap} \
+                     instance(s) reached while instantiating `{name}` — \
+                     help: recursive generic calls must reuse a finite set of \
+                     concrete type arguments"
                 )
             }
             TypeckErrorKind::DuplicateStructName { name } => {
