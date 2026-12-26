@@ -6126,3 +6126,25 @@ fn gt10_move_of_copy_type_reported_on_copy_instance() {
         "expected MoveOfCopyType(x, int) on the `f<int>` instance, got {errs:?}"
     );
 }
+
+#[test]
+fn gt05_named_type_explicit_arg_disambiguates_from_array_index() {
+    let src = r#"
+struct Point { x: int }
+func id<T>(x: T): T = x
+func main() {
+    arr = [1, 2, 3];
+    i = 1;
+    p = Point { x: 7 };
+    print(arr[i] as string);
+    print(arr[i + 1] as string);
+    print(id[Point](p).x as string);
+}
+"#;
+    let hir = compile_ok(src);
+    let funcs = mono_funcs(&hir);
+    assert!(
+        funcs.iter().any(|(_, f)| f.name == "id<Point>"),
+        "explicit named-type argument must instantiate `id<Point>`: {funcs:?}"
+    );
+}

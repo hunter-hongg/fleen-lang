@@ -232,10 +232,10 @@ impl Parser {
         Ok(expr)
     }
 
-    /// Whether the token at `pos + offset` unambiguously starts a type
-    /// argument (0.1.1 G-T05, D2). Plain identifiers are excluded:
-    /// `x[name]` is an index expression, and G-T06 disambiguates named-type
-    /// arguments semantically.
+    /// Whether the token at `pos + offset` can start a type argument
+    /// (0.1.1 G-T05, D2). Named types (`Ident`) are candidates too: the
+    /// resolver decides between `GenericArgs` and `Index` by the base's
+    /// generic-function identity, so `x[name]` stays an index expression.
     fn starts_type_arg_list(&self, offset: usize) -> bool {
         let Some(token) = self.tokens.get(self.pos + offset) else {
             return false;
@@ -250,7 +250,8 @@ impl Parser {
             | TokenKind::BoxType
             | TokenKind::RefType
             | TokenKind::Channel
-            | TokenKind::LBracket => true,
+            | TokenKind::LBracket
+            | TokenKind::Ident(_) => true,
             // `(int, string)` / `() -> int` is a type, but `(a)` where `a` is
             // an identifier is a grouped expression (`x[(a)]` stays an `Index`).
             TokenKind::LParen => self
@@ -259,6 +260,32 @@ impl Parser {
                 .is_some_and(|t| t.kind.is_type_start() || t.kind == TokenKind::RParen),
             _ => false,
         }
+    }
+
+    /// Backtracking parse of `[type, ...]` after `[` was consumed. Restores
+    /// `self.pos` when the bracket content is an expression (`x[i + 1]`)
+    /// rather than a type list, so the caller can fall back to `Index`.
+    fn try_parse_generic_type_args(&mut self) -> Option<Vec<Type>> {
+        let save = self.pos;
+        let mut args = Vec::new();
+        loop {
+            match self.parse_type() {
+                Ok(ty) => args.push(ty),
+                Err(_) => {
+                    self.pos = save;
+                    return None;
+                }
+            }
+            if self.matches(&TokenKind::Comma) && !self.check(&TokenKind::RBracket) {
+                continue;
+            }
+            break;
+        }
+        if !self.matches(&TokenKind::RBracket) {
+            self.pos = save;
+            return None;
+        }
+        Some(args)
     }
 
     /// Parse postfix expressions: function calls, indexing, field access, `?`.
@@ -305,18 +332,10 @@ impl Parser {
                         unreachable!("matched an Ident base above")
                     };
                     expr = self.parse_struct_literal(name, type_args, name_span)?;
-                } else if matches!(expr, Expr::Ident(..)) && self.starts_type_arg_list(0) {
-                    let mut type_args = Vec::new();
-                    loop {
-                        type_args.push(self.parse_type()?);
-                        if !self.matches(&TokenKind::Comma) {
-                            break;
-                        }
-                        if self.check(&TokenKind::RBracket) {
-                            break; // trailing comma
-                        }
-                    }
-                    self.expect(&TokenKind::RBracket, "`]` after generic type arguments")?;
+                } else if matches!(expr, Expr::Ident(..) | Expr::Field(..))
+                    && self.starts_type_arg_list(0)
+                    && let Some(type_args) = self.try_parse_generic_type_args()
+                {
                     let span = self.span(expr.span().start, self.prev_span_end());
                     expr = Expr::GenericArgs(ExprGenericArgs {
                         base: Box::new(expr),

@@ -1798,6 +1798,28 @@ impl Resolver {
             // silently falling back to `Index`. The bare-name value check
             // (D7) fires on the `Ident` arm below, not here.
             Expr::GenericArgs(g) => {
+                // 0.1.1 G-T05/D2: `[Ident]` is ambiguous between an index
+                // (`arr[i]`, `obj.field[i]`, `x[name]`) and a named-type
+                // argument (`id[Point]`, `m.id[Point]`). The parser emits a
+                // `GenericArgs` candidate; when the base is not a generic
+                // function declaration, reinterpret as `Index` before
+                // resolving the bracket as a type (which would reject
+                // lowercase variable names).
+                if g.type_args.len() == 1
+                    && let crate::parser::ast::Type::Named {
+                        name: idx_name,
+                        args,
+                        span: idx_span,
+                    } = &g.type_args[0]
+                    && args.is_empty()
+                    && !self.generic_args_base_is_generic_func(g.base.as_ref())
+                {
+                    return self.resolve_expr(Expr::Index(
+                        g.base.clone(),
+                        Box::new(Expr::Ident(idx_name.clone(), *idx_span)),
+                        g.span,
+                    ));
+                }
                 // 0.1.1 G-T08 (D3/D7): the base of `id[int]` is also a
                 // direct callee position, so a bare generic name is allowed
                 // here and gets its explicit type arguments from this node.
@@ -1808,8 +1830,6 @@ impl Resolver {
                 } else {
                     self.resolve_expr(*g.base.clone())?
                 };
-                // The type arguments are already resolved to `typed_hir::Type`
-                // by the resolver's `resolve_type` walk.
                 // `g.type_args` are `ast::Type`; store them as-is in the HIR node.
                 // Typeck converts them via `convert_type` (see `typeck_generic_args`).
                 let type_args: Vec<Type> = g.type_args.clone();
@@ -2265,6 +2285,62 @@ impl Resolver {
     /// Try to interpret a dotted expression as a module-qualified item
     /// (m.items). Returns None when the expression is not a pure identifier
     /// chain or when the first segment is shadowed by a local binding.
+    /// Whether a `[...]` suffix's base resolves to a generic function
+    /// declaration (D2/D7/D10). Pure query: no errors or bindings added.
+    fn generic_args_base_is_generic_func(&self, base: &Expr) -> bool {
+        match base {
+            Expr::Ident(name, _) => {
+                self.generic_func_names
+                    .get(name)
+                    .is_some_and(|(decl_span, _)| {
+                        self.scopes.get(name).is_some_and(|b| b.span == *decl_span)
+                    })
+            }
+            Expr::Field(..) => {
+                let mut segments = Vec::new();
+                let mut cur = base;
+                loop {
+                    match cur {
+                        Expr::Ident(name, _) => {
+                            segments.push(name.clone());
+                            break;
+                        }
+                        Expr::Field(inner, field) => {
+                            segments.push(field.clone());
+                            cur = inner;
+                        }
+                        _ => return false,
+                    }
+                }
+                segments.reverse();
+                if self.scopes.get(&segments[0]).is_some() {
+                    return false;
+                }
+                let Some((mid, prefix_len)) = self.table.longest_module_prefix(&segments) else {
+                    return false;
+                };
+                if prefix_len != segments.len() - 1 {
+                    return false;
+                }
+                let module = &self.table.modules[self.cur_module];
+                let target = &self.table.modules[mid];
+                let is_imported = mid == self.cur_module
+                    || module
+                        .imports
+                        .iter()
+                        .any(|imp| imp.path.iter().eq(target.path.iter()));
+                if !is_imported {
+                    return false;
+                }
+                target
+                    .items
+                    .get(&segments[prefix_len])
+                    .is_some_and(|item| item.type_param_count > 0)
+            }
+            _ => false,
+        }
+    }
+
     fn try_resolve_module_path(
         &mut self,
         obj: &Expr,

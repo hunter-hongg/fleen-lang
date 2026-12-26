@@ -560,6 +560,19 @@ fn dependency_pub_generic_scheme_is_monomorphized() {
 }
 
 #[test]
+fn dependency_pub_generic_scheme_explicit_type_args() {
+    // 0.1.1 D10: explicit `[...]` type arguments at a cross-module use site.
+    let (session, root) = session_with_jsonlite(
+        "pub func id<T>(x: T): T = x\n",
+        "import jsonlite.util;\nfunc main(): int = jsonlite.util.id[int](42)\n",
+    );
+    let module = session
+        .compile_project(root)
+        .expect("imported generic scheme with explicit type args");
+    assert!(!module.functions.is_empty());
+}
+
+#[test]
 fn dependency_crate_root_is_addressable() {
     let mut session = Session::new();
     let root = session.add_file(

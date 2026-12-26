@@ -4391,24 +4391,33 @@ func main() {
     }
 
     #[test]
-    fn parse_index_after_ident_stays_index() {
-        // `arr[i]` where `i` is an identifier stays an `Index` expression;
-        // only unambiguous type starts flip the reading (D2).
-        let ast =
-            parse_str("func main() {\n    arr = [1, 2, 3];\n    i = 1;\n    x = arr[i];\n}\n");
-        let Item::Decl(Decl::Func(main)) = &ast.items[0] else {
+    fn parse_named_type_arg_is_candidate_and_index_exprs_stay_index() {
+        // D2: `[Ident]` parses as a `GenericArgs` candidate so the resolver
+        // can pick `GenericArgs` for `id[Point]` and `Index` for `arr[i]`.
+        let ast = parse_str(
+            "struct Point { x: int }\nfunc id<T>(x: T): T = x\nfunc main() {\n    arr = [1, 2, 3];\n    i = 1;\n    p = Point { x: 1 };\n    a = arr[i];\n    b = arr[i + 1];\n    c = id[Point](p);\n}\n",
+        );
+        let Item::Decl(Decl::Func(main)) = &ast.items[2] else {
             panic!("expected Func main");
         };
         let FuncBody::Block(block) = &main.body else {
             panic!("expected block body");
         };
-        let Stmt::Decl(Decl::Var(var)) = &block.stmts[2] else {
-            panic!("expected `x = arr[i]` binding");
+        let init = |i| match &block.stmts[i] {
+            Stmt::Decl(Decl::Var(var)) => var.init.as_ref(),
+            other => panic!("expected var binding at {i}, got {other:?}"),
         };
         assert!(
-            matches!(var.init.as_ref(), Expr::Index(..)),
-            "`arr[i]` must stay an Index, got {:?}",
-            var.init
+            matches!(init(3), Expr::GenericArgs(..)),
+            "`arr[i]` is a GenericArgs candidate at parse time (resolver disambiguates)"
+        );
+        assert!(
+            matches!(init(4), Expr::Index(..)),
+            "`arr[i + 1]` must stay an Index"
+        );
+        assert!(
+            matches!(init(5), Expr::Call(..)),
+            "`id[Point](p)` must parse as a call"
         );
     }
 
