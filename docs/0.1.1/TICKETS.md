@@ -5,7 +5,7 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T16 + E-T01–E-T05 done**
+> **Status**: planning complete; **G-T01–G-T16 + E-T01–E-T06 done**
 > (D1–D13 recap + PLAN landed (D13 added in the G-T12–G-T16 review fold); SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
@@ -21,9 +21,9 @@
 > G-T14 landed the invalid fixture matrix; G-T15 landed the valid e2e
 > fixtures with the D9 curried limitation recorded; G-T16 verified the full
 > 0.0.7 / 0.1.0 regression net);
-> E-T05 synced the EBNF grammar header and checked PLAN §2 examples);
-> **3 cards open** (E-T06 documentation,
-> R-T01–R-T02 release/CI).
+> E-T05 synced the EBNF grammar header and checked PLAN §2 examples;
+> E-T06 opened `CHANGELOG.md [0.1.1]` and created `lang_docs/0.1.1/{en,zh}/`);
+> **2 cards open** (R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
 > table changes, zero `fleen-verify` / `fleen-vm` changes; bytecode stays
@@ -917,14 +917,24 @@
 
 ### E-T06 — `CHANGELOG.md [0.1.1]` + version bump + `lang_docs/0.1.1/`
 
-- [ ] Open `## [0.1.1]` at the top of `CHANGELOG.md` with the generics
+- [x] Open `## [0.1.1]` at the top of `CHANGELOG.md` with the generics
       summary, the "0.1.x is not a semver stability promise" note, and no
       breaking set.
-- [ ] Create `lang_docs/0.1.1/{en,zh}/` with the generics chapter(s) and
+- [x] Create `lang_docs/0.1.1/{en,zh}/` with the generics chapter(s) and
       `README.md` index (0.1.0 layout).
 - [ ] Bump `Cargo.toml [workspace.package] version` and `std/VERSION` to
       `0.1.1` **only** after R-T01's tag-first release sequence (see the
       0.1.0 release-flow memory / `docs/0.1.0/TICKETS.md` R-T01).
+
+> **As-built (E-T06, 2026-12-26)**: `CHANGELOG.md` header opens with the
+> 0.1.1 generics summary, content-driven v10 / zero-opcode note, "0.1.x is
+> not a semver stability promise; 1.0.0 is", and an explicit empty breaking
+> set. `lang_docs/0.1.1/{en,zh}/` holds `README.md` indexes pointing to the
+> unchanged 0.1.0 chapters 01–16 plus `17-generics.md` covering declaration
+> `<...>` / call `[...]` syntax, inference, explicit arity, parameterized
+> struct literals, per-instance ownership, monomorphization and D8 caps,
+> zero bytecode change, and D13's curried-generics deferral. The version
+> bump stays unchecked until R-T01's tag-first release sequence.
 
 ---
 

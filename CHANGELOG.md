@@ -2,8 +2,12 @@
 
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
-> `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. G-T01–G-T16 are complete (G-T16: full 0.0.7 / 0.1.0
+> `f[T](…)`). Bytecode stays at the content-driven **v10** baseline with
+> zero new opcodes, `FieldTypeTag` changes, or table changes (G-T13).
+> **0.1.x is not a semver stability promise; 1.0.0 is.** No breaking set:
+> no new reserved words, no removed syntax, and every 0.1.0 `.expected`
+> output is unchanged (G-T16). Language reference for the additions:
+> `lang_docs/0.1.1/{en,zh}/`. G-T01–G-T16 are complete (G-T16: full 0.0.7 / 0.1.0
 > regression net green; G-T15: valid e2e fixture
 > matrix; G-T14: invalid fixture
 > matrix; G-T13: zero-change
@@ -226,6 +230,19 @@
   `generic_args` / `struct_literal` against `SPEC.md §14` and every PLAN §2.2
   example (probe `/tmp/et05_plan_examples.fln` parses, resolves, typecks and
   lowers to codegen).
+
+#### E-T06: `lang_docs/0.1.1/{en,zh}/` + release-in-progress header
+- Opened this `[0.1.1]` section with the generics summary, zero-opcode /
+  content-driven v10 note, "0.1.x is not a semver stability promise; 1.0.0
+  is", and an explicit empty breaking set.
+- Added `lang_docs/0.1.1/{en,zh}/README.md` indexes and
+  `17-generics.md` covering `<...>` declarations, `[...]` calls, inference,
+  explicit arity, `StructApp` literals, per-instance ownership, monomorphization
+  and D8 caps, zero bytecode change, and D13's curried-generics deferral.
+  The README example was probed via `/tmp/et06_readme.fln` (`42`, `hi`, `9`,
+  `42`, `age`).
+- Workspace version bumps (`Cargo.toml`, `std/VERSION`) remain gated on
+  R-T01's tag-first release sequence.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
