@@ -5679,3 +5679,142 @@ fn gt08_infers_type_param_from_ref_arg() {
         Type::Func(vec![Type::Ref(Box::new(Type::Int))], Box::new(Type::Int))
     );
 }
+
+// ========== 0.1.1 G-T09: parameterized struct literals and is_copy ==========
+
+#[test]
+fn gt09_struct_lit_substitutes_fields_and_records_struct_app() {
+    let hir = compile_ok(
+        "struct Pair<A, B> { first: A, second: B } \
+         func f(): int = Pair[int, string] { first: 42, second: \"age\" }.first;",
+    );
+    let TypedHirItem::Decl(TypedDeclHir::Func(f)) = hir
+        .items
+        .iter()
+        .find(|item| matches!(item, TypedHirItem::Decl(TypedDeclHir::Func(fn_)) if fn_.name == "f"))
+        .expect("expected function f")
+    else {
+        panic!("expected function f: {hir:?}");
+    };
+    let TypedFuncBodyHir::SingleExpr(expr) = &f.body else {
+        panic!("expected single-expr body: {:?}", f.body);
+    };
+    let TypedExprHir::Field { obj, ty, .. } = expr.as_ref() else {
+        panic!("expected field read: {:?}", f.body);
+    };
+    assert_eq!(*ty, Type::Int);
+    let TypedExprHir::StructLit {
+        struct_id,
+        inits,
+        ty: struct_ty,
+        ..
+    } = obj.as_ref()
+    else {
+        panic!("expected struct literal: {obj:?}");
+    };
+    assert_eq!(struct_id.0, 0);
+    assert_eq!(
+        inits
+            .iter()
+            .map(|(idx, e)| (*idx, e.ty()))
+            .collect::<Vec<_>>(),
+        vec![(0, Type::Int), (1, Type::String)]
+    );
+    assert!(matches!(
+        struct_ty,
+        Type::StructApp(_, args) if args == &vec![Type::Int, Type::String]
+    ));
+}
+
+#[test]
+fn gt09_struct_app_copy_verdict_is_argument_dependent() {
+    let info = Box::new(StructInfo {
+        id: StructId(0),
+        name: "Pair".into(),
+        copy: false,
+        type_param_count: 2,
+        field_skeleton: vec![Type::Param(0), Type::Param(1)],
+    });
+    assert!(Type::StructApp(info.clone(), vec![Type::Int, Type::Bool]).is_copy());
+    assert!(!Type::StructApp(info, vec![Type::String, Type::Int]).is_copy());
+
+    // Copy instance needs no `move`; owned instance does (D4/D6).
+    compile_ok(
+        "struct Pair<A, B> { first: A, second: B } \
+         func main(): int { p = Pair[int, bool] { first: 1, second: true }; q = p; q.first }",
+    );
+    let errs = compile_err(
+        "struct Pair<A, B> { first: A, second: B } \
+         func main(): string { p = Pair[string, int] { first: \"hi\", second: 1 }; q = p; q.first }",
+    );
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::OwnedArgRequiresMove { .. })),
+        "expected OwnedArgRequiresMove, got {errs:?}"
+    );
+}
+
+#[test]
+fn gt09_struct_lit_rejects_bare_and_wrong_arity() {
+    let pair = "struct Pair<A, B> { first: A, second: B } ";
+    for (src, expected) in [
+        (
+            format!("{pair}func main() {{ Pair {{ first: 1, second: \"a\" }}; }}"),
+            TypeckErrorKind::TypeConstructorNeedsArgs {
+                name: "Pair".to_string(),
+                expected: 2,
+                found: 0,
+            },
+        ),
+        (
+            format!("{pair}func main() {{ Pair[int] {{ first: 1, second: \"a\" }}; }}"),
+            TypeckErrorKind::TypeConstructorNeedsArgs {
+                name: "Pair".to_string(),
+                expected: 2,
+                found: 1,
+            },
+        ),
+        (
+            format!(
+                "{pair}func main() {{ Pair[int, string, bool] {{ first: 1, second: \"a\" }}; }}"
+            ),
+            TypeckErrorKind::ArityMismatch {
+                expected: 2,
+                found: 3,
+            },
+        ),
+    ] {
+        let errs = compile_err(&src);
+        assert!(
+            errs.iter().any(|e| e.kind == expected),
+            "expected {expected:?} for {src:?}, got {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn gt09_struct_lit_rejects_mismatched_field_and_non_storable_slot() {
+    let errs = compile_err(
+        "struct Pair<A, B> { first: A, second: B } \
+         func main() { Pair[int, string] { first: \"hi\", second: 42 }; }",
+    );
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::TypeMismatch { expected, found }
+                if *expected == Type::Int && *found == Type::String
+        )),
+        "expected TypeMismatch(Int, String), got {errs:?}"
+    );
+
+    let errs = compile_err(
+        "import std.concurrent; \
+         struct Pair<A, B> { first: A, second: B } \
+         func main() { ch = channel<int>(1); Pair[channel<int>, string] { first: ch, second: \"a\" }; }",
+    );
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::ChannelNotStorable)),
+        "expected ChannelNotStorable, got {errs:?}"
+    );
+}

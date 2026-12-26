@@ -816,10 +816,13 @@ pub struct ExprGenericArgs {
     pub span: Span,
 }
 
-/// Struct literal: `Name { field: expr, ... }` (0.0.3 V02).
+/// Struct literal: `Name { field: expr, ... }` (0.0.3 V02), or
+/// `Name[Type, ...] { field: expr, ... }` for a parameterized struct
+/// (0.1.1 G-T09/D4). Empty `type_args` is the monomorphic form.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprStructLit {
     pub name: String,
+    pub type_args: Vec<Type>,
     pub inits: Vec<(String, Expr)>,
     pub span: Span,
 }
@@ -1104,7 +1107,14 @@ impl fmt::Display for Expr {
                 write!(f, "({})", args_str.join(", "))
             }
             Expr::Field(expr, field) => write!(f, "{}.{}", expr, field),
-            Expr::StructLit(l) => write!(f, "{} {{ ... }}", l.name),
+            Expr::StructLit(l) => {
+                if l.type_args.is_empty() {
+                    write!(f, "{} {{ ... }}", l.name)
+                } else {
+                    let args: Vec<String> = l.type_args.iter().map(|t| t.to_string()).collect();
+                    write!(f, "{}[{}] {{ ... }}", l.name, args.join(", "))
+                }
+            }
             Expr::Index(arr, idx, _) => write!(f, "{}[{}]", arr, idx),
             Expr::GenericArgs(g) => {
                 let args: Vec<String> = g.type_args.iter().map(|t| t.to_string()).collect();

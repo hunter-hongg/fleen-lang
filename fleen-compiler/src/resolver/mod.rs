@@ -1749,6 +1749,7 @@ impl Resolver {
                 };
                 ExprHir::StructLit {
                     name,
+                    type_args: lit.type_args,
                     inits,
                     hir_id: self.next_hir_id(),
                     span: lit.span,

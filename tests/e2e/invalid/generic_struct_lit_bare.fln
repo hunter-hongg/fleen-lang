@@ -1,0 +1,9 @@
+// 0.1.1 G-T09 (D4): a bare parameterized struct name is not a type.
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+func main() {
+    p = Pair { first: 1, second: "a" };
+}

@@ -674,7 +674,12 @@ channel_ctor    = "channel" , "<" , type , ">" , "(" , expr , ")" ;
    by parse position (a primary `[` is a literal). *)
 array_literal   = "[" , [ expr , { "," , expr } ] , [ "," ] , "]" ;
 
-struct_literal  = ident , "{" , [ field_init , { "," , field_init } ] , [ "," ] , "}" ;
+(* 0.1.1 G-T09 (D4): an optional `[` type list `]` on the struct name
+   supplies the type arguments of a parameterized struct literal, e.g.
+   `Pair[int, string] { first: 42, second: "age" }`. A bare parameterized
+   name is rejected by typeck (`TypeConstructorNeedsArgs`). *)
+struct_literal  = ident , [ "[" , type , { "," , type } , [ "," ] , "]" ] ,
+                  "{" , [ field_init , { "," , field_init } ] , [ "," ] , "}" ;
 
 field_init      = ident , ":" , expr ;
 

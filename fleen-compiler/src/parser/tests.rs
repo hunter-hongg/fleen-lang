@@ -4472,4 +4472,21 @@ func main() {
             err.kind
         );
     }
+
+    #[test]
+    fn parse_parameterized_struct_literal() {
+        // 0.1.1 G-T09 (D4): `Pair[int, string] { … }` and named type args
+        // `BoxS[Point] { … }` are struct literals, not Index / GenericArgs.
+        for (src, expected_args) in [
+            ("Pair[int, string] { first: 1, second: \"a\" }", 2),
+            ("BoxS[Point] { v: Point { x: 1, y: 2 } }", 1),
+        ] {
+            let ast = parse_str(src);
+            let Item::Expr(Expr::StructLit(lit)) = &ast.items[0] else {
+                panic!("expected StructLit for {src:?}, got {:?}", ast.items);
+            };
+            assert_eq!(lit.type_args.len(), expected_args, "for {src:?}");
+            assert_eq!(lit.inits.len(), if expected_args == 2 { 2 } else { 1 });
+        }
+    }
 } // end tests module (A-T04 tuples)

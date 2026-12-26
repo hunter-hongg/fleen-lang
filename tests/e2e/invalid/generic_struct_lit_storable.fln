@@ -1,0 +1,11 @@
+// 0.1.1 G-T09 (D6): a substituted field cannot hold a channel handle.
+import std.concurrent;
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+func main() {
+    ch = channel<int>(1);
+    p = Pair[channel<int>, string] { first: ch, second: "a" };
+}

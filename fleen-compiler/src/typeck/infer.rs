@@ -3161,10 +3161,11 @@ impl TypeChecker {
             }
             ExprHir::StructLit {
                 name,
+                type_args,
                 inits,
                 hir_id,
                 span,
-            } => self.typeck_struct_lit(name, inits, hir_id, span),
+            } => self.typeck_struct_lit(name, type_args, inits, hir_id, span),
             ExprHir::ChannelNew {
                 ty,
                 capacity,
@@ -6430,7 +6431,7 @@ impl TypeChecker {
             );
             return Err(());
         }
-        let info = match target {
+        let (info, app_args) = match target {
             // 0.1.0 board A (A-T07, D4): a tuple's fields are *positional*
             // — `t.0`, `t.1`, … index the elements, and the field string is
             // the index's decimal spelling. A numeric segment (`all digits`)
@@ -6483,7 +6484,11 @@ impl TypeChecker {
                     span: obj_span,
                 });
             }
-            Type::Struct(info) => (**info).clone(),
+            Type::Struct(info) => ((**info).clone(), None),
+            // 0.1.1 G-T09 (D4): a `StructApp` field read substitutes the
+            // use-site arguments into the field skeleton, so `p.first` on
+            // `Pair<int, string>` is `int`, not `?P0`.
+            Type::StructApp(info, args) => ((**info).clone(), Some(args.clone())),
             Type::Box(_) => {
                 // A box must be read with `deref` first (also covers
                 // `ref box<T>` parameters, which the resolver rejects).
@@ -6511,7 +6516,10 @@ impl TypeChecker {
             );
             return Err(());
         };
-        let field_ty = entry.fields[idx].1.clone();
+        let field_ty = match app_args {
+            Some(args) => substitute_params(&entry.fields[idx].1, &args),
+            None => entry.fields[idx].1.clone(),
+        };
         let obj_span = typed_obj.span();
         Ok(TypedExprHir::Field {
             obj: Box::new(typed_obj),
@@ -6521,17 +6529,23 @@ impl TypeChecker {
         })
     }
 
-    /// Type check a struct literal `Name { field: expr, ... }` (0.0.3 V02).
+    /// Type check a struct literal `Name { field: expr, ... }` (0.0.3 V02)
+    /// or `Name[Type, ...] { field: expr, ... }` (0.1.1 G-T09/D4).
     ///
     /// The field set must match the declaration exactly (missing →
     /// `MissingField`, unknown → `UnknownField`; duplicates are already
-    /// rejected by the parser). Field types unify exactly (0.0.1 rule) and
-    /// each initializer is a consuming position (bare owned values need
-    /// `move` / `clone`). Initializers keep source order, paired with their
-    /// declaration-order index for lowering's reorder.
+    /// rejected by the parser). For a parameterized struct the explicit
+    /// type-argument list is checked against `type_params` (same arity rule
+    /// as `build_struct_app`), then substituted into the declared field
+    /// types and re-sealed with the D6 storable discipline. Field types
+    /// unify exactly (0.0.1 rule) and each initializer is a consuming
+    /// position (bare owned values need `move` / `clone`). Initializers keep
+    /// source order, paired with their declaration-order index for lowering's
+    /// reorder.
     fn typeck_struct_lit(
         &mut self,
         name: String,
+        type_args: Vec<ast::Type>,
         inits: Vec<(String, ExprHir)>,
         hir_id: HirId,
         span: Span,
@@ -6540,23 +6554,67 @@ impl TypeChecker {
             self.add_error(TypeckErrorKind::UnknownStruct { name }, span);
             return Err(());
         };
-
-        let declared: Vec<(String, Type)> = self.structs[sid.0 as usize]
-            .fields
-            .iter()
-            .map(|(n, ty, _)| (n.clone(), ty.clone()))
-            .collect();
-        let struct_ty = Type::Struct(Box::new(StructInfo {
-            id: sid,
-            name: name.clone().into_boxed_str(),
-            copy: self.structs[sid.0 as usize].copy,
-            type_param_count: 0,
-            field_skeleton: self.structs[sid.0 as usize]
+        let entry = self.structs[sid.0 as usize].clone();
+        let field_skeleton: Vec<Type> = entry.fields.iter().map(|(_, ty, _)| ty.clone()).collect();
+        let struct_ty = if type_args.is_empty() {
+            // Monomorphic form (also rejects a bare parameterized struct:
+            // its declared field skeletons carry `Param(i)` and cannot be
+            // matched by a concrete initializer).
+            if !entry.type_params.is_empty() {
+                self.add_error(
+                    TypeckErrorKind::TypeConstructorNeedsArgs {
+                        name: name.clone(),
+                        expected: entry.type_params.len(),
+                        found: 0,
+                    },
+                    span,
+                );
+                return Err(());
+            }
+            Type::Struct(Box::new(StructInfo {
+                id: sid,
+                name: name.clone().into_boxed_str(),
+                copy: entry.copy,
+                type_param_count: 0,
+                field_skeleton,
+            }))
+        } else {
+            if !self.check_type_app_arity(&name, entry.type_params.len(), type_args.len(), span) {
+                return Err(());
+            }
+            let conv_args: Vec<Type> = type_args
+                .iter()
+                .map(|ty| self.convert_type(ty, span))
+                .collect();
+            // D6: re-run the storable seal on the substituted fields so no
+            // instance can put a `ptr` / `Future` / `channel` in a slot.
+            for skel in &field_skeleton {
+                let sub = substitute_params(skel, &conv_args);
+                self.check_payload_storable(&sub, span);
+            }
+            Type::StructApp(
+                Box::new(StructInfo {
+                    id: sid,
+                    name: name.clone().into_boxed_str(),
+                    copy: entry.copy,
+                    type_param_count: entry.type_params.len(),
+                    field_skeleton,
+                }),
+                conv_args,
+            )
+        };
+        let declared: Vec<(String, Type)> = match &struct_ty {
+            Type::StructApp(_, args) => entry
                 .fields
                 .iter()
-                .map(|(_, ty, _)| ty.clone())
+                .map(|(n, ty, _)| (n.clone(), substitute_params(ty, args)))
                 .collect(),
-        }));
+            _ => entry
+                .fields
+                .iter()
+                .map(|(n, ty, _)| (n.clone(), ty.clone()))
+                .collect(),
+        };
 
         // No unknown fields.
         for (fname, _) in &inits {

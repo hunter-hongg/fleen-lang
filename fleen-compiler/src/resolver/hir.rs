@@ -358,11 +358,13 @@ pub enum ExprHir {
     /// resolve in its own block scope. The select itself types as the `int`
     /// tag (D29/D36 §3).
     Select(ExprSelectHir),
-    /// Struct literal: `Name { field: expr, ... }` (0.0.3 V02). Initializers
-    /// keep source order; whether `Name` is a declared struct and the
-    /// field-set rules are typeck's business.
+    /// Struct literal: `Name { field: expr, ... }` (0.0.3 V02) or
+    /// `Name[Type, ...] { field: expr, ... }` (0.1.1 G-T09/D4). Type arguments
+    /// are `ast::Type` resolved by typeck under the declaration's scope;
+    /// initializers keep source order and the field-set rules are typeck's.
     StructLit {
         name: String,
+        type_args: Vec<Type>,
         inits: Vec<(String, ExprHir)>,
         hir_id: HirId,
         span: Span,

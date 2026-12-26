@@ -1,0 +1,21 @@
+// 0.1.1 G-T09 (D4): parameterized struct literals with substituted fields,
+// argument-dependent Copy verdicts (`Pair[int, bool]` copies, `Pair[string, int]`
+// is owned) and field reads on `StructApp`.
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+func main() {
+    q = Pair[int, string] { first: 42, second: "age" };
+    print(q.first as string);
+    print(q.second);
+
+    p = Pair[int, bool] { first: 7, second: true };
+    r = p;
+    print(r.first as string);
+
+    owned = Pair[string, int] { first: "hi", second: 3 };
+    moved = move owned;
+    print(moved.first);
+}

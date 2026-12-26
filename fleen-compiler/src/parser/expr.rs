@@ -34,7 +34,7 @@ use crate::lexer::{Span, TokenKind};
 use crate::parser::Parser;
 use crate::parser::ast::{
     Expr, ExprChoose, ExprFor, ExprGenericArgs, ExprIf, ExprInterp, ExprSelect, ExprTupleLit,
-    ExprWhile, InterpPart, Pattern, SelectArm,
+    ExprWhile, InterpPart, Pattern, SelectArm, Type,
 };
 use crate::parser::error::{ParseError, ParseErrorKind};
 
@@ -290,7 +290,20 @@ impl Parser {
                         span: self.current().span,
                     });
                 }
-                if matches!(expr, Expr::Ident(..)) && self.starts_type_arg_list(0) {
+                // 0.1.1 G-T09 (D4): `Pair[int, string] { … }` is a
+                // parameterized struct literal, not `GenericArgs` followed by
+                // a stray `{`. Try this shape first (it also accepts named
+                // type arguments like `Pair[Point] { … }` that
+                // `starts_type_arg_list` leaves as `Index`), then fall back.
+                if matches!(expr, Expr::Ident(..))
+                    && self.allow_struct_lit
+                    && let Some(type_args) = self.try_parse_struct_lit_type_args()
+                {
+                    let Expr::Ident(name, name_span) = expr else {
+                        unreachable!("matched an Ident base above")
+                    };
+                    expr = self.parse_struct_literal(name, type_args, name_span)?;
+                } else if matches!(expr, Expr::Ident(..)) && self.starts_type_arg_list(0) {
                     let mut type_args = Vec::new();
                     loop {
                         type_args.push(self.parse_type()?);
@@ -485,7 +498,7 @@ impl Parser {
                 // Only where the grammar allows it — block heads disable the
                 // form via `allow_struct_lit` (see `parse_cond`).
                 if self.allow_struct_lit && self.check(&TokenKind::LBrace) {
-                    return self.parse_struct_literal(name, name_span);
+                    return self.parse_struct_literal(name, Vec::new(), name_span);
                 }
                 Ok(Expr::Ident(name, span))
             }
@@ -631,11 +644,44 @@ impl Parser {
         Ok(Expr::Interp(ExprInterp { parts: out, span }))
     }
 
+    /// Speculatively parse `[` type, { `,` type } `]` immediately followed by
+    /// `{` (called after `[` was consumed): the type arguments of a
+    /// parameterized struct literal `Pair[int, string] { … }`. Restores the
+    /// cursor on a mismatch so `x[0]` and `f[int](…)` keep their readings.
+    fn try_parse_struct_lit_type_args(&mut self) -> Option<Vec<Type>> {
+        let save = self.pos;
+        let mut args = Vec::new();
+        loop {
+            match self.parse_type() {
+                Ok(ty) => args.push(ty),
+                Err(_) => {
+                    self.pos = save;
+                    return None;
+                }
+            }
+            if self.matches(&TokenKind::Comma) && !self.check(&TokenKind::RBracket) {
+                continue;
+            }
+            break;
+        }
+        if !self.matches(&TokenKind::RBracket) || !self.check(&TokenKind::LBrace) {
+            self.pos = save;
+            return None;
+        }
+        Some(args)
+    }
+
     /// Parse a struct literal after the name was consumed:
-    /// `Name { field: expr, ... }` — free field order, trailing comma
-    /// allowed, no field-init shorthand (`ExpectedFieldColon`), duplicate
-    /// fields rejected here (typeck checks the set against the declaration).
-    fn parse_struct_literal(&mut self, name: String, name_span: Span) -> Result<Expr, ParseError> {
+    /// `Name { field: expr, ... }` or `Name[Type, ...] { field: expr, ... }`
+    /// — free field order, trailing comma allowed, no field-init shorthand
+    /// (`ExpectedFieldColon`), duplicate fields rejected here (typeck checks
+    /// the set against the declaration).
+    fn parse_struct_literal(
+        &mut self,
+        name: String,
+        type_args: Vec<Type>,
+        name_span: Span,
+    ) -> Result<Expr, ParseError> {
         self.expect(&TokenKind::LBrace, "`{` after struct name")?;
 
         let mut inits: Vec<(String, Expr)> = Vec::new();
@@ -673,6 +719,7 @@ impl Parser {
         let end = self.prev_span_end();
         Ok(Expr::StructLit(crate::parser::ast::ExprStructLit {
             name,
+            type_args,
             inits,
             span: self.span(name_span.start, end),
         }))
