@@ -5,7 +5,7 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T12 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T13 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
@@ -17,8 +17,8 @@
 > struct literals landed with unit and e2e tests; G-T10/G-T11 monomorphization
 > and per-instance ownership verdicts landed with unit and e2e tests; G-T12
 > confirmed mono instances resolve through lower's `func_ids` with no new
-> MIR instructions);
-> **8 cards open** (G-T13–G-T16 implementation, E-T05–E-T06 documentation,
+> MIR instructions; G-T13 pinned the zero-change bytecode/verify/VM gate);
+> **7 cards open** (G-T14–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -631,17 +631,36 @@
 > on a mangled instance is not reachable from source syntax in 0.1.1; the
 > shared `func_ids` lookup covers it when that surface lands later.
 
-### G-T13 — Bytecode / verify / VM: zero-change assertion
+### G-T13 — Bytecode / verify / VM: zero-change assertion — **DONE**
 
-- [ ] Assert `MODULE_VERSION` and the content-driven v10 trigger set are
+- [x] Assert `MODULE_VERSION` and the content-driven v10 trigger set are
       unchanged (`codegen/mod.rs:21-66`, `fleen-verify/src/verify.rs`).
-- [ ] Assert no new opcode, no `FieldTypeTag` change, no `struct_defs` /
+- [x] Assert no new opcode, no `FieldTypeTag` change, no `struct_defs` /
       `enum_defs` layout change; `fleen-vm` / `fleen-verify` diff is empty
       on this board.
-- [ ] Add a unit test that `FieldTypeTag::of` is never called with
+- [x] Add a unit test that `FieldTypeTag::of` is never called with
       `Type::Param` or `Type::Var` on a monomorphized module (D5).
-- [ ] Add a codegen test that a generics-free module is byte-identical to
+- [x] Add a codegen test that a generics-free module is byte-identical to
       0.1.0 output.
+
+> **As-built (G-T13, 2026-12-26)**: `git diff 3c0c69b..HEAD -- fleen-vm
+> fleen-verify` is empty, and `fleen-compiler/src/codegen/bytecode.rs` only
+> gained the `Type::StructApp(_, _) => FieldTypeTag::Struct` arm (same tag as
+> bare `Struct`) plus a stale-comment removal — no opcode, `FieldTypeTag`
+> number, or `struct_defs` / `enum_defs` layout change.
+> `gt13_version_constants_opcodes_tags_and_v10_triggers_are_unchanged` pins
+> `MODULE_VERSION` 8, `MODULE_VERSION_V10` 10, every `V*_OPCODE_BASE`, the 8
+> v10-trigger opcode bytes and the exact 8 MIR kinds mirroring
+> `fleen-verify`'s `V10_OPCODES`.
+> `gt13_no_placeholders_reach_field_type_tag_of_on_monomorphized_module`
+> compiles a monomorphized module with `Pair[int, string]` and `id<T>`,
+> asserts `assert_no_placeholders` on TypedHir, walks every consumed MIR type
+> (non-builtin func returns, channel instrs, globals, concrete struct/enum
+> fields) with `contains_unbound_placeholder` and `FieldTypeTag::of`, and
+> pins `Holder`'s `[Int, Str]` tags. Declaration-site skeletons (`Param`) and
+> schematic builtin stubs (`Var`, D11) are explicitly exempt, matching 0.0.7
+> parameterized enums. Generics-free byte identity with 0.1.0 output stays
+> pinned by `fleen-vm/tests/std_byte_identity.rs` (unchanged on this board).
 
 ### G-T14 — Invalid fixtures (parser / resolver / typeck / e2e)
 

@@ -3,7 +3,8 @@
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
 > `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. G-T01–G-T12 are complete (G-T12: lower resolves
+> opcodes are needed. G-T01–G-T13 are complete (G-T13: zero-change
+> bytecode/verify/VM gate pinned; G-T12: lower resolves
 > monomorphized instance names through the existing `func_ids` table; G-T11: compile-time
 > monomorphization pass and per-instance ownership verdicts; G-T09: parameterized struct
 > literals `Pair[int, string] { … }`, `StructApp` field reads, argument-dependent
@@ -159,6 +160,19 @@
   `gt12_monomorphized_func_ids_resolve_load_func_call_and_global_init` and
   `tests/e2e/valid/generic_lower.fln` (`const V = id[int](42); const F =
   id[int];` plus local `g = id[string]`).
+
+#### G-T13: zero-change bytecode / verify / VM gate
+- `fleen-vm` and `fleen-verify` are untouched since 0.1.0; codegen only
+  maps `Type::StructApp` to the existing `FieldTypeTag::Struct`.
+- Pinned version constants (`MODULE_VERSION` 8, `MODULE_VERSION_V10` 10),
+  opcode numbering, `V*_OPCODE_BASE`, the 8 v10-trigger opcodes and the
+  exact MIR trigger set in
+  `gt13_version_constants_opcodes_tags_and_v10_triggers_are_unchanged`.
+- `gt13_no_placeholders_reach_field_type_tag_of_on_monomorphized_module`
+  checks no `Param` / `Var` reaches any consumed `FieldTypeTag::of` call on a
+  monomorphized module (declaration-site skeletons and schematic builtins
+  exempt); generics-free byte identity remains pinned by
+  `fleen-vm/tests/std_byte_identity.rs`.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
