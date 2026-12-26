@@ -3,10 +3,10 @@
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
 > `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. G-T01–G-T07 are complete (G-T07: typeck scheme
-> signatures, `Param(i)` declaration-local resolution, explicit `[...]`
-> arity checking, `Type::StructApp`, and the resolver/typeck fixes that
-> close the D12 func/struct pins' typeck gap).
+> opcodes are needed. G-T01–G-T08 are complete (G-T08: argument-driven
+> type-parameter inference, all-variant structural unification, explicit
+> `[...]` conflict checks, and concrete type-argument tuples recorded on
+> `TypedExprHir::Call` for G-T11's monomorphization worklist).
 
 ### Implemented so far
 
@@ -26,7 +26,7 @@
 - `GenericArgsNotResolvedYet` (the G-T05 placeholder) removed.
 
 #### G-T07: typeck scheme signatures + `Param` conversion + explicit args
-- `func_schemes` records `(count, scheme_params, scheme_ret)` alongside
+- `func_schemes` records `(type_param_names, scheme_params, scheme_ret)` alongside
   `func_signatures`; the concrete table keeps the scheme's types so a
   call-site arity/shape check sees the right count before G-T11's
   monomorphization substitutes.
@@ -51,6 +51,24 @@
 - D12 pins `generic_pin_func_decl_angle` / `generic_pin_struct_decl_angle`
   now pass typeck and fail at codegen (`no \`main\` function found`);
   their `.stderr` fixtures are updated in place.
+
+#### G-T08: call-site inference + instantiation recording
+- `collect_bindings` generalized to one structural unification over every
+  `Type` variant (`Tuple`, `App`, `StructApp`, `Map`, `Result`, `Func`,
+  `Array`, `Box`, `Ref`, `Future`, `Channel`, `Ptr`, `Var`, `Param`), with
+  `contains_unbound_placeholder` covering `Tuple` / `Map` / `StructApp`.
+- Inferred generic calls (`id(42)`) bind `Param(i)` from argument types;
+  unbound parameters report `GenericArgInferenceFailed`, conflicting
+  bindings report a `TypeMismatch`-shaped `VarConflict` (D3).
+- Explicit generic calls (`id[int](42)`) get the instantiated *function*
+  type `int -> int` on `TypedExprGenericArgsHir` and check arguments
+  against substituted parameter types.
+- Resolver D7 relaxed for direct call callees and `base[...]` bases only;
+  a bare generic name in any other value position still fails with
+  `GenericFunctionValueNeedsArgs`.
+- `TypedExprHir::Call.type_args` records the concrete type-argument tuple
+  on every generic call; the callee's `Type::Func` is rewritten to
+  concrete types so no `Var` / `Param` leaks into TypedHir.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

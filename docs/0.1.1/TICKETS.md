@@ -403,16 +403,30 @@
 
 ### G-T08 — Typeck: call-site inference and instantiation recording
 
-- [ ] Generalize `collect_bindings` (`builtins.rs:739`) to a shared
-      structural unification over all `Type` variants (`Tuple`, `App`,
-      `StructApp`, `Map`, `Result`, `Func`, `Array`, `Box`, `Ref`, `Future`,
-      `Channel`, `Ptr`, `Var`, `Param`).
-- [ ] Bind scheme type parameters from argument types; report
-      `GenericArgInferenceFailed` for unbound parameters and a
-      `TypeMismatch`-shaped `VarConflict` for conflicting bindings (D3).
-- [ ] Record the concrete type-argument tuple on the `TypedExprHir::Call`
-      (or `Ident`) node so the monomorphization pass can instantiate it;
-      ensure no `Type::Var` / `Type::Param` leaks into TypedHir.
+> **Done (as-built notes):**
+> - `collect_bindings` (`builtins.rs`) is now `pub(crate)` and walks every
+>   `Type` variant: placeholders `Var(n)` / `Param(i)`, `Tuple`, `App`,
+>   `StructApp`, `Map`, `Result`, `Func`, `Array`, `Box`, `Ref`, `Future`,
+>   `Channel`, `Ptr`; `contains_unbound_placeholder` mirrors the same
+>   descent (closing the `Tuple` / `Map` gap noted in the D3 survey).
+>   `VarConflict` derives `Debug, Clone, PartialEq` for tests.
+> - `func_schemes` now carries `(type_param_names, scheme_params, scheme_ret)`
+>   so an unbound parameter diagnostic names the offending declarations.
+> - `typeck_call` resolves a direct generic callee (bare `id` or `id[...]`)
+>   before unification: inferred calls bind `Param(i)` through
+>   `collect_bindings`, report `GenericArgInferenceFailed` for unbound
+>   parameters and `TypeMismatch` (`VarConflict`) for conflicting ones;
+>   explicit `[...]` calls use the typed `GenericArgs` node's converted
+>   args and let argument unification report conflicts.
+> - Resolver `resolve_ident_with(..., allow_generic_callee)` permits a bare
+>   generic name in direct call callee and `GenericArgs` base positions;
+>   D7 still rejects every other value position.
+> - `TypedExprGenericArgsHir.ty` is the instantiated *function* type
+>   `Func(concrete_params, concrete_ret)` (not the bare return type), and
+>   `TypedExprHir::Call.type_args: Option<Vec<Type>>` records the instance
+>   tuple for G-T11. Every generic callee's `Type::Func` is rewritten to
+>   concrete types, so no `Type::Var` / `Type::Param` survives in TypedHir.
+> - `visit_params` (`typed_hir.rs`) now descends into `Type::Tuple` as well.
 
 ### G-T09 — Typeck: parameterized struct literals and `is_copy`
 
