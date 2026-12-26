@@ -1,7 +1,7 @@
 // T15 — tests for the roadmap data layer (PLAN §7.8, D2, D9):
 //  - the full set of release/ directories = meta.json's T12 scope (0.0.4+) + the
 //    RELEASE_NOTES.md H1 convention nodes for 0.0.1–0.0.3; a missing one fails (D9 build-is-the-check);
-//  - the post010 trio (Generics / Operator overloading / FFI) carries no dates (the T09 posture);
+//  - the post011 pair (Operator overloading / FFI) carries no dates (the T09 posture);
 //  - latest = the newest version, equal to std/VERSION (the second of T01's five version places);
 //  - repoUrl comes from Cargo.toml's [workspace.package] repository (read at build time, not a literal);
 //  - BREAKING summaries keep the "BREAKING" token (T12's breaking semantics unchanged);
@@ -79,7 +79,7 @@ test('readRoadmap: 0.1.1 之后三件套（generics / operator overloading / FFI
     writeFileSync(join(dir, 'release', '0.0.9', 'meta.json'), meta('0.0.9', 'Small Repairs'));
     const data = readRoadmap({ root: dir });
     const names = POST_011.map((p) => p.name);
-    assert.deepEqual(names, ['Generics', 'Operator overloading', 'FFI']);
+    assert.deepEqual(names, ['Operator overloading', 'FFI']);
     for (const p of POST_011) assert.ok(p.item.length > 0, `${p.name} has an item description`);
     for (const p of POST_011) assert.ok(!('date' in p) || p.date === null, `${p.name} has no date (T09)`);
     assert.ok(data.length >= 1, 'at least one timeline node');

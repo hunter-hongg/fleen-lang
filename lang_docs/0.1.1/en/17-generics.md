@@ -2,8 +2,8 @@
 
 0.1.1 adds **unconstrained, compile-time monomorphized generics** for
 functions and structs. There are no bounds, traits, closures, higher-kinded
-types, or generic methods. Chapters 01–16 of the
-[0.1.0 reference](../0.1.0/en/README.md) continue to apply unchanged.
+types, or generic methods. Chapters 01–16 of this reference
+continue to apply unchanged.
 
 ## 17.1 Declaration heads use `<...>`
 

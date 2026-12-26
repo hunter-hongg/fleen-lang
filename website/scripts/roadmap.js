@@ -113,12 +113,11 @@ export function readRoadmap(opts = {}) {
   return nodes.sort((a, b) => semverDesc(b.version, a.version));
 }
 
-// 诚实现状（0.1.0 PLAN §0.1）：Generics / Operator overloading 需要 abstraction
-// machinery，已从历史上的 "0.1.0" label 移到 0.1.1；FFI 排在 0.1.1 之后。
+// 诚实现状（0.1.1）：Generics 已在 0.1.1 落地（见 docs/0.1.1/PLAN.md），
+// Operator overloading 与 FFI 仍排在 0.1.1 之后。
 // 0.1.0 本身是 feature-completion（tuples / map write / string escapes /
-// channel close+select）。三件套只标 "0.1.1 之后"，不给日期。
+// channel close+select）；后两项只标 "0.1.1 之后"，不给日期。
 export const POST_011 = [
-  { name: 'Generics', item: 'user-defined type constructors with unconstrained parameters' },
   { name: 'Operator overloading', item: 'operator overloading for user-defined types' },
   { name: 'FFI', item: 'foreign function interface' },
 ];

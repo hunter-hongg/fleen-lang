@@ -70,7 +70,7 @@ test('extractQuickstart returns null when the section is absent', () => {
   assert.equal(extractQuickstart('# T\n\n## Contents\n\nx\n'), null);
 });
 
-function writeVersion(versionDir, { dropChapter16 = false, dropQuickstart = false, dropChapter16ZhOnly = false } = {}) {
+function writeVersion(versionDir, { dropChapter16 = false, dropQuickstart = false, dropChapter16ZhOnly = false, chapterCount = 16 } = {}) {
   for (const loc of ['en', 'zh']) {
     mkdirSync(join(versionDir, loc), { recursive: true });
     const heading = loc === 'en' ? 'Running a Fleen program' : '运行 Fleen 程序';
@@ -78,10 +78,10 @@ function writeVersion(versionDir, { dropChapter16 = false, dropQuickstart = fals
       join(versionDir, loc, 'README.md'),
       dropQuickstart ? '# T\n\n## Contents\n\nx\n' : `${README_BODY.replace('Running a Fleen program', heading)}\n`,
     );
-    const max = dropChapter16 || (dropChapter16ZhOnly && loc === 'zh') ? 15 : 16;
+    const max = dropChapter16 || (dropChapter16ZhOnly && loc === 'zh') ? 15 : chapterCount;
     for (let i = 1; i <= max; i += 1) {
       const n = String(i).padStart(2, '0');
-      const next = i === 16 ? '01' : String(i + 1).padStart(2, '0');
+      const next = i === max ? '01' : String(i + 1).padStart(2, '0');
       const title = loc === 'en' ? `Chapter ${n}` : `第 ${n} 章`;
       writeFileSync(join(versionDir, loc, `${n}-c.md`), `# ${title}\n\nLink to [other](${next}-c.md).\n`);
     }
@@ -312,5 +312,19 @@ test('run() fails loudly when a decision marker names an unknown version/decisio
   const p = join(langDocs, '0.0.0', 'en', '01-c.md');
   writeFileSync(p, readFileSync(p, 'utf8') + '\n\n<!-- decision: 0.0.0 D99 -->\n');
   assert.throws(() => run({ root, langDocsDir: langDocs, contentDir, sidebarPath: join(root, 'sidebar.js') }), /unknown decision/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('0.1.1 adds chapter 17 (Generics) while earlier versions keep 01..16', () => {
+  const { root } = makeFakeRepo();
+  const langDocs = join(root, 'lang_docs');
+  writeVersion(join(langDocs, '0.1.1'), { chapterCount: 17 });
+  const contentDir = join(root, 'content');
+  const sidebarPath = join(root, 'sidebar.js');
+  const result = run({ langDocsDir: langDocs, contentDir, sidebarPath });
+  assert.equal(result.version, '0.1.1');
+  assert.equal(result.chapters, 17);
+  assert.ok(existsSync(join(contentDir, 'docs', '17-c.md')));
+  assert.ok(existsSync(join(contentDir, 'zh', 'docs', '17-c.md')));
   rmSync(root, { recursive: true, force: true });
 });

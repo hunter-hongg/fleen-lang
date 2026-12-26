@@ -105,6 +105,25 @@ test('grammar has required T10 categories (comments, strings, interpolation, $ e
   assert.ok(grammar.repository.feature_directive);
 });
 
+test('0.1.1 generics: `<...>` declaration heads and `[...]` type args highlight', () => {
+  const kws = extractLexerKeywords(tokenRs);
+  const grammar = buildGrammar(kws);
+  const funcHead = grammar.repository.function_def.patterns[0];
+  const typeHead = grammar.repository.function_def.patterns[1];
+  const typeArgs = grammar.repository.generic_args.patterns[0];
+  assert.equal(funcHead.captures[4].name, 'entity.name.type.parameter.fleen');
+  assert.equal(typeHead.captures[4].name, 'entity.name.type.parameter.fleen');
+  assert.equal(typeArgs.captures[2].name, 'entity.name.type.fleen');
+  assert.match('func id<T>(x: T): T = x', new RegExp(funcHead.match));
+  assert.match('struct Pair<A, B> { first: A }', new RegExp(typeHead.match));
+  assert.match('enum Option<T> { Some(T) }', new RegExp(typeHead.match));
+  assert.match('id[int](42)', new RegExp(typeArgs.match));
+  assert.match('Pair[int, string] { first: 1, second: "a" }', new RegExp(typeArgs.match));
+  // Array indexing with a lowercase variable must not be captured as generic args.
+  assert.doesNotMatch('arr[i]', new RegExp(typeArgs.match));
+  assert.ok(grammar.patterns.some((p) => p.include === '#generic_args'));
+});
+
 test('run() writes grammar and is idempotent', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fleen-grammar-'));
   try {

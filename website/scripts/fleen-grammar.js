@@ -176,6 +176,7 @@ export function buildGrammar(keywords) {
       { include: '#strings' },
       { include: '#numbers' },
       { include: '#function_def' },
+      { include: '#generic_args' },
       { include: '#keywords' },
       { include: '#operators' },
       { include: '#punctuation' },
@@ -265,6 +266,7 @@ export function buildGrammar(keywords) {
               { include: '#numbers' },
               { include: '#keywords' },
               { include: '#function_def' },
+              { include: '#generic_args' },
               { include: '#operators' },
               { include: '#punctuation' },
             ],
@@ -288,6 +290,7 @@ export function buildGrammar(keywords) {
               { include: '#numbers' },
               { include: '#keywords' },
               { include: '#function_def' },
+              { include: '#generic_args' },
               { include: '#operators' },
               { include: '#punctuation' },
             ],
@@ -316,11 +319,42 @@ export function buildGrammar(keywords) {
       function_def: {
         patterns: [
           {
-            // func name( — declaration
-            match: '\\b(func)\\s+([a-zA-Z_][a-zA-Z0-9_]*)',
+            // 0.1.1: `func id<T>(x: T): T = x` — optional `<...>` type
+            // parameter list highlighted before `<` / `>` become comparisons.
+            match: '\\b(func)\\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\\s*(<)\\s*([a-zA-Z_][a-zA-Z0-9_]*(?:\\s*,\\s*[a-zA-Z_][a-zA-Z0-9_]*)*)\\s*(>))?',
             captures: {
               1: { name: 'keyword.declaration.fleen' },
               2: { name: 'entity.name.function.fleen' },
+              3: { name: 'punctuation.definition.typeparams.begin.fleen' },
+              4: { name: 'entity.name.type.parameter.fleen' },
+              5: { name: 'punctuation.definition.typeparams.end.fleen' },
+            },
+          },
+          {
+            // 0.1.1: `struct Pair<A, B>` / `enum Option<T>`
+            match: '\\b(struct|enum)\\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\\s*(<)\\s*([a-zA-Z_][a-zA-Z0-9_]*(?:\\s*,\\s*[a-zA-Z_][a-zA-Z0-9_]*)*)\\s*(>))?',
+            captures: {
+              1: { name: 'keyword.declaration.fleen' },
+              2: { name: 'entity.name.type.fleen' },
+              3: { name: 'punctuation.definition.typeparams.begin.fleen' },
+              4: { name: 'entity.name.type.parameter.fleen' },
+              5: { name: 'punctuation.definition.typeparams.end.fleen' },
+            },
+          },
+        ],
+      },
+
+      // 0.1.1: `id[int](42)`, `id[int]`, `Pair[int, string] { ... }`.
+      generic_args: {
+        patterns: [
+          {
+            // Require a type-shaped element (builtin type keyword or
+            // capitalized identifier) so `arr[i]` stays indexing.
+            match: '(\\[)\\s*((?:int|float|bool|string|unit|box|ref|ptr|channel|map|[A-Z][a-zA-Z0-9_]*)(?:\\s*,\\s*(?:int|float|bool|string|unit|box|ref|ptr|channel|map|[A-Z][a-zA-Z0-9_]*))*)\\s*(\\])',
+            captures: {
+              1: { name: 'punctuation.definition.typeargs.begin.fleen' },
+              2: { name: 'entity.name.type.fleen' },
+              3: { name: 'punctuation.definition.typeargs.end.fleen' },
             },
           },
         ],
