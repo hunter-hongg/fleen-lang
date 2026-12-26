@@ -929,12 +929,16 @@
 > **As-built (E-T06, 2026-12-26)**: `CHANGELOG.md` header opens with the
 > 0.1.1 generics summary, content-driven v10 / zero-opcode note, "0.1.x is
 > not a semver stability promise; 1.0.0 is", and an explicit empty breaking
-> set. `lang_docs/0.1.1/{en,zh}/` holds `README.md` indexes pointing to the
-> unchanged 0.1.0 chapters 01–16 plus `17-generics.md` covering declaration
-> `<...>` / call `[...]` syntax, inference, explicit arity, parameterized
-> struct literals, per-instance ownership, monomorphization and D8 caps,
-> zero bytecode change, and D13's curried-generics deferral. The version
-> bump stays unchecked until R-T01's tag-first release sequence.
+> set. `lang_docs/0.1.1/{en,zh}/` holds the full 0.1.0 chapters 01–16
+> (unchanged) plus `17-generics.md` covering declaration `<...>` / call
+> `[...]` syntax, inference, explicit arity, parameterized struct literals,
+> per-instance ownership, monomorphization and D8 caps, zero bytecode change,
+> and D13's curried-generics deferral; `README.md` indexes add the 0.1.1
+> summary and the chapter-17 row while keeping the quickstart heading.
+> `website/scripts/build-docs.js` was made version-aware (17 chapters for
+> 0.1.1+, 16 for earlier versions) during R-T01 so `npm run build` renders
+> the new chapter. The version bump stays unchecked until R-T01's tag-first
+> release sequence.
 
 ---
 
@@ -942,26 +946,60 @@
 
 ### R-T01 — Website grammar + roadmap + release pipeline
 
-- [ ] Update `website/scripts/fleen-grammar.js` so `<T>` declaration heads
+- [x] Update `website/scripts/fleen-grammar.js` so `<T>` declaration heads
       and `[...]` generic calls highlight correctly (0.1.0's `select` gap
       broke `site.yml` — do not repeat).
-- [ ] Update `website/scripts/roadmap.js` `POST_011`: remove `Generics`,
+- [x] Update `website/scripts/roadmap.js` `POST_011`: remove `Generics`,
       keep `Operator overloading` and `FFI`; update the adjacent comment.
-- [ ] Run `npm test` and `npm run build` in `website/`; update any
+- [x] Run `npm test` and `npm run build` in `website/`; update any
       hard-coded version facts in `website/tests/std.mjs` / `std.js` to read
       from the repo instead of pinning `0.1.0`.
 - [ ] Cut `release/0.1.1/` with the proven 0.1.0 sequence: push annotated
       tag `v0.1.1` alone first, wait for `release.yml` to publish the six
       archives, then push the master version bump with the six committed
       `.sha256` sidecars and `meta.json` (`status: released`,
-      `artifact_count: 6`).
+      `artifact_count: 6`). **Pending explicit authorization to push the tag
+      and run the release pipeline.**
+
+> **As-built (R-T01 local, 2026-12-26)**: `fleen-grammar.js` now highlights
+> optional `<T, U>` heads on `func` / `struct` / `enum` and `[Type, ...]`
+> call/literal type arguments before keyword/comparison rules, while leaving
+> `arr[i]` indexing untouched; `website/tests/fleen-grammar.mjs` pins both.
+> `POST_011` is now `['Operator overloading', 'FFI']`, with the comment and
+> `RoadmapContent.astro` copy synced and `website/tests/roadmap.mjs` updated.
+> `website/scripts/build-docs.js` takes a version-aware chapter count (17 for
+> 0.1.1+, 16 for earlier versions) so `lang_docs/0.1.1/17-generics.md`
+> renders; `website/tests/build-docs.mjs` pins the 0.1.1 branch.
+> `npm test` 97/97 green, `npm run build` 499 pages green. `website/tests/std.mjs`
+> reads the version from `Cargo.toml` via `readVersionFacts` (its `0.1.0`
+> `added_in` pins are historical changelog facts, not release-version pins).
+> `npm run test-static` has 3 expected pre-release failures until
+> `release/0.1.1/` exists and workspace version facts are bumped to 0.1.1
+> (`LATEST_DOCS_VERSION=0.1.1` vs `DOWNLOAD.version=0.1.0`, and two homepage
+> install-command version-band checks).
 
 ### R-T02 — Version-consistency gate + known CI smoke gaps
 
 - [ ] `bash scripts/check-versions.sh` and `bash scripts/validate-meta.sh`
       agree across `Cargo.toml`, `std/VERSION`, `CHANGELOG.md`, `release/`,
-      `lang_docs/`.
-- [ ] Audit the two pre-existing `fleenup-smoke` failures (aarch64-linux qemu
+      `lang_docs/`. **Blocked on R-T01's tag-first version bump.**
+- [x] Audit the two pre-existing `fleenup-smoke` failures (aarch64-linux qemu
       `ld-linux-aarch64.so.1` sysroot; x86_64-windows `.ps1 -Encoding`) and
       decide whether to fix them in this release or record them as
       non-blocking again.
+
+> **As-built (R-T02, 2026-12-26)**: `bash scripts/validate-meta.sh` passes
+> (9 `meta.json` files under `release/`). `bash scripts/check-versions.sh`
+> currently reports the expected in-progress drift
+> (`lang_docs/` and `CHANGELOG.md` at 0.1.1, `Cargo.toml` / `std/VERSION` at
+> 0.1.0) and will go green as part of R-T01's tag-first version bump — no
+> premature bump was made. Smoke audit: the aarch64-linux qemu failure was
+> fixed in `scripts/smoke-six-targets.sh` by exporting
+> `QEMU_LD_PREFIX=/usr/aarch64-linux-gnu` for `aarch64-*-gnu`; probed locally
+> via `aarch64-linux-gnu-gcc` + `qemu-aarch64-static` (`Could not open
+> '/lib/ld-linux-aarch64.so.1'` → `aarch64-ok`). The x86_64-windows
+> `.ps1 -Encoding` failure is not reproducible on this Linux host and no
+> Windows runner is available; rather than making an unverified CI edit, it
+> is recorded as a non-blocking pre-existing CI smoke gap (likely PowerShell
+> 5.1 UTF-8 BOM vs `fleenup/src/install.rs:82` `parse_releases_json`, which
+> strips `//` but not a BOM).

@@ -244,6 +244,17 @@
 - Workspace version bumps (`Cargo.toml`, `std/VERSION`) remain gated on
   R-T01's tag-first release sequence.
 
+#### R-T01 / R-T02 (local prep): website generics highlighting + smoke audit
+- `website/scripts/fleen-grammar.js` highlights `<T, U>` declaration heads
+  and `[Type, ...]` type arguments while keeping `arr[i]` indexing; `POST_011`
+  drops `Generics`, `website/scripts/build-docs.js` is version-aware for
+  chapter 17, and `npm test` (97/97) + `npm run build` (499 pages) pass.
+- `scripts/smoke-six-targets.sh` exports `QEMU_LD_PREFIX=/usr/aarch64-linux-gnu`
+  for `aarch64-*-gnu` (probed with `qemu-aarch64-static`); the x86_64-windows
+  `.ps1 -Encoding` CI failure is recorded as non-blocking pending a Windows
+  runner. `validate-meta.sh` passes; `check-versions.sh` and three
+  `npm run test-static` checks await R-T01's tag-first release bump.
+
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
 > **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0
