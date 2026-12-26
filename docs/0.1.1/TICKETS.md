@@ -5,13 +5,14 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T04 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T05 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
 > SPEC.md §13/§14/§15 generics board + monomorphization section landed as
-> plan-of-record; G-T04 AST shape landed with non-generic behavior unchanged);
-> **17 cards open** (G-T05–G-T16 implementation, E-T05–E-T06 documentation,
+> plan-of-record; G-T04 AST shape and G-T05 parser declarations / type-arg
+> brackets landed with non-generic behavior unchanged);
+> **16 cards open** (G-T06–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -287,27 +288,47 @@
 > `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
 > all green; four D12 pins unchanged.
 
-### G-T05 — Parser: declarations, calls, instantiated values
+### G-T05 — Parser: declarations, calls, instantiated values — **DONE**
 
-- [ ] Parse `func ident<T>(...)` / `func ident<A, B>(...)` with trailing
+- [x] Parse `func ident<T>(...)` / `func ident<A, B>(...)` with trailing
       comma and empty-`<>` rejection (D1).
-- [ ] Parse `struct ident<A, B> { ... }` (D1) and `ident<T> : type` under
+- [x] Parse `struct ident<A, B> { ... }` (D1) and `ident<T> : type` under
       `#feature curry` (D9).
-- [ ] Parse `f[int](...)` and `f[int]` as `generic_args` when the bracket
+- [x] Parse `f[int](...)` and `f[int]` as `generic_args` when the bracket
       contents parse as a type list (D2/D7); keep `x[0]` as `Index`.
-- [ ] Keep the bracket-after-call shape `arr()[0]` an `Index` (D12 pin 4,
+- [x] Keep the bracket-after-call shape `arr()[0]` an `Index` (D12 pin 4,
       added in the G-T03 review fold) — D2 only words the disambiguation for a
       postfix after an identifier, so this case is G-T05's to preserve.
-- [ ] Parser errors: `GenericParamsEmpty`, `GenericCallArgsEmpty`,
+- [x] Parser errors: `GenericParamsEmpty`, `GenericCallArgsEmpty`,
       `GenericCallAngleRejected` (a diagnostic for `id<int>(42)` naming
       the `[...]` spelling, per SPEC §4 actionable errors).
-- [ ] Flip the regression pins from G-T03 in the same commit.
-- [ ] Resolve the flip hand-off for `generic_pin_call_angle` and
+- [x] Flip the regression pins from G-T03 in the same commit.
+- [x] Resolve the flip hand-off for `generic_pin_call_angle` and
       `generic_pin_call_square` (the two halves of the pin family disagree:
       the parser `.err` companions say "removed from invalid", the e2e
       `.stderr` companions say the fixture is *updated* in place — D2 says
       `id<int>(42)` stays rejected as `GenericCallAngleRejected`). Either
       spelling is fine; pick one and make both halves match.
+
+> **As-built (G-T05)**: commit `5330979`, 19 files. `parse_enum_type_params`
+> generalized to `parse_type_params` (empty `<>` → `GenericParamsEmpty`) and
+> wired into `func`, `struct`, and both curried-signature entry points (D1/D9).
+> `parse_postfix_suffixes` emits `Expr::GenericArgs` for a type-list bracket
+> after an identifier, gated by unambiguous type-start tokens so `x[name]`
+> stays `Index`; `arr()[0]` (a `Call` base) stays `Index` (D12 pin 4).
+> Empty `[]` → `GenericCallArgsEmpty`; `id<int>(42)` →
+> `GenericCallAngleRejected` naming the `[...]` spelling (D2). The three
+> parser/invalid `generic_pin_*` fixtures were removed from invalid ("removed
+> from invalid" half of the hand-off), and the four e2e/invalid `.stderr`
+> needles were updated in place to the post-G-T05 diagnostics (`unknown type
+> T`/`A`, `GenericArgsNotResolvedYet`, and `GenericCallAngleRejected`) — both
+> halves now agree. `resolve_expr`'s `GenericArgs` arm reports
+> `ResolveErrorKind::GenericArgsNotResolvedYet` (`Err(())`, no panic) until
+> G-T06 owns the disambiguation walk. `lexer/token.rs` gained a doc-comment
+> token-kind helper (+21 lines, zero token/behavior change). Verified:
+> `cargo test --workspace`, `cargo fmt --all -- --check`, `cargo clippy
+> --workspace --all-targets -- -D warnings` all green; `cargo fln
+> generic_pins_merge_base.fln` still exits 0 with `true/false/20/true/7/8`.
 
 ### G-T06 — Resolver: type-param scope, export/import, bare-value rejection
 
