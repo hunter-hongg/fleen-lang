@@ -329,6 +329,20 @@
 > `cargo test --workspace`, `cargo fmt --all -- --check`, `cargo clippy
 > --workspace --all-targets -- -D warnings` all green; `cargo fln
 > generic_pins_merge_base.fln` still exits 0 with `true/false/20/true/7/8`.
+>
+> **Follow-up (post-pause)**: commit `f1b7c37`. Restores the 77 parser unit
+> tests that were truncated during G-T05 test authoring and adds 14 G-T05
+> assertions (func/struct/curried type params, generic call suffixes, bare
+> generic values, and the D12 `arr()[0]` pin). Two parser gaps it exposed
+> are also fixed in the same commit:
+> - `ident<T> : type` under `#feature curry` now dispatches to the curried
+>   signature parser (previously only `ident :` did, so `id<T> : type` fell
+>   through to the binding path).
+> - `id[](42)` now reports `GenericCallArgsEmpty` instead of the legacy
+>   `b[]`-style empty-index error; `b[]` keeps its own error.
+> Verified: `cargo test --workspace` (1073 fleen-compiler unit tests, all
+> green), `cargo fmt --all -- --check`, `cargo clippy --workspace
+> --all-targets -- -D warnings` clean; D12 pin output unchanged.
 
 ### G-T06 — Resolver: type-param scope, export/import, bare-value rejection
 
