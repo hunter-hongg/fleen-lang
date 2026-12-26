@@ -4,13 +4,11 @@ import std.io;
 import std.async;
 import std.concurrent;
 
-// `()` is the `unit` type alias, not an expression; a unit-returning call
-// supplies the buffered unit values (D36 §1).
-func unit_value(): unit {}
+func ping() { }
 
 async func producer(c: channel<unit>) {
-    c.send(unit_value());
-    c.send(unit_value());
+    c.send(ping());
+    c.send(ping());
     std.concurrent.close(c);
 }
 
@@ -25,6 +23,7 @@ async func consumer(c: channel<unit>) {
 
 func main() {
     c = channel<unit>(2);
-    peer = std.concurrent.split(c);
-    std.async.run([producer(move c), consumer(move peer)]);
+    p = std.concurrent.split(c);
+    std.async.run([producer(move c), consumer(move p)]);
+    std.io.println("close drain done");
 }
