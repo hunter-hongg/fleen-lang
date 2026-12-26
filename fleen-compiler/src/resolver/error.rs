@@ -361,14 +361,15 @@ impl fmt::Display for ResolveErrorKind {
             ResolveErrorKind::SignatureTypeParamMismatch {
                 name,
                 sig_type_params,
-                body_type_params,
+                ..
             } => {
                 write!(
                     f,
-                    "signature `{name}` declares {sig_type_params} type parameter{} \
-                     but its body line writes {body_type_params} — the type-parameter \
-                     list must match between the two halves",
-                    if *sig_type_params == 1 { "" } else { "s" }
+                    "curried signature `{name}` declares {sig_type_params} type \
+                     parameter{plural} — curried body lines cannot write type \
+                     parameters (0.1.1 limitation); drop the `<...>` list or \
+                     write the function as a single-line `func` instead",
+                    plural = if *sig_type_params == 1 { "" } else { "s" }
                 )
             }
             ResolveErrorKind::ReservedBuiltinName { name } => {

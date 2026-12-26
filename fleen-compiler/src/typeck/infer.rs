@@ -1505,7 +1505,6 @@ impl TypeChecker {
                 .into_iter()
                 .map(|(name, ty, span)| {
                     let conv = self.convert_type(&ty, span);
-                    self.enums.param_scope.clear();
                     // 0.0.4 T07d: channels are non-storable — a field read
                     // deep-copies owned values, which would fork the shared
                     // buffer silently. 0.0.4 T08: a Future is non-storable
@@ -1530,6 +1529,7 @@ impl TypeChecker {
                 })
                 .collect();
             self.structs[i].fields = converted;
+            self.enums.param_scope.clear();
         }
     }
 

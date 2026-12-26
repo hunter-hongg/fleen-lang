@@ -196,11 +196,13 @@ struct Resolver {
     /// recursion and forward reference unchanged), but *matching* enforces
     /// the source order: a body may only match a signature that precedes it.
     /// 0.1.1 G-T06 (D7): the names of generic functions declared in the
-    /// current module (with their declaration span), used to reject a bare
-    /// generic function name in a value position — `let g = id;` where
-    /// `func id<T>(…)`. The instantiated form `id[int]` is allowed and is
-    /// consumed by G-T07's monomorphization pass.
-    generic_func_names: HashMap<String, Span>,
+    /// current module, with their declaration span and type-parameter arity.
+    /// Used to reject a bare generic function name in a value position —
+    /// `let g = id;` where `func id<T>(…)`. The instantiated form
+    /// `id[int]` is allowed and is consumed by G-T07's monomorphization
+    /// pass; G-T07 also reads the arity from here for the `GenericArgArityMismatch`
+    /// check (D3) without re-walking the AST.
+    generic_func_names: HashMap<String, (Span, usize)>,
     pending_sigs: HashMap<String, (CurriedSignature, usize)>,
     /// 0.0.8 T04: names whose signature was already consumed by a matched
     /// body, with the first body's span — a second body for the same name is
@@ -1217,7 +1219,8 @@ impl Resolver {
         // `id[int]` is allowed. A `pub` generic func also exports its arity
         // through `ExportDef` (modules.rs, D10).
         if !func_params.is_empty() {
-            self.generic_func_names.insert(func.name.clone(), func.span);
+            self.generic_func_names
+                .insert(func.name.clone(), (func.span, func_params.len()));
         }
 
         // 0.0.3 V05: use the mangled (fully-qualified) name so multi-module
