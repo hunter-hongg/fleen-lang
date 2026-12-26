@@ -5,11 +5,12 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01/G-T02/G-T03 done** (D1–D12 recap +
-> PLAN landed; SYNTAX.ebnf generics surface landed; D12 regression pins
-> committed — now four, the `arr()[0]` pin added in the G-T03 review fold —
-> and the lexer confirmed token-free);
-> **20 cards open** (G-T04–G-T16 implementation, E-T02–E-T06 documentation,
+> **Status**: planning complete; **G-T01/G-T02/G-T03 + E-T01/E-T02/E-T03 done**
+> (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
+> regression pins committed — now four, the `arr()[0]` pin added in the G-T03
+> review fold — and the lexer confirmed token-free; DESIGN.md §17/§18
+> generics board + monomorphization section landed as plan-of-record);
+> **19 cards open** (G-T04–G-T16 implementation, E-T04–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -454,15 +455,28 @@
 - [x] Landed the 24-card ticket file.
 - [ ] Keep every card's `Note` / `As-built` block append-only as work lands.
 
-### E-T03 — `docs/DESIGN.md` §17 Feature Matrix + §18 Roadmap
+### E-T03 — `docs/DESIGN.md` §17 Feature Matrix + §18 Roadmap — **DONE**
 
-- [ ] Mark `Generics` ✅ in the `0.1.1` column; explicitly restrict this row
+- [x] Mark `Generics` ✅ in the `0.1.1` column; explicitly restrict this row
       to **unconstrained** function-level generics + parameterized structs
       (bounds / traits / closures stay ❌).
-- [ ] Update the §18 0.1.1 roadmap paragraph to describe the generics board
+- [x] Update the §18 0.1.1 roadmap paragraph to describe the generics board
       and point remaining abstraction-machinery items to later 0.1.x boards.
-- [ ] Add a short section on monomorphization and the `Param`/`Var` invariant
+- [x] Add a short section on monomorphization and the `Param`/`Var` invariant
       alongside the 0.0.7 parameterized-types section.
+
+> **As-built (E-T03)**: commit `af68746`, `docs/DESIGN.md` only. §17 gained a
+> `0.1.1` column; 16 pre-existing rows that were one cell short (missing
+> `0.1.0`) were padded with `—` in that slot without changing any prior
+> verdict, and a status note marks the `Generics` ✅ as **planned, in
+> progress**, gated on G-T16 (board header rule), with the released language
+> still 0.1.0. §18 describes the generics board and moves 19 of 21 deferred
+> abstraction items to later 0.1.x / post-0.1.x boards. New §9.8 subsection
+> `Monomorphization and the Param / Var invariant (0.1.1, D5/D8)` covers
+> `Param(usize)` vs `Var(u32)`, monomorphization timing and mangled names,
+> the never-reach-lower/codegen/verify/vm invariant, `MonomorphizationLimit`,
+> per-instance ownership (D6), and `<...>` declaration / `[...]` call /
+> `id<int>(42)` rejection (D2).
 
 ### E-T04 — `SPEC.md` §13 Versioning + §14 quick reference + §15 matrix
 
