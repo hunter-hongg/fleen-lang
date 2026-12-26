@@ -6,7 +6,9 @@
 > zero new opcodes, `FieldTypeTag` changes, or table changes (G-T13).
 > **0.1.x is not a semver stability promise; 1.0.0 is.** No breaking set:
 > no new reserved words, no removed syntax, and every 0.1.0 `.expected`
-> output is unchanged (G-T16). Language reference for the additions:
+> output is unchanged (G-T16) except `close_drain.expected`, refreshed in
+> G-T03's D12 lexer-pin work with the same channel-close/EOF semantics.
+> Language reference for the additions:
 > `lang_docs/0.1.1/{en,zh}/`. G-T01–G-T16 are complete (G-T16: full 0.0.7 / 0.1.0
 > regression net green; G-T15: valid e2e fixture
 > matrix; G-T14: invalid fixture
@@ -190,7 +192,8 @@
   `generic_bare_struct`, `generic_partial_explicit`), plus the existing
   e2e `generic_monomorphization_limit`.
 - Generalized `TypeConstructorNeedsArgs`'s help text to "parameterized type"
-  for both enums and structs.
+  for both enums and structs (reverted in the G-T12–G-T16 review fold below
+  to keep 0.0.7 enum diagnostics byte-identical to 0.1.0).
 
 #### G-T15: valid e2e fixtures with `.expected` pins
 - Added `generic_demo.fln`, `generic_option.fln`, `generic_pair.fln`,
@@ -264,6 +267,19 @@
   `build-docs.js`) and the `docs/SYNTAX.ebnf` 0.1.0 block pointer (84 → 87);
   roadmap prose now states Generics implementation is complete pending the
   0.1.1 release rather than claiming it shipped.
+
+#### Full 0.1.1 pre-push review fold
+- Closed D2's named-type explicit arguments (`id[Point](p)`, `id[Opt[int]]`,
+  bare `id[Point]`) with parser backtracking and resolver `GenericArgs` /
+  `Index` disambiguation; `arr[i]` / `arr[i + 1]` / `obj.field[i]` stay
+  indexing. Probe `/tmp/gt12probe/named_arg.fln` → `2 / 3 / 7 / 9 / 7`.
+- Closed D10's qualified explicit arguments (`jsonlite.util.id[int](42)`),
+  pinned by `dependency_pub_generic_scheme_explicit_type_args`.
+- Synced `SPEC.md`, `docs/DESIGN.md`, `docs/SYNTAX.ebnf`, `docs/0.1.1/PLAN.md`
+  (D5 wording), and stale in-code comments; documented the single
+  `close_drain.expected` refresh in the `[0.1.1]` header.
+- Gate: fmt, clippy, rustdoc, 1855 tests, 15/15 e2e, and empty
+  `fleen-vm` / `fleen-verify` diff since 0.1.0. Push still pending.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

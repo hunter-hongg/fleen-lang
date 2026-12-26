@@ -634,11 +634,11 @@
 > `curried signature `id` declares 1 type parameter — curried body lines
 > cannot write type parameters (0.1.1 limitation); drop the `<...>` list or
 > write the function as a single-line `func` instead`, probe
-> `/tmp/gt12probe/curry.fln`), qualified generic args (`m.id[int]`) are not
-> parsed (`parse: parse error: expected expression, found int at 35..38`,
-> probe `/tmp/gt12probe/qualified.fln`), and a partial call on a generic
+> `/tmp/gt12probe/curry.fln`), and a partial call on a generic
 > scheme reports `expected 2 arguments, found 1` (probe
-> `/tmp/gt12probe/partial.fln`). So `PartialApply` on a mangled instance is
+> `/tmp/gt12probe/partial.fln`). Qualified generic args (`m.id[int]`) were
+> added in the full 0.1.1 review (D10, `dependency_pub_generic_scheme_explicit_type_args`).
+> So `PartialApply` on a mangled instance is
 > not reachable from source syntax in 0.1.1; the shared `func_ids` lookup
 > covers it when that surface lands later.
 
@@ -1034,3 +1034,59 @@ behavioural claim checked against a probe or fixture (LESSON L14/L15):
 - **Verification**: `npm test` 97/97, `npm run build` 499 pages, and
   `npm run test-static` with only the 3 expected pre-release version-drift
   failures (resolved by R-T01's tag-first release bump).
+
+---
+
+## Full 0.1.1 review fold (2026-12-26, pre-push)
+
+Two-axis review of `git diff 3c0c69b...HEAD` (0.1.0 release close → 0.1.1
+HEAD, 190 files / 54 commits) plus the release-readiness gate. Every
+behavioural claim below names a probe or fixture (LESSON L14/L15).
+
+### Standards axis
+- **Fixed stale doc/comment facts** (LESSON L3/L4/SPEC §8): `SPEC.md` and
+  `docs/DESIGN.md` no longer say G-T04/G-T05 are open or generics are
+  "planned, not implemented"; `docs/SYNTAX.ebnf` now records
+  `GenericCallAngleRejected` instead of "comparison-chain parse error";
+  `docs/0.1.1/PLAN.md` D5 matches the 0.0.7 declaration-site `Param`
+  skeleton exemption (`FieldTypeTag::of`, `bytecode.rs:206-234`); fixed
+  stale in-code comments in `infer.rs`, `ast.rs`, `builtins.rs`,
+  `lower/mod.rs`, `lower/slots.rs`.
+- **Documented, not rewritten**: four local commits (`b9c180f`, `ace7b77`,
+  `3238b2e`, `8c767be`) omit SPEC §10's `<type>:` prefix; history is not
+  rewritten without explicit consent. Fowler smells (parallel `Walker` /
+  `RewriteCtx` traversals in `mono.rs`, `is_type_start` /
+  `starts_type_arg_list` overlap, speculative `SigMatch::TypeParams`) stay
+  judgement calls, not release blockers.
+
+### Spec axis
+- **D2 named-type explicit arguments (fixed)**: `id[Point](p)`,
+  `id[Opt[int]](o)` and bare `id[Point]` now parse as `GenericArgs`
+  candidates and the resolver disambiguates `[Ident]` by generic-function
+  identity, so `arr[i]` / `arr[i + 1]` / `obj.field[i]` stay `Index`.
+  Probe `/tmp/gt12probe/named_arg.fln` → `2 / 3 / 7 / 9 / 7`; unit tests
+  `parse_named_type_arg_is_candidate_and_index_exprs_stay_index` and
+  `gt05_named_type_explicit_arg_disambiguates_from_array_index`.
+- **D10 qualified explicit arguments (fixed)**: `jsonlite.util.id[int](42)`
+  now compiles through parser + resolver + typeck + mono (pure export-table
+  check, no side effects), pinned by
+  `dependency_pub_generic_scheme_explicit_type_args`.
+- **Honest release claims (fixed)**: `CHANGELOG.md [0.1.1]` header now names
+  `close_drain.expected` as the single refreshed 0.1.0 `.expected` fixture
+  (G-T03 D12 lexer-pin work, same channel-close/EOF semantics); the
+  contradictory `TypeConstructorNeedsArgs` help-text entry is annotated as
+  reverted in the G-T12–G-T16 review fold.
+- **D13 / D9 limits remain settled**: curried generics
+  (`id<T> : T -> T`) and `PartialApply` on a mangled instance stay deferred
+  past 0.1.1 (`SignatureTypeParamMismatch`, pinned by
+  `tests/resolver/invalid/generic_curried_mismatch.fln`).
+
+### Gate
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
+  -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`,
+  `cargo test --workspace` (**1855 passed; 0 failed**; e2e 15/15), and
+  `git diff --stat 3c0c69b..HEAD -- fleen-vm fleen-verify` (empty) are green.
+- `bash scripts/validate-meta.sh` passes (9 `meta.json`); `bash
+  scripts/check-versions.sh` and 3 `npm run test-static` checks still report
+  the deliberate pre-tag `0.1.1` docs vs `0.1.0` released-version drift,
+  resolved by R-T01's tag-first release bump. **Nothing pushed.**
