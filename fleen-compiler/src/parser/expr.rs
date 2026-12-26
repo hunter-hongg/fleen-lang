@@ -281,13 +281,16 @@ impl Parser {
                 // named-type arguments (`f[Point]`) are disambiguated by the
                 // resolver in G-T06. A `Call` base (`arr()[0]`) never takes
                 // this branch, preserving D12 pin 4.
+                if matches!(expr, Expr::Ident(..))
+                    && self.check(&TokenKind::RBracket)
+                    && matches!(self.peek_kind(1), Some(TokenKind::LParen))
+                {
+                    return Err(ParseError {
+                        kind: ParseErrorKind::GenericCallArgsEmpty,
+                        span: self.current().span,
+                    });
+                }
                 if matches!(expr, Expr::Ident(..)) && self.starts_type_arg_list(0) {
-                    if self.check(&TokenKind::RBracket) {
-                        return Err(ParseError {
-                            kind: ParseErrorKind::GenericCallArgsEmpty,
-                            span: self.current().span,
-                        });
-                    }
                     let mut type_args = Vec::new();
                     loop {
                         type_args.push(self.parse_type()?);

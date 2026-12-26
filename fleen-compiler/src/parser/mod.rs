@@ -599,7 +599,11 @@ impl Parser {
             // signature parser reports `SignatureNeedsFunctionType` for a
             // non-function type (D3's strictness: in a flag-on file the
             // bare `name : type` production *is* the signature).
-            if self.features.curry && matches!(next_kind, Some(crate::lexer::TokenKind::Colon)) {
+            if self.features.curry
+                && (matches!(next_kind, Some(crate::lexer::TokenKind::Colon))
+                    || (matches!(next_kind, Some(crate::lexer::TokenKind::Lt))
+                        && self.curried_sig_type_params_ahead()))
+            {
                 return self.parse_curried_sig_or_binding(is_pub);
             }
             if is_binding {
@@ -1132,6 +1136,31 @@ impl Parser {
 
         let (ty, ty_span) = self.parse_signature_type()?;
         self.finish_curried_signature(name, type_params, ty, ty_span, is_pub, mods, start)
+    }
+
+    /// 0.1.1 G-T05 (D9): in a `#feature curry` file, `ident <T, ...> :` is a
+    /// generic curried signature line. Scan to the matching `>` and check for
+    /// `:` so ordinary expressions like `a < b > c` are untouched.
+    fn curried_sig_type_params_ahead(&self) -> bool {
+        let mut depth = 0usize;
+        let mut i = self.pos + 1; // at `<` after the name
+        while let Some(token) = self.tokens.get(i) {
+            match &token.kind {
+                crate::lexer::TokenKind::Lt => depth += 1,
+                crate::lexer::TokenKind::Gt => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return matches!(
+                            self.tokens.get(i + 1).map(|t| &t.kind),
+                            Some(crate::lexer::TokenKind::Colon)
+                        );
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        false
     }
 
     /// 0.0.8 T02 (D2): a top-level `ident :` in a flag-on file — either the

@@ -2845,7 +2845,12 @@ func main() {
 
     #[test]
     fn parse_enum_decl_empty_type_params_is_error() {
-        parse_err("enum X<> { A }\n");
+        let err = parse_err("enum X<> { A }\n");
+        assert!(
+            matches!(err.kind, ParseErrorKind::GenericParamsEmpty),
+            "empty `<>` on an enum head must report GenericParamsEmpty, got {:?}",
+            err.kind
+        );
     }
 
     #[test]
@@ -4222,6 +4227,249 @@ func main() {
             matches!(body.stmts[1], Stmt::Expr(_, _)),
             "`(a) = 1` should be an expression statement, not Destructure: {:?}",
             body.stmts[1]
+        );
+    }
+    // ========== 0.1.1 G-T05: generics declaration heads and call suffixes ==========
+
+    #[test]
+    fn parse_func_decl_type_params() {
+        let ast = parse_str("func id<T>(x: T): T = x\n");
+        if let Item::Decl(Decl::Func(f)) = &ast.items[0] {
+            assert_eq!(
+                f.type_params
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["T"]
+            );
+        } else {
+            panic!("expected Func decl, got {:?}", ast.items[0]);
+        }
+    }
+
+    #[test]
+    fn parse_func_decl_two_type_params_trailing_comma() {
+        let ast = parse_str("func first<A, B,>(p: (A, B)): A = p.0\n");
+        if let Item::Decl(Decl::Func(f)) = &ast.items[0] {
+            assert_eq!(
+                f.type_params
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["A", "B"]
+            );
+        } else {
+            panic!("expected Func decl, got {:?}", ast.items[0]);
+        }
+    }
+
+    #[test]
+    fn parse_func_decl_empty_type_params_is_error() {
+        let err = parse_err("func id<>(): int = 1\n");
+        assert!(
+            matches!(err.kind, ParseErrorKind::GenericParamsEmpty),
+            "empty `<>` on a func head must report GenericParamsEmpty, got {:?}",
+            err.kind
+        );
+    }
+
+    #[test]
+    fn parse_struct_decl_type_params() {
+        let ast = parse_str("struct Pair<A, B> { first: A, second: B }\n");
+        if let Item::Decl(Decl::Struct(s)) = &ast.items[0] {
+            assert_eq!(
+                s.type_params
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["A", "B"]
+            );
+        } else {
+            panic!("expected Struct decl, got {:?}", ast.items[0]);
+        }
+    }
+
+    #[test]
+    fn parse_struct_decl_empty_type_params_is_error() {
+        let err = parse_err("struct X<> { y: int }\n");
+        assert!(
+            matches!(err.kind, ParseErrorKind::GenericParamsEmpty),
+            "empty `<>` on a struct head must report GenericParamsEmpty, got {:?}",
+            err.kind
+        );
+    }
+
+    #[test]
+    fn parse_generic_call_square_brackets() {
+        let ast = parse_str(
+            "func id(x: int): int = x\nfunc main() {\n    print(id[int](42) as string);\n}\n",
+        );
+        // The call's argument is `id[int](42)`: a `Call` whose callee is a
+        // `GenericArgs` value (D2/D7), carrying both the base and the types.
+        let Item::Decl(Decl::Func(main)) = &ast.items[1] else {
+            panic!("expected Func main");
+        };
+        let FuncBody::Block(block) = &main.body else {
+            panic!("expected block body");
+        };
+        let Stmt::Expr(stmt_e, _) = &block.stmts[0] else {
+            panic!("expected expression statement");
+        };
+        let Expr::Call(print_callee, print_args) = stmt_e.as_ref() else {
+            panic!("expected print call");
+        };
+        assert!(matches!(print_callee.as_ref(), Expr::Ident(name, _) if name == "print"));
+        let Expr::Cast(cast_inner, _, _) = &print_args[0] else {
+            panic!("expected cast");
+        };
+        let Expr::Call(callee, args) = cast_inner.as_ref() else {
+            panic!("expected Call(GenericArgs)");
+        };
+        let Expr::GenericArgs(g) = callee.as_ref() else {
+            panic!("expected GenericArgs callee, got {:?}", callee);
+        };
+        assert!(matches!(g.base.as_ref(), Expr::Ident(name, _) if name == "id"));
+        assert_eq!(g.type_args, vec![Type::Base(BaseType::Int)]);
+        assert_eq!(args.len(), 1);
+    }
+
+    #[test]
+    fn parse_bare_generic_value() {
+        // `f[int]` as a value (D7): a `GenericArgs` without a following call.
+        let ast = parse_str("func id(x: int): int = x\nfunc main() {\n    g = id[int];\n}\n");
+        let Item::Decl(Decl::Func(main)) = &ast.items[1] else {
+            panic!("expected Func main");
+        };
+        let FuncBody::Block(block) = &main.body else {
+            panic!("expected block body");
+        };
+        let Stmt::Decl(Decl::Var(var)) = &block.stmts[0] else {
+            panic!("expected variable binding");
+        };
+        let Expr::GenericArgs(g) = var.init.as_ref() else {
+            panic!("expected GenericArgs value, got {:?}", var.init);
+        };
+        assert!(matches!(g.base.as_ref(), Expr::Ident(name, _) if name == "id"));
+        assert_eq!(g.type_args, vec![Type::Base(BaseType::Int)]);
+    }
+
+    #[test]
+    fn parse_generic_empty_call_args_is_error() {
+        let err = parse_err(
+            "func id(x: int): int = x\nfunc main() {\n    print(id[](42) as string);\n}\n",
+        );
+        assert!(
+            matches!(err.kind, ParseErrorKind::GenericCallArgsEmpty),
+            "empty `[]` at a call site must report GenericCallArgsEmpty, got {:?}",
+            err.kind
+        );
+    }
+
+    #[test]
+    fn parse_generic_call_angle_rejected() {
+        let err = parse_err(
+            "func id(x: int): int = x\nfunc main() {\n    print(id<int>(42) as string);\n}\n",
+        );
+        assert!(
+            matches!(err.kind, ParseErrorKind::GenericCallAngleRejected),
+            "`id<int>(42)` must report GenericCallAngleRejected, got {:?}",
+            err.kind
+        );
+    }
+
+    #[test]
+    fn parse_comparison_chain_not_angle_call() {
+        // Ordinary comparisons must stay comparisons: `a < b > c` is NOT
+        // a rejected angle-bracket call (D2's disambiguation).
+        let ast = parse_str(
+            "func main() {\n    a = 1;\n    b = 2;\n    c = 3;\n    if a < b > c { 1 } else { 2 }\n}\n",
+        );
+        assert!(
+            matches!(ast.items.first(), Some(Item::Decl(Decl::Func(_)))),
+            "comparison chain should parse as a function"
+        );
+    }
+
+    #[test]
+    fn parse_index_after_ident_stays_index() {
+        // `arr[i]` where `i` is an identifier stays an `Index` expression;
+        // only unambiguous type starts flip the reading (D2).
+        let ast =
+            parse_str("func main() {\n    arr = [1, 2, 3];\n    i = 1;\n    x = arr[i];\n}\n");
+        let Item::Decl(Decl::Func(main)) = &ast.items[0] else {
+            panic!("expected Func main");
+        };
+        let FuncBody::Block(block) = &main.body else {
+            panic!("expected block body");
+        };
+        let Stmt::Decl(Decl::Var(var)) = &block.stmts[2] else {
+            panic!("expected `x = arr[i]` binding");
+        };
+        assert!(
+            matches!(var.init.as_ref(), Expr::Index(..)),
+            "`arr[i]` must stay an Index, got {:?}",
+            var.init
+        );
+    }
+
+    #[test]
+    fn parse_bracket_after_call_stays_index() {
+        // D12 pin 4: `arr()[0]` — a `[` after a call's `)` is an `Index`,
+        // never a generic suffix (the disambiguation only covers a postfix
+        // after an identifier).
+        let ast = parse_str(
+            "func arr(): [int] = [7, 8]\nfunc main() {\n    print(arr()[0] as string);\n}\n",
+        );
+        let Item::Decl(Decl::Func(main)) = &ast.items[1] else {
+            panic!("expected Func main");
+        };
+        let FuncBody::Block(block) = &main.body else {
+            panic!("expected block body");
+        };
+        let Stmt::Expr(stmt_e, _) = &block.stmts[0] else {
+            panic!("expected expression statement");
+        };
+        let Expr::Call(_, print_args) = stmt_e.as_ref() else {
+            panic!("expected print call");
+        };
+        let Expr::Cast(inner, _, _) = &print_args[0] else {
+            panic!("expected cast");
+        };
+        let Expr::Index(base, _, _) = inner.as_ref() else {
+            panic!("expected Index after Call, got {:?}", inner);
+        };
+        assert!(
+            matches!(base.as_ref(), Expr::Call(..)),
+            "`arr()[0]` base must be a Call, got {:?}",
+            base
+        );
+    }
+
+    #[test]
+    fn parse_curried_signature_type_params() {
+        // 0.1.1 G-T05 (D9): `id<T> : T -> T` under `#feature curry`.
+        let ast = parse_str("#feature curry\nid<T> : T -> T\nid(x) { x }\n");
+        let has_sig = ast.items.iter().any(|it| {
+            matches!(
+                it,
+                Item::Decl(Decl::CurriedSignature(s))
+                    if s.type_params.len() == 1 && s.type_params[0].name == "T"
+            )
+        });
+        assert!(
+            has_sig,
+            "expected a CurriedSignature with `T`, got {:?}",
+            ast.items
+        );
+    }
+
+    #[test]
+    fn parse_curried_signature_empty_type_params_is_error() {
+        let err = parse_err("#feature curry\nid<> : int -> int\nid(x) { x }\n");
+        assert!(
+            matches!(err.kind, ParseErrorKind::GenericParamsEmpty),
+            "empty `<>` on a curried signature must report GenericParamsEmpty, got {:?}",
+            err.kind
         );
     }
 } // end tests module (A-T04 tuples)
