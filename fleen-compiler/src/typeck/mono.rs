@@ -12,7 +12,7 @@
 //!
 //! Three invariants (PLAN D5/D8, DESIGN §9.8):
 //! - **No `Param` / `Var` survives** into ownership, `lower`, `codegen`,
-//!   `fleen-verify` or `fleen-vm`. [`assert_no_placeholders`] checks the
+//!   `fleen-verify` or `fleen-vm`. `assert_no_placeholders` checks the
 //!   output of this pass and is also called at the start of the ownership
 //!   pass (G-T10) so no ownership verdict ever queries `is_copy` / `is_owned`
 //!   on a placeholder. Declaration-site skeletons (`StructInfo.field_skeleton`,
