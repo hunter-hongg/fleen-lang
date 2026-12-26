@@ -3,10 +3,12 @@
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
 > `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. G-T01–G-T08 are complete (G-T08: argument-driven
-> type-parameter inference, all-variant structural unification, explicit
-> `[...]` conflict checks, and concrete type-argument tuples recorded on
-> `TypedExprHir::Call` for G-T11's monomorphization worklist).
+> opcodes are needed. G-T01–G-T09 are complete (G-T09: parameterized struct
+> literals `Pair[int, string] { … }`, `StructApp` field reads, argument-dependent
+> Copy verdicts and storable seals; G-T08: argument-driven type-parameter
+> inference, all-variant structural unification, explicit `[...]` conflict
+> checks, and concrete type-argument tuples recorded on `TypedExprHir::Call`
+> for G-T11's monomorphization worklist).
 
 ### Implemented so far
 
@@ -84,6 +86,20 @@
 - `build_enum_app` / `build_struct_app` share `check_type_app_arity`;
   `build_struct_app` reuses `check_payload_storable`; `FuncScheme::instantiate`
   is the single substitution path for call and value forms.
+
+#### G-T09: parameterized struct literals + `is_copy`
+- `Pair[int, string] { first: 42, second: "age" }` parses via an optional
+  `[...]` type list on `ExprStructLit`; `ast::ExprStructLit` and
+  `ExprHir::StructLit` carry `type_args` (monomorphic `Display` bytes
+  unchanged). `SYNTAX.ebnf` `struct_literal` updated.
+- `typeck_struct_lit` checks `[...]` arity (bare `Pair { … }` →
+  `TypeConstructorNeedsArgs`, too many → `ArityMismatch`), substitutes the
+  arguments into field skeletons, re-runs the D6 storable seal, and records
+  `Type::StructApp`; `typeck_field` reads `StructApp` fields through the
+  same substitution.
+- `StructApp` Copy/owned verdict is argument-dependent (`Pair[int, bool]`
+  copies, `Pair[string, int]` needs `move`), with unit tests and
+  `tests/e2e/valid/generic_struct_lit.fln` plus three invalid fixtures.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

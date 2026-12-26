@@ -5,16 +5,17 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T08 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T09 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
 > SPEC.md §13/§14/§15 generics board + monomorphization section landed as
 > plan-of-record; G-T04 AST shape and G-T05 parser declarations / type-arg
-> brackets landed with non-generic behavior unchanged; G-T06 resolver scope
-> and G-T07/G-T08 typeck scheme signatures, `Param` conversion, explicit args,
-> call-site inference and instantiation recording landed with unit tests);
-> **12 cards open** (G-T09–G-T16 implementation, E-T05–E-T06 documentation,
+> brackets landed with non-generic behavior unchanged; G-T06 resolver scope,
+> G-T07/G-T08 typeck scheme signatures, `Param` conversion, explicit args,
+> call-site inference and instantiation recording, and G-T09 parameterized
+> struct literals landed with unit and e2e tests);
+> **11 cards open** (G-T10–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -476,15 +477,28 @@
 
 ### G-T09 — Typeck: parameterized struct literals and `is_copy`
 
-- [ ] Type-check `Pair[int, string] { first: ..., second: ... }` against
-      substituted field types; bare `Pair` in type position →
-      `TypeConstructorNeedsArgs`, too many args → `ArityMismatch` (D4).
-- [ ] Extend argument-dependent `is_copy` (0.0.7 D2, `typed_hir.rs:446`) to
-      `StructApp`; `Pair[int, bool]` is Copy, `Pair[string, int]` is owned.
-- [ ] Apply the storable discipline (`contains_future` /
-      `contains_channel` / `contains_ptr`, `typed_hir.rs:467`) to every
-      substituted field / enum payload; no `ptr[T]` / `Future[T]` /
-      `channel[T]` slot for any instance (D6).
+> **Done (as-built notes):**
+> - Parser: `ast::ExprStructLit` / `ExprHir::StructLit` carry `type_args:
+>   Vec<ast::Type>`; `parse_postfix_suffixes` speculatively parses
+>   `Pair[int, string] { … }` (including named args `BoxS[Point] { … }`)
+>   before the `GenericArgs` / `Index` reading, leaving `x[0]` and
+>   `f[int](…)` unchanged. `SYNTAX.ebnf` `struct_literal` updated.
+> - Typeck: `typeck_struct_lit` checks `[...]` against `type_params` via
+>   `check_type_app_arity` (bare `Pair { … }` → `TypeConstructorNeedsArgs`,
+>   too many → `ArityMismatch`), converts the args under the active
+>   `param_scope`, substitutes them into field skeletons, re-runs
+>   `check_payload_storable` on every substituted field, and records
+>   `Type::StructApp` on the typed literal. `typeck_field` reads a
+>   `StructApp` field through the same substitution.
+> - `is_copy` / `is_owned` on `StructApp` (`struct_app_is_copy`, landed in
+>   G-T07) and the storable seals on `build_struct_app` / `build_enum_app`
+>   / `typeck_struct_lit` cover D4/D6: `Pair[int, bool]` copies without
+>   `move`, `Pair[string, int]` requires `move`, and `Pair[channel<int>,
+>   string] { … }` reports `ChannelNotStorable`.
+> - Probes: `tests/e2e/valid/generic_struct_lit.fln` (stdout `42 / age / 7 /
+>   hi`), `generic_struct_lit_{bare,too_many,storable}.fln` (invalid),
+>   `parse_parameterized_struct_literal`, and the four `gt09_*` unit tests
+>   in `fleen-compiler/src/typeck/tests.rs`.
 
 ### G-T10 — Typeck: ownership verdicts on monomorphized instances
 
