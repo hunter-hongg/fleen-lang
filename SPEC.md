@@ -691,8 +691,8 @@ bare instance value `id[int]`). `[...]` is the single expression-position spelli
 compile-time **monomorphization** (D5/D8, `docs/DESIGN.md` §9.8 *Monomorphization and the
 `Param` / `Var` invariant*): **zero new opcodes, zero `FieldTypeTag` / table changes, no
 `fleen-verify` / `fleen-vm` change** — bytecode stays v10. No new reserved word; the
-breaking set is empty (§0.3 of the PLAN). Status: **planned, in progress** — G-T01–G-T03
-landed, the compiler work (G-T04 onwards) and the G-T16 regression net are open, so the
+breaking set is empty (§0.3 of the PLAN). Status: **implementation complete on master
+(G-T01–G-T16 + E-T01–E-T06), release pending** (D13 defers curried generics), so the
 released language is still 0.1.0.
 
 The rest of that label — every other abstraction-machinery item, the historical "0.1.0"
@@ -939,11 +939,11 @@ n = choose 3 {                            // or-patterns (D6) and type guards (D
 
 ### Generic Functions and Structs (0.1.1)
 
-> **Status: planned, in progress — not in the released language.** 0.1.1 is the generics
-> board (`docs/0.1.1/PLAN.md`, D1–D12); the parser work (G-T04/G-T05) is still open, so the
-> snippets below are the settled **target** spelling, not accepted input yet. The released
-> language is 0.1.0, where every one of these declarations is a parse error. The same
-> examples, with the compiler-stage reasoning, are in `docs/DESIGN.md` §9.8
+> **Status: implementation complete on master, not in the released language.** 0.1.1 is
+> the generics board (`docs/0.1.1/PLAN.md`, D1–D13); G-T01–G-T16 landed, so the snippets
+> below are accepted input on master (D13 defers curried generics). The released language
+> is still 0.1.0 pending the tag-first `v0.1.1` release. The same examples, with the
+> compiler-stage reasoning, are in `docs/DESIGN.md` §9.8
 > *Monomorphization and the `Param` / `Var` invariant*.
 
 ```fleen
@@ -988,8 +988,9 @@ x = id[int, string](42);  // GenericArgArityMismatch — the count must match th
 > change** and the bytecode stays v10 (D5). Ownership is decided **per instance** (D6): a bare
 > `T` in the definition body is opaque, `id(42)` needs no `move` while `id(move s)` does when
 > `T = string`. Recursion reuses the instance already created; unbounded growth stops at
-> `MonomorphizationLimit` (D8). `#feature curry` declarations carry the parameters on the
-> signature line (`id<T> : T -> T`, D9). Out of scope on this board: bounds / traits /
+> `MonomorphizationLimit` (D8). Curried generic declarations (`id<T> : T -> T`) are
+> deferred past 0.1.1 by D13 (`SignatureTypeParamMismatch`), so `#feature curry` files
+> use concrete signatures only. Out of scope on this board: bounds / traits /
 > `impl`, operator overloading, closures, recursive generic types, higher-kinded types, default
 > type parameters. See `docs/DESIGN.md` §5/§9.8 and `docs/0.1.1/PLAN.md` D1–D12.
 

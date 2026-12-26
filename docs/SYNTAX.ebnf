@@ -588,9 +588,9 @@ unary_prefix    = "-" | "!" | "deref" | "move" | "clone" | "addr" | "deref_ptr" 
 
 (* 0.1.1 G-T02 (D2/D7): expression-position explicit type arguments —
    square brackets only (`id[int](42)`, `f = id[int]`). Angle brackets are
-   NOT accepted for expression-position type arguments (`id<int>(42)` stays a
-   comparison-chain parse error), so `<` never becomes ambiguous with
-   comparison. The parser accepts `[...]` as a `generic_args` candidate only
+   NOT accepted for expression-position type arguments (`id<int>(42)` reports
+   `GenericCallAngleRejected` with the `[...]` help), so `<` never becomes
+   ambiguous with comparison. The parser accepts `[...]` as a `generic_args` candidate only
    when its contents parse as a type list (a base type such as `int`, a `[T]`
    / `map[K, V]` / `Result[T, E]` / named type, or a comma-separated list of
    those); a value index such as `x[0]` does not parse as a type list and

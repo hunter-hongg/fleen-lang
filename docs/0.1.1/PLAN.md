@@ -196,9 +196,13 @@ safe constant-pool identifier). Monomorphization runs after typeck on the
 merged `TypedHir` (before `lower`), so:
 
 - `Type::Param(usize)` and `Type::Var(u32)` **never** reach `lower`,
-  `codegen`, `fleen-verify` or `fleen-vm`. This is a hard invariant asserted
-  in the monomorphization pass and by a `debug_assert!` in
-  `FieldTypeTag::of` (`fleen-compiler/src/codegen/bytecode.rs:181`).
+  `codegen`, `fleen-verify` or `fleen-vm` on any value/call/field type. This
+  is a hard invariant asserted by `assert_no_placeholders` in the
+  monomorphization pass and before ownership; `FieldTypeTag::of` has a
+  `debug_assert!` for `Type::Var`, while declaration-site `Param` skeletons
+  intentionally map to `FieldTypeTag::Unit` as in 0.0.7 parameterized enums
+  (`fleen-compiler/src/codegen/bytecode.rs:206-234`, pinned by
+  `gt13_no_placeholders_reach_field_type_tag_of_on_monomorphized_module`).
 - `LowerCtx::func_ids` and `TypeChecker::func_signatures` keep their
   one-name-to-one-entity shape: they see only concrete instantiated names.
 - Every instance is emitted into the single compiled `Module`; imported
@@ -421,7 +425,7 @@ id<int>(42);                              // angle args in expr position → D2
 | Typeck | Scheme signatures (`func_signatures` gains `type_params` + `Var`/`Param` template); `convert_type` resolves `Param` against the declaration-local scope; call-site inference (D3); explicit `[...]` arity/conflict checks; `StructApp` type + `is_copy`; deferred ownership verdicts (D6). |
 | Monomorphization *(new pass, between typeck and lower)* | Worklist over instantiated schemes; `Param` → concrete substitution; body cloning with rewritten `TypedHir`; mangled names; instance dedup and termination caps (D5, D8); no `Param`/`Var` escaping. |
 | Lower | Resolve mangled names through `func_ids`; `LoadFunc` / `PartialApply` on instantiated values (D7); no new MIR instructions. |
-| Codegen | No new opcode, no `FieldTypeTag`, no table, no version bump; content-driven v10 rule unchanged. Assert `Param`/`Var` never reach `FieldTypeTag::of` (D5). |
+| Codegen | No new opcode, no `FieldTypeTag`, no table, no version bump; content-driven v10 rule unchanged. `assert_no_placeholders` guards value/call/field types; `FieldTypeTag::of` asserts `Var` and maps declaration-site `Param` skeletons to `Unit` (D5). |
 | verify / VM | **No change.** |
 
 ---
