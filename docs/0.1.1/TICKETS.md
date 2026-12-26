@@ -5,7 +5,7 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T16 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T16 + E-T01–E-T05 done**
 > (D1–D13 recap + PLAN landed (D13 added in the G-T12–G-T16 review fold); SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
@@ -21,7 +21,8 @@
 > G-T14 landed the invalid fixture matrix; G-T15 landed the valid e2e
 > fixtures with the D9 curried limitation recorded; G-T16 verified the full
 > 0.0.7 / 0.1.0 regression net);
-> **4 cards open** (E-T05–E-T06 documentation,
+> E-T05 synced the EBNF grammar header and checked PLAN §2 examples);
+> **3 cards open** (E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -893,12 +894,26 @@
 > later 0.1.x board (2 of 21 stay on this board), HKT not planned, FFI
 > post-0.1.x.
 
-### E-T05 — `docs/SYNTAX.ebnf` (linked to G-T02)
+### E-T05 — `docs/SYNTAX.ebnf` (linked to G-T02) — **DONE**
 
-- [ ] Confirm G-T02's EBNF additions are consistent with `SPEC.md §14` and
+- [x] Confirm G-T02's EBNF additions are consistent with `SPEC.md §14` and
       every example in `docs/0.1.1/PLAN.md §2` parses against the grammar.
-- [ ] Bump the grammar header comment from `v0.0.9` to `v0.1.1` and note the
+- [x] Bump the grammar header comment from `v0.0.9` to `v0.1.1` and note the
       0.1.0 additions already present in the body.
+
+> **As-built (E-T05, 2026-12-26)**: header bumped to `v0.1.1` with a note
+> pointing to the 0.1.0 block already in the body (tuples, map writes,
+> escapes, close/select). Production check: `func_decl`, `struct_decl`,
+> `curried_sig` carry `[ type_params ]` (`:167`, `:213`, `:243`),
+> `generic_args` / `postfix` use `[...]` only (`:600-603`), `named_type`
+> keeps both `<...>` and `[...]` (`:316-319`), and `struct_literal` carries
+> the optional `[ type, … ]` (`:681`, G-T09). Probe:
+> `/tmp/et05_plan_examples.fln` (every PLAN §2.2 example, including
+> `func id<T>`, `func swap<A, B>`, `Pair[int, string] { … }`,
+> `id[string]("hi")`, `unwrap_or<T>` over `Option[T]`, and `f = id[int]`)
+> reaches `codegen: codegen error: no `main` function found`, i.e. parse,
+> resolve, typeck and lower all succeed. D13's curried generic deferral is
+> consistent with `curried_sig` being parse-only.
 
 ### E-T06 — `CHANGELOG.md [0.1.1]` + version bump + `lang_docs/0.1.1/`
 

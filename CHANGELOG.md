@@ -220,6 +220,13 @@
   L14/L15) and deduplicated the G-T12 lower test's source via
   `tests/e2e/valid/generic_lower.fln`.
 
+#### E-T05: `docs/SYNTAX.ebnf` v0.1.1
+- Bumped the grammar header to `v0.1.1` and noted the 0.1.0 additions already
+  in the body; confirmed `func_decl` / `struct_decl` / `curried_sig` /
+  `generic_args` / `struct_literal` against `SPEC.md §14` and every PLAN §2.2
+  example (probe `/tmp/et05_plan_examples.fln` parses, resolves, typecks and
+  lowers to codegen).
+
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
 > **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0
