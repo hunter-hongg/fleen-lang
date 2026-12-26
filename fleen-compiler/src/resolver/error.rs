@@ -121,6 +121,9 @@ pub enum ResolveErrorKind {
     /// `check_reserved_binding_name` (the flip is recorded in the T02
     /// as-built notes).
     ReservedBuiltinName { name: String },
+    /// An explicit generic call suffix (`f[int]`) reached the resolver before
+    /// G-T06 implements the `GenericArgs`-vs-`Index` disambiguation walk.
+    GenericArgsNotResolvedYet,
 }
 
 impl fmt::Display for ResolveErrorKind {
@@ -286,6 +289,13 @@ impl fmt::Display for ResolveErrorKind {
                     f,
                     "`{name}` is a builtin name (declared in `std.result`) and \
                      cannot be shadowed — choose a different name"
+                )
+            }
+            ResolveErrorKind::GenericArgsNotResolvedYet => {
+                write!(
+                    f,
+                    "explicit generic type arguments are not resolved yet \
+                     (landed in G-T06)"
                 )
             }
         }

@@ -1629,13 +1629,12 @@ impl Resolver {
                 }
             }
             Expr::Block(block) => ExprHir::Block(self.resolve_block(block)?),
-            // 0.1.1 G-T04 stages the AST shape only: the parser cannot emit
-            // this variant yet (G-T05 introduces `f[int]`, and the
-            // `GenericArgs`-vs-`Index` verdict is the resolver's, per D2),
-            // so no value reaches here. G-T06 replaces this arm with the
-            // disambiguation walk.
-            Expr::GenericArgs(_) => {
-                unreachable!("generic_args is not emitted by the parser until G-T05")
+            // 0.1.1 G-T05 emits `GenericArgs` for type-list brackets; the
+            // `GenericArgs`-vs-`Index` verdict (D2) is G-T06's resolver work.
+            // Until then, report a clean diagnostic instead of panicking.
+            Expr::GenericArgs(g) => {
+                self.add_error(ResolveErrorKind::GenericArgsNotResolvedYet, g.span);
+                return Err(());
             }
         };
         Ok(hir)

@@ -64,6 +64,15 @@ pub enum ParseErrorKind {
     /// armless select expression, from the `select` keyword to its closing
     /// `}` (or the otherwise-only block's end).
     SelectNeedsArm,
+    /// An empty `<>` type-parameter list on a `func`, `struct`, or curried
+    /// signature (0.1.1 G-T05, D1: at least one parameter).
+    GenericParamsEmpty,
+    /// An empty `[]` type-argument list at an expression call site
+    /// (0.1.1 G-T05, D2: at least one type argument).
+    GenericCallArgsEmpty,
+    /// Angle brackets used for expression-position type arguments
+    /// (`id<int>(42)`, 0.1.1 G-T05, D2): the only spelling there is `[...]`.
+    GenericCallAngleRejected,
 }
 
 impl fmt::Display for ParseErrorKind {
@@ -165,6 +174,27 @@ impl fmt::Display for ParseErrorKind {
                     f,
                     "select requires at least one `when` arm — \
                      `select {{ when ch {{ … }} ... }}`"
+                )
+            }
+            ParseErrorKind::GenericParamsEmpty => {
+                write!(
+                    f,
+                    "type parameter list `<>` needs at least one parameter \
+                     (write `func id<T>` or `struct Pair<A, B>`)"
+                )
+            }
+            ParseErrorKind::GenericCallArgsEmpty => {
+                write!(
+                    f,
+                    "type argument list `[]` needs at least one type \
+                     (write `id[int](42)`)"
+                )
+            }
+            ParseErrorKind::GenericCallAngleRejected => {
+                write!(
+                    f,
+                    "generic type arguments in expression position use `[...]`, \
+                     not `<...>` (write `id[int](42)` instead of `id<int>(42)`)"
                 )
             }
         }

@@ -1,1 +1,1 @@
-expected expression, found int
+explicit generic type arguments are not resolved yet (landed in G-T06)

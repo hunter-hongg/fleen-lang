@@ -33,8 +33,8 @@ use crate::lexer::token::{StringPart, Token};
 use crate::lexer::{Span, TokenKind};
 use crate::parser::Parser;
 use crate::parser::ast::{
-    Expr, ExprChoose, ExprFor, ExprIf, ExprInterp, ExprSelect, ExprTupleLit, ExprWhile, InterpPart,
-    Pattern, SelectArm,
+    Expr, ExprChoose, ExprFor, ExprGenericArgs, ExprIf, ExprInterp, ExprSelect, ExprTupleLit,
+    ExprWhile, InterpPart, Pattern, SelectArm,
 };
 use crate::parser::error::{ParseError, ParseErrorKind};
 
@@ -232,6 +232,35 @@ impl Parser {
         Ok(expr)
     }
 
+    /// Whether the token at `pos + offset` unambiguously starts a type
+    /// argument (0.1.1 G-T05, D2). Plain identifiers are excluded:
+    /// `x[name]` is an index expression, and G-T06 disambiguates named-type
+    /// arguments semantically.
+    fn starts_type_arg_list(&self, offset: usize) -> bool {
+        let Some(token) = self.tokens.get(self.pos + offset) else {
+            return false;
+        };
+        match &token.kind {
+            TokenKind::IntType
+            | TokenKind::FloatType
+            | TokenKind::BoolType
+            | TokenKind::StringType
+            | TokenKind::UnitType
+            | TokenKind::ResultType
+            | TokenKind::BoxType
+            | TokenKind::RefType
+            | TokenKind::Channel
+            | TokenKind::LBracket => true,
+            // `(int, string)` / `() -> int` is a type, but `(a)` where `a` is
+            // an identifier is a grouped expression (`x[(a)]` stays an `Index`).
+            TokenKind::LParen => self
+                .tokens
+                .get(self.pos + offset + 1)
+                .is_some_and(|t| t.kind.is_type_start() || t.kind == TokenKind::RParen),
+            _ => false,
+        }
+    }
+
     /// Parse postfix expressions: function calls, indexing, field access, `?`.
     fn parse_postfix(&mut self) -> Result<Expr, ParseError> {
         let expr = self.parse_primary()?;
@@ -246,11 +275,75 @@ impl Parser {
                 // Function call
                 expr = self.parse_call_args(expr)?;
             } else if self.matches(&TokenKind::LBracket) {
-                // Index access
-                let index = self.parse_expr()?;
-                self.expect(&TokenKind::RBracket, "`]` after index")?;
-                let span = self.span(expr.span().start, self.prev_span_end());
-                expr = Expr::Index(Box::new(expr), Box::new(index), span);
+                // 0.1.1 G-T05 (D2/D7): a type-list bracket after an identifier
+                // is `generic_args`, not `Index`. Only unambiguous type-start
+                // tokens trigger this reading so `x[name]` stays an `Index`;
+                // named-type arguments (`f[Point]`) are disambiguated by the
+                // resolver in G-T06. A `Call` base (`arr()[0]`) never takes
+                // this branch, preserving D12 pin 4.
+                if matches!(expr, Expr::Ident(..)) && self.starts_type_arg_list(0) {
+                    if self.check(&TokenKind::RBracket) {
+                        return Err(ParseError {
+                            kind: ParseErrorKind::GenericCallArgsEmpty,
+                            span: self.current().span,
+                        });
+                    }
+                    let mut type_args = Vec::new();
+                    loop {
+                        type_args.push(self.parse_type()?);
+                        if !self.matches(&TokenKind::Comma) {
+                            break;
+                        }
+                        if self.check(&TokenKind::RBracket) {
+                            break; // trailing comma
+                        }
+                    }
+                    self.expect(&TokenKind::RBracket, "`]` after generic type arguments")?;
+                    let span = self.span(expr.span().start, self.prev_span_end());
+                    expr = Expr::GenericArgs(ExprGenericArgs {
+                        base: Box::new(expr),
+                        type_args,
+                        span,
+                    });
+                } else {
+                    // Index access
+                    let index = self.parse_expr()?;
+                    self.expect(&TokenKind::RBracket, "`]` after index")?;
+                    let span = self.span(expr.span().start, self.prev_span_end());
+                    expr = Expr::Index(Box::new(expr), Box::new(index), span);
+                }
+            } else if self.check(&TokenKind::Lt) && matches!(expr, Expr::Ident(..)) {
+                // `id<int>(42)` (D2): angle brackets are never accepted for
+                // expression-position type arguments. Detect the shape only
+                // when `<` is followed by an unambiguous type and a `>` plus
+                // `(`, leaving ordinary comparison chains (`a < b > c`) alone.
+                if self.starts_type_arg_list(1) {
+                    let save = self.pos;
+                    self.advance(); // `<`
+                    let mut ok = true;
+                    loop {
+                        if self.parse_type().is_err() {
+                            ok = false;
+                            break;
+                        }
+                        if !self.matches(&TokenKind::Comma) {
+                            break;
+                        }
+                        if self.check(&TokenKind::Gt) {
+                            break;
+                        }
+                    }
+                    ok &= self.matches(&TokenKind::Gt);
+                    ok &= self.check(&TokenKind::LParen);
+                    if ok {
+                        return Err(ParseError {
+                            kind: ParseErrorKind::GenericCallAngleRejected,
+                            span: self.span(expr.span().start, self.prev_span_end()),
+                        });
+                    }
+                    self.pos = save;
+                }
+                break;
             } else if self.matches(&TokenKind::Dot) {
                 // Field access is *positional* for a tuple (0.1.0 board A,
                 // A-T07): `t.0`, `t.1`, … index the tuple's elements (D4).

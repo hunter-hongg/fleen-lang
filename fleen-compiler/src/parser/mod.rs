@@ -701,6 +701,11 @@ impl Parser {
         let start = self.current().span.start;
         self.expect(&crate::lexer::TokenKind::Struct, "`struct`")?;
         let name = self.parse_ident()?;
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+            self.parse_type_params()?
+        } else {
+            Vec::new()
+        };
         self.expect(&crate::lexer::TokenKind::LBrace, "`{` after struct name")?;
 
         let mut fields = Vec::new();
@@ -739,9 +744,7 @@ impl Parser {
         let end = self.prev_span_end();
         Ok(ast::StructDecl {
             name,
-            // G-T04: the field exists so G-T05's parser has a home for
-            // `struct Pair<A, B>`; monomorphic declarations carry none.
-            type_params: Vec::new(),
+            type_params,
             fields,
             span: self.span(start, end),
             is_pub: false,
@@ -770,7 +773,7 @@ impl Parser {
             _ => self.parse_ident()?,
         };
         let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
-            self.parse_enum_type_params()?
+            self.parse_type_params()?
         } else {
             Vec::new()
         };
@@ -856,16 +859,11 @@ impl Parser {
     /// Each parameter records the span of its identifier (0.0.7 T03: the
     /// resolver's duplicate-parameter diagnostic points at the first
     /// occurrence).
-    fn parse_enum_type_params(&mut self) -> Result<Vec<ast::TypeParam>, ParseError> {
-        self.expect(&crate::lexer::TokenKind::Lt, "`<` in enum type parameters")?;
+    fn parse_type_params(&mut self) -> Result<Vec<ast::TypeParam>, ParseError> {
+        self.expect(&crate::lexer::TokenKind::Lt, "`<` in type parameters")?;
         if self.check(&crate::lexer::TokenKind::Gt) {
             return Err(ParseError {
-                kind: ParseErrorKind::Expected {
-                    expected:
-                        "type parameter (an enum type parameter list needs at least one parameter)"
-                            .to_string(),
-                    found: self.current().kind.clone(),
-                },
+                kind: ParseErrorKind::GenericParamsEmpty,
                 span: self.current().span,
             });
         }
@@ -898,10 +896,7 @@ impl Parser {
                 break; // trailing comma
             }
         }
-        self.expect(
-            &crate::lexer::TokenKind::Gt,
-            "`>` after enum type parameters",
-        )?;
+        self.expect(&crate::lexer::TokenKind::Gt, "`>` after type parameters")?;
         Ok(params)
     }
 
@@ -1105,6 +1100,11 @@ impl Parser {
         }
 
         let name = self.parse_ident()?;
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+            self.parse_type_params()?
+        } else {
+            Vec::new()
+        };
 
         if !self.check(&crate::lexer::TokenKind::Colon) {
             // `unsafe add(a, b) { ... }` — a modifier on the body line (D3).
@@ -1131,7 +1131,7 @@ impl Parser {
         self.advance();
 
         let (ty, ty_span) = self.parse_signature_type()?;
-        self.finish_curried_signature(name, ty, ty_span, is_pub, mods, start)
+        self.finish_curried_signature(name, type_params, ty, ty_span, is_pub, mods, start)
     }
 
     /// 0.0.8 T02 (D2): a top-level `ident :` in a flag-on file — either the
@@ -1141,10 +1141,15 @@ impl Parser {
     fn parse_curried_sig_or_binding(&mut self, is_pub: bool) -> Result<ast::Item, ParseError> {
         let start = self.current().span.start;
         let name = self.parse_ident()?;
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+            self.parse_type_params()?
+        } else {
+            Vec::new()
+        };
         self.expect(&crate::lexer::TokenKind::Colon, "`:` after the name")?;
         let (ty, ty_span) = self.parse_signature_type()?;
 
-        if self.check(&crate::lexer::TokenKind::Assign) {
+        if type_params.is_empty() && self.check(&crate::lexer::TokenKind::Assign) {
             // `x: int = 42` — variable bindings keep their flag-off shape
             // in flag-on files (D2 switches only the *function* form).
             let mut binding = self.finish_var_binding(name, Some(ty), start)?;
@@ -1158,6 +1163,7 @@ impl Parser {
         // the signature, so there is no other reading of the line.
         self.finish_curried_signature(
             name,
+            type_params,
             ty,
             ty_span,
             is_pub,
@@ -1170,9 +1176,11 @@ impl Parser {
     /// `parse_curried_signature` for the `modifier name : type` shape, by
     /// `parse_curried_sig_or_binding` for the plain shape) — split out so
     /// the node construction stays in one place.
+    #[allow(clippy::too_many_arguments)] // 8 params; 7 were pre-G-T05
     fn finish_curried_signature(
         &mut self,
         name: String,
+        type_params: Vec<ast::TypeParam>,
         ty: ast::Type,
         ty_span: crate::lexer::Span,
         is_pub: bool,
@@ -1191,8 +1199,7 @@ impl Parser {
         }
         let sig = ast::CurriedSignature {
             name,
-            // G-T04: filled by G-T05's parser for `id<T> : T -> T` (D9).
-            type_params: Vec::new(),
+            type_params,
             ty,
             is_pub,
             mods,
@@ -1311,6 +1318,11 @@ impl Parser {
         self.expect(&crate::lexer::TokenKind::Func, "`func`")?;
 
         let name = self.parse_ident()?;
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+            self.parse_type_params()?
+        } else {
+            Vec::new()
+        };
 
         self.expect(&crate::lexer::TokenKind::LParen, "`(` after function name")?;
 
@@ -1351,8 +1363,7 @@ impl Parser {
         let end = self.prev_span_end();
         Ok(ast::FuncDecl {
             name,
-            // G-T04: filled by G-T05's parser for `func id<T>(...)` (D1).
-            type_params: Vec::new(),
+            type_params,
             params,
             ret_type,
             body,

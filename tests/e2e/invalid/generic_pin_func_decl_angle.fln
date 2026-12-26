@@ -1,5 +1,6 @@
 // 0.1.1 D12 pin (G-T03): `func f<T>(...)` is rejected at the merge-base —
 // `expected `(`` after the function name, because the `<` of a declaration
-// head has no production until G-T05 (D1). This fixture flips (to a valid
-// program) in the G-T05 commit.
+// head has no production until G-T05 (D1). G-T05 parses the declaration
+// head, so the fixture is updated in place: the program now parses, and it
+// fails in typeck until G-T06 lands type-parameter scope.
 func id<T>(x: T): T = x

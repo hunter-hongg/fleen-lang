@@ -1,1 +1,1 @@
-expected expression, found int
+generic type arguments in expression position use `[...]`, not `<...>` (write `id[int](42)` instead of `id<int>(42)`)

@@ -344,6 +344,27 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
+    /// Whether this token unambiguously starts a type argument in a
+    /// generic call suffix `f[...]` (0.1.1 G-T05, D2): the built-in type
+    /// keywords, `[` (nested array), or `(` (tuple / fn type). Plain
+    /// identifiers are excluded, so `x[name]` stays an index expression.
+    pub fn is_type_start(&self) -> bool {
+        matches!(
+            self,
+            TokenKind::IntType
+                | TokenKind::FloatType
+                | TokenKind::BoolType
+                | TokenKind::StringType
+                | TokenKind::UnitType
+                | TokenKind::ResultType
+                | TokenKind::BoxType
+                | TokenKind::RefType
+                | TokenKind::Channel
+                | TokenKind::LBracket
+                | TokenKind::LParen
+        )
+    }
+
     /// Returns true if this token is a keyword.
     pub fn is_keyword(&self) -> bool {
         matches!(
