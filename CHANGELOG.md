@@ -3,7 +3,8 @@
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
 > `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. G-T01–G-T15 are complete (G-T15: valid e2e fixture
+> opcodes are needed. G-T01–G-T16 are complete (G-T16: full 0.0.7 / 0.1.0
+> regression net green; G-T15: valid e2e fixture
 > matrix; G-T14: invalid fixture
 > matrix; G-T13: zero-change
 > bytecode/verify/VM gate pinned; G-T12: lower resolves
@@ -195,6 +196,13 @@
   is not landed: settled D9's `SignatureTypeParamMismatch` limits curried
   body lines to zero type parameters in 0.1.1 (pinned in G-T14); reopening
   D9 requires a new PLAN decision entry.
+
+#### G-T16: regression net
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
+  -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` and
+  `cargo test --workspace` (1853 passed, 0 failed) are green.
+- No 0.1.0 `.expected` output changed; 0.0.7 `enum_param_*` diagnostics and
+  `*enum*` e2e outputs match their pins.
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

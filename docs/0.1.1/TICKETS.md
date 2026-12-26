@@ -5,7 +5,7 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T15 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T16 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
@@ -19,8 +19,9 @@
 > confirmed mono instances resolve through lower's `func_ids` with no new
 > MIR instructions; G-T13 pinned the zero-change bytecode/verify/VM gate;
 > G-T14 landed the invalid fixture matrix; G-T15 landed the valid e2e
-> fixtures with the D9 curried limitation recorded);
-> **5 cards open** (G-T16 implementation, E-T05–E-T06 documentation,
+> fixtures with the D9 curried limitation recorded; G-T16 verified the full
+> 0.0.7 / 0.1.0 regression net);
+> **4 cards open** (E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -724,16 +725,32 @@
 > `generic_mono.fln`, `generic_lower.fln`, `generic_struct_lit.fln` and
 > `generic_pins_merge_base.fln`, the valid generics e2e matrix is covered.
 
-### G-T16 — Regression net: 0.0.7 enums + 0.1.0 full suite
+### G-T16 — Regression net: 0.0.7 enums + 0.1.0 full suite — **DONE**
 
-- [ ] Run the full `cargo test --workspace` and `fleen-vm` e2e suite; every
+- [x] Run the full `cargo test --workspace` and `fleen-vm` e2e suite; every
       0.1.0 `.expected` file is byte-identical.
-- [ ] Run the existing parameterized-enum fixtures
+- [x] Run the existing parameterized-enum fixtures
       (`tests/typeck/invalid/enum_param_*`, `tests/e2e/valid/*enum*`) and
       confirm identical diagnostics / output.
-- [ ] Confirm `cargo fmt -- --check`, `cargo clippy --workspace --all-targets
+- [x] Confirm `cargo fmt -- --check`, `cargo clippy --workspace --all-targets
       -- -D warnings`, `cargo doc --no-deps` are green ("the build is the
       check").
+
+> **As-built (G-T16, 2026-12-26)**: `cargo fmt --all -- --check`,
+> `cargo clippy --workspace --all-targets -- -D warnings`,
+> `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` (fixed one private
+> intra-doc link in `typeck/mono.rs:15`) and `cargo test --workspace`
+> (`1853 passed; 0 failed`; e2e suite `15 passed; 0 failed`) are green.
+> `git diff --name-only 3c0c69b..HEAD -- 'tests/e2e/valid/*.expected'` shows
+> only new generics fixtures plus `close_drain.expected` (refreshed together
+> with its `.fln` in G-T03's D12 lexer-pin work, before any generics
+> behavior change) — no 0.1.0 `.expected` output changed. All 5
+> `tests/typeck/invalid/enum_param_*` fixtures still report their pinned
+> `// expect-typeck:` kinds (`TypeParameterAmbiguous`,
+> `TypeConstructorNeedsArgs`, `PtrNotStorable`, `RecursiveEnum`,
+> `ArityMismatch`), and all 3 `tests/e2e/valid/*enum*` outputs match their
+> `.expected` files byte-for-byte; the only diagnostic wording delta is
+> G-T14's "parameterized enum" → "parameterized type" help generalization.
 
 ---
 
