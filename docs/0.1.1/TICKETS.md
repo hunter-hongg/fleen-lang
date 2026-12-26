@@ -5,13 +5,13 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01/G-T02/G-T03 + E-T01/E-T02/E-T03/E-T04 done**
+> **Status**: planning complete; **G-T01–G-T04 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
 > SPEC.md §13/§14/§15 generics board + monomorphization section landed as
-> plan-of-record);
-> **18 cards open** (G-T04–G-T16 implementation, E-T05–E-T06 documentation,
+> plan-of-record; G-T04 AST shape landed with non-generic behavior unchanged);
+> **17 cards open** (G-T05–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -262,16 +262,30 @@
 > is likewise the planning-time pin set, not a count of the fixtures that
 > exist today — `generic_pins_merge_base.fln` holds four.
 
-### G-T04 — AST: type parameters and generic call suffix
+### G-T04 — AST: type parameters and generic call suffix — **DONE**
 
-- [ ] Add `type_params: Vec<TypeParam>` to `ast::FuncDecl` and
+- [x] Add `type_params: Vec<TypeParam>` to `ast::FuncDecl` and
       `ast::StructDecl` (reusing the 0.0.7 `TypeParam` at
       `parser/ast.rs:162`), and to `ast::CurriedSignature`.
-- [ ] Add a `generic_args` `Expr` variant carrying base + type args (the
+- [x] Add a `generic_args` `Expr` variant carrying base + type args (the
       bare value `f[int]` must keep its base, and a lone `Vec<Type>` would
       lose it) to represent `f[int]` / `f[int](...)` distinctly from `Index`
       until the resolver disambiguates (D2/D7).
-- [ ] Keep `Display` / `Debug` output for all existing nodes byte-identical.
+- [x] Keep `Display` / `Debug` output for all existing nodes byte-identical.
+
+> **As-built (G-T04)**: commit `762687b`, three files
+> (`fleen-compiler/src/parser/{ast.rs,mod.rs}`, `resolver/mod.rs`), +104/−3.
+> `type_params` added to `StructDecl`, `FuncDecl`, `CurriedSignature` with
+> hand-written `Debug` impls that print the field only when non-empty, so
+> monomorphic `Debug` bytes stay identical; parser construction sites fill
+> `Vec::new()`, and the curried resolver carries `sig.type_params` onto the
+> synthesized `FuncDecl`. `Expr::GenericArgs(ExprGenericArgs { base,
+> type_args, span })` carries the base expression plus type list, handles
+> `span()`, and prints `base[args]` in `Display`; `resolve_expr` has an
+> `unreachable!` arm until G-T05 emits the variant and G-T06 replaces it with
+> the D2 disambiguation walk. Verified: `cargo test --workspace`,
+> `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+> all green; four D12 pins unchanged.
 
 ### G-T05 — Parser: declarations, calls, instantiated values
 
