@@ -1,0 +1,7 @@
+// 0.1.1 G-T15 (PLAN §4): a generics-only module encodes no new opcode and
+// stays at the content-driven `MODULE_VERSION` (v8).
+func id<T>(x: T): T = x
+
+func main() {
+    print(id(42) as string);
+}

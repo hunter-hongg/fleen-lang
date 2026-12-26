@@ -1,0 +1,12 @@
+// 0.1.1 G-T15 (D3/D6): `id` inferred and explicit `[...]`, with Copy and
+// owned instantiations split by the per-instance ownership verdict.
+func id<T>(x: T): T = x
+
+func main() {
+    print(id(42) as string);
+    print(id[int](7) as string);
+    s = "hi";
+    print(id(move s));
+    s2 = "ok";
+    print(id[string](move s2));
+}

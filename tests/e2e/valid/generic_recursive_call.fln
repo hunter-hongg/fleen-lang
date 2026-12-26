@@ -1,0 +1,9 @@
+// 0.1.1 G-T15 (D8): a recursive generic function reuses one monomorphized
+// instance per concrete type argument.
+func count<T>(x: T, n: int): int =
+    if n == 0 { 0 } else { count(clone x, n - 1) + 1 }
+
+func main() {
+    print(count("a", 3) as string);
+    print(count(7, 4) as string);
+}

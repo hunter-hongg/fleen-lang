@@ -2355,3 +2355,14 @@ func main() {
     // Byte-identical generics-free output is pinned by
     // `fleen-vm/tests/std_byte_identity.rs` (unchanged since 0.1.0).
 }
+
+#[test]
+fn gt15_generics_only_module_stays_at_content_driven_version() {
+    // 0.1.1 PLAN §4 / G-T15: monomorphization emits ordinary concrete
+    // `Func`s, so a generics-only module encodes no new opcode and its
+    // version stays at the content-driven `MODULE_VERSION` (v8).
+    let source = std::fs::read_to_string("../tests/e2e/valid/generic_content_version.fln")
+        .expect("read generic_content_version.fln");
+    let module = compile_full(&source);
+    assert_eq!(module.version, MODULE_VERSION);
+}

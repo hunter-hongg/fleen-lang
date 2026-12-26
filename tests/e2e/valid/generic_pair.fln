@@ -1,0 +1,24 @@
+// 0.1.1 G-T15 (D4/D6): `struct Pair<A, B>` with `Pair[int, string]` literals
+// and argument-dependent Copy vs owned verdicts.
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+func wrap<T>(x: T): Pair[T, int] = Pair[T, int] { first: clone x, second: 7 }
+
+func main() {
+    p = Pair[int, bool] { first: 1, second: true };
+    q = p;
+    print(q.first as string);
+    print(q.second as string);
+
+    owned = Pair[int, string] { first: 42, second: "age" };
+    owned.first = 43;
+    print(owned.first as string);
+    print(owned.second);
+
+    w = wrap[string]("key");
+    print(w.first);
+    print(w.second as string);
+}

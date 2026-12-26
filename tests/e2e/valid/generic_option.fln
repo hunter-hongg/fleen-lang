@@ -1,0 +1,26 @@
+// 0.1.1 G-T15: generic functions over the 0.0.7 `Option[T]` enum.
+enum Option<T> { Some(T), None }
+
+func unwrap_or<T>(o: Option<T>, fallback: T): T =
+    choose clone o {
+        when Some(v) { v }
+        when None { fallback }
+    }
+
+func has_value<T>(o: Option<T>): bool =
+    choose clone o {
+        when Some(_) { true }
+        when None { false }
+    }
+
+func main() {
+    a = Option.Some(5);
+    print(unwrap_or(a, 0) as string);
+    e: Option[int] = Option.None;
+    print(unwrap_or(e, 42) as string);
+    print(has_value(a) as string);
+    print(has_value(e) as string);
+    s = Option.Some("hello");
+    fallback = "world";
+    print(unwrap_or(move s, move fallback));
+}
