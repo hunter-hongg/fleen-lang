@@ -1003,3 +1003,34 @@
 > is recorded as a non-blocking pre-existing CI smoke gap (likely PowerShell
 > 5.1 UTF-8 BOM vs `fleenup/src/install.rs:82` `parse_releases_json`, which
 > strips `//` but not a BOM).
+
+---
+
+## Review fold — E-T05 / E-T06 / Board R (2026-12-26)
+
+Two-axis review of `git diff 9e58194...HEAD` (Standards + Spec), with each
+behavioural claim checked against a probe or fixture (LESSON L14/L15):
+
+- **Grammar highlighting gaps (fixed)**: `fleen-grammar.js` now shares
+  `IDENT` / `TYPE_PARAM_LIST` / `GENERIC_DECL_HEAD` / `TYPE_HEAD` /
+  `TYPE_ATOM` / `TYPE_ARG_LIST` fragments, accepts D1 trailing commas in
+  `<...>` heads and `[...]` type-arg lists, and matches tuple / nested type
+  arguments. Probes: `/tmp/gt12probe/tuple_typearg.fln` (`show[(int, string)]`
+  → `1`), `/tmp/gt12probe/trailing_decl.fln` (`func f<A,>` + `Pair[int,
+  string,]` → `7`, `1`). `arr[i]` still stays indexing; pinned in
+  `website/tests/fleen-grammar.mjs`.
+- **Stale wording / line pointers (fixed)**: `website/scripts/roadmap.js`,
+  `website/tests/roadmap.mjs`, `website/scripts/build-docs.js`, and
+  `docs/SYNTAX.ebnf:4` (0.1.0 block pointer corrected `84` → `87`).
+- **Pre-release honesty (fixed)**: roadmap prose now says Generics
+  implementation is complete pending the 0.1.1 release, not "landed in
+  0.1.1", so it does not contradict SPEC §13's "released language is still
+  0.1.0" while `check-versions.sh` reports the deliberate pre-tag drift.
+- **Recorded, not changed**: E-T05's "every PLAN §2 example parses" excludes
+  the D13-deferred curried generic `id<T> : T -> T`
+  (`SignatureTypeParamMismatch`, pinned by
+  `tests/resolver/invalid/generic_curried_mismatch.fln`); PLAN §0.1 assigns
+  the `POST_011` Generics removal to R-T02 while TICKETS tracks it in R-T01.
+- **Verification**: `npm test` 97/97, `npm run build` 499 pages, and
+  `npm run test-static` with only the 3 expected pre-release version-drift
+  failures (resolved by R-T01's tag-first release bump).

@@ -255,6 +255,16 @@
   runner. `validate-meta.sh` passes; `check-versions.sh` and three
   `npm run test-static` checks await R-T01's tag-first release bump.
 
+#### E-T05 / E-T06 / Board R review fold
+- Shared the `<...>` / `[...]` regex fragments in `fleen-grammar.js`, added
+  D1 trailing commas and tuple/nested type arguments
+  (`show[(int, string)]`, `Pair[int, string,]`), and pinned them in
+  `website/tests/fleen-grammar.mjs`.
+- Corrected stale comments/test titles (`roadmap.js`, `roadmap.mjs`,
+  `build-docs.js`) and the `docs/SYNTAX.ebnf` 0.1.0 block pointer (84 → 87);
+  roadmap prose now states Generics implementation is complete pending the
+  0.1.1 release rather than claiming it shipped.
+
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
 > **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0
