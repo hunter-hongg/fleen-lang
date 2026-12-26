@@ -5,7 +5,7 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: planning complete; **G-T01–G-T11 + E-T01–E-T04 done**
+> **Status**: planning complete; **G-T01–G-T12 + E-T01–E-T04 done**
 > (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
@@ -15,8 +15,10 @@
 > G-T07/G-T08 typeck scheme signatures, `Param` conversion, explicit args,
 > call-site inference and instantiation recording, and G-T09 parameterized
 > struct literals landed with unit and e2e tests; G-T10/G-T11 monomorphization
-> and per-instance ownership verdicts landed with unit and e2e tests);
-> **9 cards open** (G-T12–G-T16 implementation, E-T05–E-T06 documentation,
+> and per-instance ownership verdicts landed with unit and e2e tests; G-T12
+> confirmed mono instances resolve through lower's `func_ids` with no new
+> MIR instructions);
+> **8 cards open** (G-T13–G-T16 implementation, E-T05–E-T06 documentation,
 > R-T01–R-T02 release/CI).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
@@ -603,14 +605,31 @@
 >   `NoPlaceholders`, and `Span` on `Visit::ty`. Known baseline smell retained:
 >   the parallel `Walker` / `RewriteCtx` traversals remain arm-for-arm mirrors.
 
-### G-T12 — Lower: mangled `func_ids`, `LoadFunc`, `PartialApply`
+### G-T12 — Lower: mangled `func_ids`, `LoadFunc`, `PartialApply` — **DONE**
 
-- [ ] Register monomorphized `Func` names in `LowerCtx::func_ids`
+- [x] Register monomorphized `Func` names in `LowerCtx::func_ids`
       (`lower/mod.rs:175`); no new MIR instructions.
-- [ ] Resolve `LoadFunc` / `Call` / `PartialApply` for instantiated function
+- [x] Resolve `LoadFunc` / `Call` / `PartialApply` for instantiated function
       values (`let g = id[int];`) through the concrete `FuncId` (D7, D9).
-- [ ] Confirm `lower_global_init` resolves instantiated generic calls
+- [x] Confirm `lower_global_init` resolves instantiated generic calls
       (`lower/mod.rs:392`) without introducing control flow in global inits.
+
+> **As-built (G-T12, 2026-12-26)**: no lower code changes were needed:
+> G-T11 already removes generic scheme templates and appends concrete
+> `TypedFuncDeclHir` instances to `TypedHir`, so `LowerCtx::new`
+> (`lower/mod.rs:275`) registers every mangled name (`id<int>`, `id<string>`)
+> in the ordinary `func_ids` table. `LoadFunc` (function-body and global-init
+> paths), direct `Call`, and `lower_partial_call` all look up that same table,
+> so no new MIR instruction or opcode appears. Verified by
+> `gt12_monomorphized_func_ids_resolve_load_func_call_and_global_init`
+> (asserts `MirFunc` names, `LoadFunc(fid_string)`, global-init `Call(fid_int)`
+> and `LoadFunc(fid_int)`, `CallValue(1)`, stack depth consistency and
+> codegen) and `tests/e2e/valid/generic_lower.fln` (`42 / 7 / hi`).
+> Known 0.1.1 scope limit (D9, G-T06): `#feature curry` files cannot declare
+> generic two-part functions (`id<T> : T -> T` → `SignatureTypeParamMismatch`),
+> and qualified generic args (`m.id[int]`) are not parsed, so `PartialApply`
+> on a mangled instance is not reachable from source syntax in 0.1.1; the
+> shared `func_ids` lookup covers it when that surface lands later.
 
 ### G-T13 — Bytecode / verify / VM: zero-change assertion
 

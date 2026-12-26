@@ -3,7 +3,8 @@
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
 > `f[T](…)`). Bytecode stays at **v10** — G-T14 will bump to v11 if new
-> opcodes are needed. G-T01–G-T11 are complete (G-T11: compile-time
+> opcodes are needed. G-T01–G-T12 are complete (G-T12: lower resolves
+> monomorphized instance names through the existing `func_ids` table; G-T11: compile-time
 > monomorphization pass and per-instance ownership verdicts; G-T09: parameterized struct
 > literals `Pair[int, string] { … }`, `StructApp` field reads, argument-dependent
 > Copy verdicts and storable seals; G-T08: argument-driven type-parameter
@@ -147,6 +148,17 @@
   misclassified as consuming.
 - Named `GenericRef`, `canonical_args`, `Monomorphizer`, `NoPlaceholders` and
   threaded `Span` through `Visit::ty`.
+
+#### G-T12: lower resolves mangled instance `FuncId`s
+- No lower code changes: G-T11's concrete `TypedFuncDeclHir` instances are
+  registered in `LowerCtx::func_ids` by `LowerCtx::new`, so `LoadFunc`, direct
+  `Call`, `lower_partial_call`, and `lower_global_init` all resolve mangled
+  names (`id<int>`, `id<string>`) through the existing table with no new MIR
+  instructions.
+- Verified by
+  `gt12_monomorphized_func_ids_resolve_load_func_call_and_global_init` and
+  `tests/e2e/valid/generic_lower.fln` (`const V = id[int](42); const F =
+  id[int];` plus local `g = id[string]`).
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
