@@ -1,0 +1,15 @@
+// 0.1.2 S-T04: method call with no matching shape method.
+import std.str;
+
+shape Show {
+    func show(self): string;
+}
+
+conform int Show {
+    func show(self): string = std.str.from_int(self);
+}
+
+func main() {
+    x = 42;
+    x.foo();
+}

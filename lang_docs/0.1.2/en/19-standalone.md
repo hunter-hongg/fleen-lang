@@ -1,0 +1,27 @@
+# 19 · Standalone Executable (0.1.2, planned)
+
+0.1.2 adds a standalone execution path so a Fleen program can be packaged and run without invoking the compiler/VM commands separately.
+
+> **Status: in progress.** The packaging shape below is settled at planning level (PLAN D5) but the implementation is landing card by card.
+
+## 19.1 `fleet-run`
+
+The `fleet-run` workspace crate depends on `fleen-compiler` and `fleen-vm`. It compiles a `.fln` source and executes it in one step:
+
+```bash
+cargo run -p fleet-run -- path/to/program.fln
+```
+
+The command compiles the source, loads the resulting bytecode, and runs it through the Fleen VM.
+
+## 19.2 Embedded-bytecode mode
+
+For a standalone binary, the compiled `.fln` bytecode is embedded at build time (via `include_bytes!` or an equivalent build script). At runtime the binary unpacks or loads the embedded bytecode and executes it via `fleen-vm`.
+
+This is a packaging/deployment concern, not a language change: no new opcodes, no `FieldTypeTag` changes, no table changes, and no bytecode version bump.
+
+## 19.3 Runtime notes
+
+- The VM runs the embedded bytecode the same way it runs a normal `.flnc` module.
+- Temporary extraction (when used) should support a `--temp-dir` override and clean up after execution.
+- The standalone path does not require source files to be present on disk at runtime.

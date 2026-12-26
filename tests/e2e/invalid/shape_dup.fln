@@ -1,0 +1,10 @@
+// 0.1.2 S-T04: duplicate shape name is rejected.
+shape Show {
+    func show(self): string;
+}
+
+shape Show {
+    func show(self): string;
+}
+
+func main() {}

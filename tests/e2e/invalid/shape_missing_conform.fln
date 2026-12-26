@@ -1,0 +1,12 @@
+// 0.1.2 S-T04: calling a bounded generic with a type that lacks the conform.
+import std.io;
+
+shape Show {
+    func show(self): string;
+}
+
+func render<T: Show>(x: T): string = x.show();
+
+func main() {
+    std.io.println(render[int](42));
+}

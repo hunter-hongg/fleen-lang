@@ -1,0 +1,16 @@
+// 0.1.2 S-T04: shape Show + conform int, method call via x.show().
+import std.io;
+import std.str;
+
+shape Show {
+    func show(self): string;
+}
+
+conform int Show {
+    func show(self): string = std.str.from_int(self);
+}
+
+func main() {
+    x = 42;
+    std.io.println(x.show());
+}

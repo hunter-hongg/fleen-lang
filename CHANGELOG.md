@@ -1,3 +1,28 @@
+## [0.1.2] - in progress (Shape & Standalone board)
+
+> 0.1.2 plans two independent capabilities: a **shape system** for bounded
+> polymorphism (`shape` / `conform` / `[T: Show]` bounds / `x.show()` method
+> calls) and a **standalone executable** path (`fleet-run`) that embeds and
+> runs compiled bytecode via the Fleen VM. Bytecode stays at the
+> content-driven **v10** baseline with zero new opcodes, `FieldTypeTag`
+> changes, or table changes. **0.1.x is not a semver stability promise;
+> 1.0.0 is.** No breaking set beyond reserving `shape` and `conform`.
+> Language reference for the additions: `lang_docs/0.1.2/{en,zh}/`.
+
+### Planned
+
+#### S-T01 – S-T04: shape system
+- `shape` declarations and `conform` implementations (D1/D2).
+- Type-parameter bounds `[T: Show]` and dot method-call resolution
+  `x.show()` (D3/D4).
+- E2e fixtures for valid/invalid shape cases (S-T04).
+
+#### S-T05 – S-T08: standalone executable
+- `fleet-run` crate: compile + execute in one step (S-T05).
+- Embedded-bytecode packaging via `include_bytes!` (S-T06).
+- Runtime unpack/execute with temp-dir cleanup (S-T07).
+- Standalone e2e coverage and docs (S-T08).
+
 ## [0.1.1] - in progress (Generics board)
 
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and

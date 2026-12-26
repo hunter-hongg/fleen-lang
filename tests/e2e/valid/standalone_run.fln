@@ -1,0 +1,21 @@
+// 0.1.2 S-T08: non-trivial program (loop + shape call) for standalone run.
+import std.io;
+import std.str;
+
+shape Show {
+    func show(self): string;
+}
+
+conform int Show {
+    func show(self): string = std.str.from_int(self);
+}
+
+func main() {
+    i = 1;
+    sum = 0;
+    while i <= 5 {
+        sum = sum + i;
+        i = i + 1;
+    }
+    std.io.println(sum.show());
+}

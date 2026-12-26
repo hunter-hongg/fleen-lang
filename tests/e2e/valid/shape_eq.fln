@@ -1,0 +1,17 @@
+// 0.1.2 S-T04: parameterized Eq[T] shape and a generic bound [T: Eq[T]].
+import std.io;
+
+shape Eq[T] {
+    func eq(self, other: T): bool;
+}
+
+conform int Eq[int] {
+    func eq(self, other: int): bool = self == other;
+}
+
+func is_same<T: Eq[T]>(a: T, b: T): bool = a.eq(b);
+
+func main() {
+    std.io.println(is_same[int](7, 7) as string);
+    std.io.println(is_same[int](7, 3) as string);
+}

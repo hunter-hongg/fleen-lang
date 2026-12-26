@@ -1,0 +1,28 @@
+// 0.1.2 S-T04: multiple shape bounds on generic parameters.
+import std.io;
+import std.str;
+
+shape Show {
+    func show(self): string;
+}
+
+shape Double {
+    func double(self): int;
+}
+
+conform int Show {
+    func show(self): string = std.str.from_int(self);
+}
+
+conform int Double {
+    func double(self): int = self * 2;
+}
+
+func both<T: Show, U: Double>(a: T, b: U): string = a.show();
+
+func main() {
+    x = 9;
+    y = 4;
+    std.io.println(both[int, int](x, y));
+    std.io.println(y.double() as string);
+}
