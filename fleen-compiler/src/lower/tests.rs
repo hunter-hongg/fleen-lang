@@ -4655,3 +4655,68 @@ func main() {
         "select must encode Select (0xD0)"
     );
 }
+
+#[test]
+fn gt12_monomorphized_func_ids_resolve_load_func_call_and_global_init() {
+    // 0.1.1 G-T12 (D5/D7): monomorphized instances are registered in the
+    // ordinary `func_ids` table by `LowerCtx::new`, so direct `Call`,
+    // `LoadFunc` (values), and flat global-init `Call` / `LoadFunc` all
+    // resolve through their concrete FuncId with no new MIR instructions.
+    let src = r#"
+func id<T>(x: T): T = x
+const V = id[int](42);
+const F = id[int];
+func main() {
+    print(V as string);
+    print(F(7) as string);
+    g = id[string];
+    s = "hi";
+    print(g(move s));
+}
+"#;
+    let mir = lower_src(src);
+    let fid_int = find_func(&mir, "id<int>").func_id;
+    let fid_string = find_func(&mir, "id<string>").func_id;
+    assert!(
+        !mir.funcs.iter().any(|f| f.name == "id"),
+        "the generic scheme template must not survive into MIR"
+    );
+
+    let main_instrs: Vec<MirInstrKind> = flat(find_func(&mir, "main"))
+        .into_iter()
+        .map(|i| i.kind.clone())
+        .collect();
+    assert!(
+        main_instrs.contains(&MirInstrKind::LoadFunc(fid_string)),
+        "function value `id[string]` must load the concrete instance: {main_instrs:?}"
+    );
+    assert_eq!(
+        main_instrs
+            .iter()
+            .filter(|i| matches!(i, MirInstrKind::CallValue(1)))
+            .count(),
+        2,
+        "the global `F(7)` value and local `g(move s)` value must use CallValue: {main_instrs:?}"
+    );
+
+    let global_inits: Vec<Vec<MirInstrKind>> = mir
+        .globals
+        .iter()
+        .map(|g| g.init.iter().map(|i| i.kind.clone()).collect())
+        .collect();
+    assert!(
+        global_inits
+            .iter()
+            .any(|init| init.contains(&MirInstrKind::Call(fid_int))),
+        "global init `V = id[int](42)` must call the concrete instance: {global_inits:?}"
+    );
+    assert!(
+        global_inits
+            .iter()
+            .any(|init| init.contains(&MirInstrKind::LoadFunc(fid_int))),
+        "global init `F = id[int]` must load the concrete instance: {global_inits:?}"
+    );
+
+    assert_consistent_stack_depths(&mir);
+    crate::codegen::codegen(mir).expect("monomorphized module must encode");
+}

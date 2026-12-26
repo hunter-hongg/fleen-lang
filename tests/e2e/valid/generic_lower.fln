@@ -1,0 +1,15 @@
+// 0.1.1 G-T12 (D5/D7): lower resolves mangled instance names through the
+// ordinary `func_ids` table: direct `Call`, `LoadFunc` value, and flat
+// global-initializer `Call` / `LoadFunc` — no new MIR instructions.
+func id<T>(x: T): T = x
+
+const V = id[int](42);
+const F = id[int];
+
+func main() {
+    print(V as string);
+    print(F(7) as string);
+    g = id[string];
+    s = "hi";
+    print(g(move s));
+}
