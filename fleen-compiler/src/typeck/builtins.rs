@@ -588,6 +588,7 @@ pub struct ResolvedCall {
 }
 
 /// A type variable bound to two different types at one call site.
+#[derive(Debug, Clone, PartialEq)]
 pub struct VarConflict {
     /// The expected type — the binding recorded first.
     pub expected: Type,
@@ -699,9 +700,9 @@ pub fn resolve_schematic_partial(sig: &BuiltinSig, arg_types: &[Type]) -> Option
     // An unbound variable anywhere in the partial's type makes it
     // ambiguous — the partial cannot be typed, not even with the whole
     // polymorphic machinery 0.1.0 might bring (PLAN §10).
-    if applied_params.iter().any(contains_unbound_var)
-        || remaining.iter().any(contains_unbound_var)
-        || contains_unbound_var(&ret_type)
+    if applied_params.iter().any(contains_unbound_placeholder)
+        || remaining.iter().any(contains_unbound_placeholder)
+        || contains_unbound_placeholder(&ret_type)
     {
         return None;
     }
@@ -713,30 +714,43 @@ pub fn resolve_schematic_partial(sig: &BuiltinSig, arg_types: &[Type]) -> Option
     })
 }
 
-/// Whether a type still mentions a `Var` placeholder after substitution.
-fn contains_unbound_var(ty: &Type) -> bool {
+/// Whether a type still mentions a `Var` or `Param` placeholder after
+/// substitution (0.1.1 G-T08/D3). Shared by schematic builtin partials and
+/// generic call inference; walks every composite variant so a placeholder
+/// buried in a `Tuple` or `Map` value is never mistaken for a bound type.
+pub(crate) fn contains_unbound_placeholder(ty: &Type) -> bool {
     match ty {
-        Type::Var(_) => true,
+        Type::Var(_) | Type::Param(_) => true,
         Type::Array(inner)
         | Type::Box(inner)
         | Type::Ref(inner)
         | Type::Future(inner)
         | Type::Channel(inner)
-        | Type::Ptr(inner) => contains_unbound_var(inner),
-        Type::Result(ok, err) => contains_unbound_var(ok) || contains_unbound_var(err),
-        Type::Func(params, ret) => {
-            params.iter().any(contains_unbound_var) || contains_unbound_var(ret)
+        | Type::Ptr(inner) => contains_unbound_placeholder(inner),
+        Type::Result(ok, err) => {
+            contains_unbound_placeholder(ok) || contains_unbound_placeholder(err)
         }
-        Type::App(_, args) => args.iter().any(contains_unbound_var),
+        Type::Map(k, v) => contains_unbound_placeholder(k) || contains_unbound_placeholder(v),
+        Type::Func(params, ret) => {
+            params.iter().any(contains_unbound_placeholder) || contains_unbound_placeholder(ret)
+        }
+        Type::Tuple(elems) => elems.iter().any(contains_unbound_placeholder),
+        Type::App(_, args) | Type::StructApp(_, args) => {
+            args.iter().any(contains_unbound_placeholder)
+        }
         _ => false,
     }
 }
 
-/// Walk `schema` (a builtin param type containing `Var` placeholders) and
-/// `concrete` (the actual argument type), recording bindings for each `Var`
-/// encountered. A `Var(n)` in an `Array(Var(n))` param binds `n` to the
-/// element type of the concrete `Array(concrete_elem)`.
-fn collect_bindings(
+/// Walk `schema` (a type containing `Var(n)` or `Param(n)` placeholders) and
+/// `concrete` (the actual argument type), recording bindings for each
+/// placeholder encountered. A `Var(n)` / `Param(n)` in an
+/// `Array(Var(n))` param binds `n` to the element type of the concrete
+/// `Array(concrete_elem)`.
+///
+/// 0.1.1 G-T08: generalized to every composite `Type` variant so schematic
+/// builtins and generic user-function calls share one structural unification.
+pub(crate) fn collect_bindings(
     schema: &Type,
     concrete: &Type,
     arg_index: usize,
@@ -744,8 +758,13 @@ fn collect_bindings(
     conflict: &mut Option<VarConflict>,
 ) {
     match (schema, concrete) {
-        (Type::Var(n), _) => {
-            match subst.iter().find(|(id, _)| id == n) {
+        (Type::Var(_) | Type::Param(_), _) => {
+            let n = match schema {
+                Type::Var(n) => *n,
+                Type::Param(i) => *i as u32,
+                _ => unreachable!("matched a placeholder arm"),
+            };
+            match subst.iter().find(|(id, _)| *id == n) {
                 // Already bound: a different second binding is a conflict
                 // (`push(["a"], 1)`); the same type again is fine.
                 Some((_, existing)) if existing != concrete => {
@@ -758,25 +777,40 @@ fn collect_bindings(
                     }
                 }
                 Some(_) => {}
-                None => subst.push((*n, concrete.clone())),
+                None => subst.push((n, concrete.clone())),
             }
         }
-        (Type::Array(schema_elem), Type::Array(concrete_elem)) => {
-            collect_bindings(schema_elem, concrete_elem, arg_index, subst, conflict);
+        (Type::Array(se), Type::Array(ce))
+        | (Type::Box(se), Type::Box(ce))
+        | (Type::Ref(se), Type::Ref(ce))
+        | (Type::Future(se), Type::Future(ce))
+        | (Type::Channel(se), Type::Channel(ce))
+        | (Type::Ptr(se), Type::Ptr(ce)) => {
+            collect_bindings(se, ce, arg_index, subst, conflict);
         }
         (Type::Map(sk, sv), Type::Map(ck, cv)) => {
             collect_bindings(sk, ck, arg_index, subst, conflict);
             collect_bindings(sv, cv, arg_index, subst, conflict);
         }
-        (Type::Result(schema_ok, schema_err), Type::Result(c_ok, c_err)) => {
-            collect_bindings(schema_ok, c_ok, arg_index, subst, conflict);
-            collect_bindings(schema_err, c_err, arg_index, subst, conflict);
+        (Type::Result(so, se), Type::Result(co, ce)) => {
+            collect_bindings(so, co, arg_index, subst, conflict);
+            collect_bindings(se, ce, arg_index, subst, conflict);
         }
-        (Type::Func(schema_params, schema_ret), Type::Func(c_params, c_ret)) => {
-            for (sp, cp) in schema_params.iter().zip(c_params.iter()) {
-                collect_bindings(sp, cp, arg_index, subst, conflict);
+        (Type::Func(sp, sr), Type::Func(cp, cr)) => {
+            for (s, c) in sp.iter().zip(cp.iter()) {
+                collect_bindings(s, c, arg_index, subst, conflict);
             }
-            collect_bindings(schema_ret, c_ret, arg_index, subst, conflict);
+            collect_bindings(sr, cr, arg_index, subst, conflict);
+        }
+        (Type::Tuple(se), Type::Tuple(ce)) => {
+            for (s, c) in se.iter().zip(ce.iter()) {
+                collect_bindings(s, c, arg_index, subst, conflict);
+            }
+        }
+        (Type::App(_, sa), Type::App(_, ca)) | (Type::StructApp(_, sa), Type::StructApp(_, ca)) => {
+            for (s, c) in sa.iter().zip(ca.iter()) {
+                collect_bindings(s, c, arg_index, subst, conflict);
+            }
         }
         _ => {}
     }
@@ -794,4 +828,120 @@ fn substitute(ty: &Type, subst: &[(u32, Type)]) -> Type {
             .map(|(_, t)| t.clone())
             .unwrap_or_else(|| Type::Var(n))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::typeck::typed_hir::{EnumId, StructId};
+
+    fn info() -> (
+        crate::typeck::typed_hir::EnumInfo,
+        crate::typeck::typed_hir::StructInfo,
+    ) {
+        (
+            crate::typeck::typed_hir::EnumInfo {
+                id: EnumId(0),
+                name: "Opt".into(),
+                copy: true,
+                type_param_count: 1,
+                payloads: vec![vec![Type::Param(0)]],
+            },
+            crate::typeck::typed_hir::StructInfo {
+                id: StructId(0),
+                name: "Pair".into(),
+                copy: true,
+                type_param_count: 2,
+                field_skeleton: vec![Type::Param(0), Type::Param(1)],
+            },
+        )
+    }
+
+    #[test]
+    fn collect_bindings_walks_every_composite_variant() {
+        let (enum_info, struct_info) = info();
+        let schema = Type::Tuple(vec![
+            Type::App(Box::new(enum_info.clone()), vec![Type::Param(0)]),
+            Type::StructApp(
+                Box::new(struct_info.clone()),
+                vec![Type::Param(1), Type::Var(2)],
+            ),
+            Type::Map(
+                Box::new(Type::Param(3)),
+                Box::new(Type::Result(
+                    Box::new(Type::Box(Box::new(Type::Ref(Box::new(Type::Param(0)))))),
+                    Box::new(Type::Future(Box::new(Type::Channel(Box::new(Type::Ptr(
+                        Box::new(Type::Param(4)),
+                    )))))),
+                )),
+            ),
+            Type::Func(
+                vec![Type::Param(4)],
+                Box::new(Type::Array(Box::new(Type::Param(5)))),
+            ),
+        ]);
+        let concrete = Type::Tuple(vec![
+            Type::App(Box::new(enum_info), vec![Type::Int]),
+            Type::StructApp(Box::new(struct_info), vec![Type::Bool, Type::String]),
+            Type::Map(
+                Box::new(Type::String),
+                Box::new(Type::Result(
+                    Box::new(Type::Box(Box::new(Type::Ref(Box::new(Type::Int))))),
+                    Box::new(Type::Future(Box::new(Type::Channel(Box::new(Type::Ptr(
+                        Box::new(Type::Float),
+                    )))))),
+                )),
+            ),
+            Type::Func(
+                vec![Type::Float],
+                Box::new(Type::Array(Box::new(Type::Bool))),
+            ),
+        ]);
+        let mut subst = Vec::new();
+        let mut conflict = None;
+        collect_bindings(&schema, &concrete, 0, &mut subst, &mut conflict);
+        assert!(conflict.is_none(), "unexpected conflict: {conflict:?}");
+        let expected = vec![
+            (0, Type::Int),
+            (1, Type::Bool),
+            (2, Type::String),
+            (3, Type::String),
+            (4, Type::Float),
+            (5, Type::Bool),
+        ];
+        assert_eq!(subst, expected);
+    }
+
+    #[test]
+    fn collect_bindings_records_conflict_on_second_binding() {
+        let mut subst = Vec::new();
+        let mut conflict = None;
+        collect_bindings(&Type::Param(0), &Type::Int, 0, &mut subst, &mut conflict);
+        collect_bindings(&Type::Param(0), &Type::String, 1, &mut subst, &mut conflict);
+        assert_eq!(subst, vec![(0, Type::Int)]);
+        assert_eq!(
+            conflict,
+            Some(VarConflict {
+                expected: Type::Int,
+                found: Type::String,
+                arg_index: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn contains_unbound_placeholder_descends_into_tuple_and_map() {
+        assert!(contains_unbound_placeholder(&Type::Tuple(vec![
+            Type::Int,
+            Type::Param(0),
+        ])));
+        assert!(contains_unbound_placeholder(&Type::Map(
+            Box::new(Type::String),
+            Box::new(Type::Var(1)),
+        )));
+        assert!(!contains_unbound_placeholder(&Type::Tuple(vec![
+            Type::Int,
+            Type::String,
+        ])));
+    }
 }

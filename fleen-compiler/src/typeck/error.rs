@@ -251,6 +251,11 @@ pub enum TypeckErrorKind {
         expected: usize,
         found: usize,
     },
+    /// 0.1.1 G-T08 (D3): an inferred generic call left one or more of the
+    /// scheme's type parameters unbound by its arguments (no return-type
+    /// inference). Carries the unresolved parameter names for an actionable
+    /// message pointing at the explicit `[...]` spelling.
+    GenericArgInferenceFailed { name: String, params: Vec<String> },
     /// Two struct declarations share one name.
     DuplicateStructName { name: String },
     // ---- 0.0.3 V03: array error family ----
@@ -937,6 +942,17 @@ impl TypeckErrorKind {
                     "type parameter `{name}` takes no type arguments, found {found} — \
                      help: `{name}` is a placeholder declared by the enum, not a type \
                      constructor; name the parameter itself"
+                )
+            }
+            TypeckErrorKind::GenericArgInferenceFailed { name, params } => {
+                let listed = params
+                    .iter()
+                    .map(|p| format!("`{p}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                write!(
+                    f,
+                    "cannot infer type parameter(s) {listed} in call to `{name}` — \n                     help: supply the full explicit type argument list, e.g. `{name}[…]`"
                 )
             }
             TypeckErrorKind::GenericArgArityMismatch {

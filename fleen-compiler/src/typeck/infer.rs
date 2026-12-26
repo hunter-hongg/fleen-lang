@@ -7,7 +7,9 @@ use crate::lexer::Span;
 use crate::parser::ast::{self, *};
 use crate::resolver::hir::*;
 use crate::resolver::scope::{Binding, BindingKind, ScopeStack};
-use crate::typeck::builtins::{BuiltinParam, find_builtin};
+use crate::typeck::builtins::{
+    BuiltinParam, collect_bindings, contains_unbound_placeholder, find_builtin,
+};
 use crate::typeck::error::{TypeckError, TypeckErrorKind};
 use crate::typeck::typed_hir::{
     Access, EnumId, EnumInfo, StructId, StructInfo, Type, TypedBlockHir, TypedChooseArmHir,
@@ -760,12 +762,12 @@ pub struct TypeChecker {
     /// Counter for generating unique binding IDs.
     /// Function signatures collected in forward pass.
     func_signatures: HashMap<String, (Vec<Type>, Type)>,
-    /// 0.1.1 G-T07: scheme signatures of generic functions — name →
-    /// (type-param count, param types with `Param(i)` placeholders, return
+    /// 0.1.1 G-T07/G-T08: scheme signatures of generic functions — name →
+    /// (type-param names, param types with `Param(i)` placeholders, return
     /// type). Non-generic functions keep only the concrete table above and
     /// never appear here, so the one-name-to-one-entity shape of
     /// `func_signatures` is unchanged for the monomorphic path (D5).
-    func_schemes: HashMap<String, (usize, Vec<Type>, Type)>,
+    func_schemes: HashMap<String, (Vec<String>, Vec<Type>, Type)>,
     /// Names of user-declared functions, used to distinguish shadowed
     /// builtins (`print`, `Ok`, `Err`) from the real builtins.
     user_func_names: HashSet<String>,
@@ -2051,7 +2053,7 @@ impl TypeChecker {
                     };
                     self.func_schemes.insert(
                         func.name.clone(),
-                        (func.type_params.len(), param_types.clone(), scheme_ret),
+                        (func.type_params.clone(), param_types.clone(), scheme_ret),
                     );
                 }
                 // F1: an async fn's *caller* sees `Future<T>` (the body still
@@ -4142,7 +4144,7 @@ impl TypeChecker {
     fn typeck_call(
         &mut self,
         func: ExprHir,
-        args: Vec<ExprHir>,
+        mut args: Vec<ExprHir>,
         expected: Option<&Type>,
     ) -> Result<TypedExprHir, ()> {
         // 0.0.4 T07a: `c.send(v)` / `c.recv()` — recognized in typeck, not grammar.
@@ -4357,11 +4359,29 @@ impl TypeChecker {
             _ => None,
         };
 
-        let typed_func = self.typeck_expr(func, None)?;
+        // 0.1.1 G-T08 (D3): a direct generic callee — bare `id` for
+        // argument-driven inference, or `id[...]` for explicit type args —
+        // carries `Param(i)` placeholders in its scheme. Resolve the concrete
+        // type-argument tuple before unification and rewrite the typed callee
+        // so no placeholder reaches TypedHir.
+        let generic_name: Option<String> = match &func {
+            ExprHir::Ident { name, .. } if self.func_schemes.contains_key(name) => {
+                Some(name.clone())
+            }
+            ExprHir::GenericArgs(g) => match g.base.as_ref() {
+                ExprHir::Ident { name, .. } if self.func_schemes.contains_key(name) => {
+                    Some(name.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+
+        let mut typed_func = self.typeck_expr(func, None)?;
         let func_type = typed_func.ty().clone();
 
         // Check if it's a function type
-        let (param_types, ret_type) = match as_func_type(&func_type) {
+        let (mut param_types, mut ret_type) = match as_func_type(&func_type) {
             Some((params, ret)) => (params.clone(), ret.clone()),
             None => {
                 self.add_error(
@@ -4397,13 +4417,111 @@ impl TypeChecker {
             return self.arity_mismatch(param_types.len(), args.len(), typed_func.span());
         };
 
-        // Check argument types
-        let mut typed_args = Vec::new();
-        // The loop consumes `args`; a partial needs the applied count after
-        // it to slice the remaining parameters.
         let applied = args.len();
-        for (i, arg) in args.into_iter().enumerate() {
-            let typed_arg = self.typeck_expr(arg, None)?;
+
+        // 0.1.1 G-T08 (D3): resolve the scheme's type parameters to a
+        // concrete tuple before unification. Explicit `[...]` supplies the
+        // whole tuple (G-T07 checked its arity); the bare inferred form
+        // binds each `Param(i)` from the argument types via the shared
+        // structural `collect_bindings`. A conflict is a `TypeMismatch`
+        // naming both bindings; an unbound parameter is
+        // `GenericArgInferenceFailed`. The rewritten callee and call carry
+        // only concrete types — no `Param` / `Var` enters TypedHir.
+        let mut pre_typed_args: Option<Vec<TypedExprHir>> = None;
+        let mut call_type_args: Option<Vec<Type>> = None;
+        if let Some(scheme_name) = generic_name {
+            let (param_names, scheme_params, scheme_ret) = self.func_schemes[&scheme_name].clone();
+            let mut typed_args = Vec::with_capacity(args.len());
+            for arg in args.drain(..) {
+                typed_args.push(self.typeck_expr(arg, None)?);
+            }
+            let type_args = match &typed_func {
+                TypedExprHir::GenericArgs(g) => g.type_args.clone(),
+                TypedExprHir::Ident { .. } => {
+                    let mut subst: Vec<(u32, Type)> = Vec::new();
+                    let mut conflict = None;
+                    for (i, (sp, ta)) in scheme_params.iter().zip(typed_args.iter()).enumerate() {
+                        collect_bindings(sp, &ta.ty(), i, &mut subst, &mut conflict);
+                    }
+                    if let Some(conflict) = conflict {
+                        self.add_error(
+                            TypeckErrorKind::TypeMismatch {
+                                expected: conflict.expected,
+                                found: conflict.found,
+                            },
+                            typed_args[conflict.arg_index].span(),
+                        );
+                        return Err(());
+                    }
+                    let mut type_args = Vec::with_capacity(param_names.len());
+                    let mut unbound = Vec::new();
+                    for (i, name) in param_names.iter().enumerate() {
+                        match subst.iter().find(|(id, _)| *id == i as u32) {
+                            Some((_, ty)) => type_args.push(ty.clone()),
+                            None => unbound.push(name.clone()),
+                        }
+                    }
+                    if !unbound.is_empty() {
+                        self.add_error(
+                            TypeckErrorKind::GenericArgInferenceFailed {
+                                name: scheme_name.clone(),
+                                params: unbound,
+                            },
+                            typed_func.span(),
+                        );
+                        return Err(());
+                    }
+                    type_args
+                }
+                _ => unreachable!("a generic scheme callee is Ident or GenericArgs"),
+            };
+            let concrete_params: Vec<Type> = scheme_params
+                .iter()
+                .map(|p| substitute_params(p, &type_args))
+                .collect();
+            let concrete_ret = substitute_params(&scheme_ret, &type_args);
+            if concrete_params.iter().any(contains_unbound_placeholder)
+                || contains_unbound_placeholder(&concrete_ret)
+            {
+                self.add_error(
+                    TypeckErrorKind::GenericArgInferenceFailed {
+                        name: scheme_name.clone(),
+                        params: param_names,
+                    },
+                    typed_func.span(),
+                );
+                return Err(());
+            }
+            match &mut typed_func {
+                TypedExprHir::Ident { ty, .. } => {
+                    *ty = Type::Func(concrete_params.clone(), Box::new(concrete_ret.clone()));
+                }
+                TypedExprHir::GenericArgs(g) => {
+                    g.ty = Type::Func(concrete_params.clone(), Box::new(concrete_ret.clone()));
+                }
+                _ => unreachable!("a generic scheme callee is Ident or GenericArgs"),
+            }
+            param_types = concrete_params;
+            ret_type = concrete_ret;
+            call_type_args = Some(type_args);
+            pre_typed_args = Some(typed_args);
+        }
+
+        // Check argument types
+        let arg_nodes = match pre_typed_args {
+            Some(typed) => typed,
+            None => {
+                let mut typed = Vec::with_capacity(args.len());
+                for arg in args {
+                    typed.push(self.typeck_expr(arg, None)?);
+                }
+                typed
+            }
+        };
+        let mut typed_args = Vec::with_capacity(arg_nodes.len());
+        // The loop consumes `arg_nodes`; a partial needs the applied count
+        // after it to slice the remaining parameters.
+        for (i, typed_arg) in arg_nodes.into_iter().enumerate() {
             if let Err(e) =
                 Self::unify_arg_ref_aware(&param_types[i], &typed_arg.ty(), i, typed_arg.span())
             {
@@ -4467,6 +4585,7 @@ impl TypeChecker {
             args: typed_args,
             ty: call_ty,
             partial,
+            type_args: call_type_args,
         })
     }
 
@@ -4567,6 +4686,7 @@ impl TypeChecker {
             args: typed_args,
             ty: call_ty,
             partial,
+            type_args: None,
         })
     }
 
@@ -4752,6 +4872,7 @@ impl TypeChecker {
                 args: typed_args,
                 ty: call_ty,
                 partial,
+                type_args: None,
             });
         }
 
@@ -4815,6 +4936,7 @@ impl TypeChecker {
             args: typed_args,
             ty: ret_type,
             partial: None,
+            type_args: None,
         })
     }
 
@@ -5710,12 +5832,12 @@ impl TypeChecker {
         let arity_ok = self
             .func_schemes
             .get(&base_name)
-            .is_none_or(|(arity, _, _)| g.type_args.len() == *arity);
+            .is_none_or(|(names, _, _)| g.type_args.len() == names.len());
         if self.func_schemes.contains_key(&base_name) && !arity_ok {
             self.add_error(
                 TypeckErrorKind::GenericArgArityMismatch {
                     name: base_name.clone(),
-                    expected: self.func_schemes[&base_name].0,
+                    expected: self.func_schemes[&base_name].0.len(),
                     found: g.type_args.len(),
                 },
                 g.span,
@@ -5728,14 +5850,24 @@ impl TypeChecker {
             .iter()
             .map(|ty| self.convert_type(ty, g.span))
             .collect();
-        // The instantiated value's type: the scheme's return with the
-        // concrete arguments substituted. For a non-generic base or an arity
-        // error, fall back to the base's own type (the G-T06 behavior) so a
-        // malformed node never poisons the typed tree.
+        // The instantiated value's type is the scheme's *function* type with
+        // the concrete arguments substituted (`id[int]` is `int -> int`, not
+        // `int`), so `typeck_call` can call it and `let g = id[int]` keeps a
+        // callable type. For a non-generic base or an arity error, fall back
+        // to the base's own type (the G-T06 behavior) so a malformed node
+        // never poisons the typed tree.
         let ty = if arity_ok {
             self.func_schemes
                 .get(&base_name)
-                .map(|(_, _, ret)| substitute_params(ret, &type_args))
+                .map(|(_, params, ret)| {
+                    Type::Func(
+                        params
+                            .iter()
+                            .map(|p| substitute_params(p, &type_args))
+                            .collect(),
+                        Box::new(substitute_params(ret, &type_args)),
+                    )
+                })
                 .unwrap_or_else(|| base_typed.ty())
         } else {
             base_typed.ty()

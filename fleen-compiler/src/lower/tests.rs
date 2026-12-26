@@ -2667,6 +2667,7 @@ fn make_inline_iter_hir(
         args,
         ty: ret_ty,
         partial: None,
+        type_args: None,
     };
 
     let mut items = helpers;

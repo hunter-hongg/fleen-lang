@@ -1663,7 +1663,17 @@ impl Resolver {
             }
             Expr::Await(expr, span) => ExprHir::Await(Box::new(self.resolve_expr(*expr)?), span),
             Expr::Call(func, args) => {
-                let hir_func = self.resolve_expr(*func)?;
+                // 0.1.1 G-T08 (D3/D7): a bare generic name is a legal direct
+                // call callee — its type arguments are inferred from the call
+                // arguments in typeck. Value positions (including passing it
+                // as an argument) still hit D7's rejection in `resolve_ident`.
+                let hir_func = if let Expr::Ident(name, span) = func.as_ref()
+                    && self.generic_func_names.contains_key(name)
+                {
+                    self.resolve_ident_with(name.clone(), *span, true)?
+                } else {
+                    self.resolve_expr(*func)?
+                };
                 let hir_args: Result<Vec<_>, _> =
                     args.into_iter().map(|a| self.resolve_expr(a)).collect();
                 ExprHir::Call(Box::new(hir_func), hir_args?)
@@ -1787,7 +1797,16 @@ impl Resolver {
             // silently falling back to `Index`. The bare-name value check
             // (D7) fires on the `Ident` arm below, not here.
             Expr::GenericArgs(g) => {
-                let base_hir = self.resolve_expr(*g.base.clone())?;
+                // 0.1.1 G-T08 (D3/D7): the base of `id[int]` is also a
+                // direct callee position, so a bare generic name is allowed
+                // here and gets its explicit type arguments from this node.
+                let base_hir = if let Expr::Ident(name, span) = g.base.as_ref()
+                    && self.generic_func_names.contains_key(name)
+                {
+                    self.resolve_ident_with(name.clone(), *span, true)?
+                } else {
+                    self.resolve_expr(*g.base.clone())?
+                };
                 // The type arguments are already resolved to `typed_hir::Type`
                 // by the resolver's `resolve_type` walk.
                 // `g.type_args` are `ast::Type`; store them as-is in the HIR node.
@@ -2163,6 +2182,18 @@ impl Resolver {
     /// Resolve an identifier expression (variable or function reference).
     /// The recorded span is the *use* site, not the definition site.
     fn resolve_ident(&mut self, name: String, span: Span) -> Result<ExprHir, ()> {
+        self.resolve_ident_with(name, span, false)
+    }
+
+    /// `allow_generic_callee` is true only for a direct call callee or the
+    /// base of `base[types]`; every other expression position keeps D7's
+    /// rejection of a bare generic function name.
+    fn resolve_ident_with(
+        &mut self,
+        name: String,
+        span: Span,
+        allow_generic_callee: bool,
+    ) -> Result<ExprHir, ()> {
         // 0.0.6 T04 (D3): a bare identifier that names an enum variant and is
         // not shadowed by a local binding, function, const or var resolves to
         // that variant's constructor, exactly as the dotted `Shape.Circle`
@@ -2186,7 +2217,7 @@ impl Resolver {
         // is rejected — `let g = id;` where `func id<T>(…)`. The instantiated
         // form `id[int]` (parsed as `GenericArgs`) is allowed and is consumed
         // by G-T07's monomorphization pass.
-        if self.generic_func_names.contains_key(&name) {
+        if !allow_generic_callee && self.generic_func_names.contains_key(&name) {
             self.add_error(
                 ResolveErrorKind::GenericFunctionValueNeedsArgs { name: name.clone() },
                 span,

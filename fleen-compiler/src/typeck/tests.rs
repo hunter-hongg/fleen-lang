@@ -5464,3 +5464,115 @@ fn close_typeck_rejects_non_channel_and_wrong_arity() {
         "expected ArityMismatch, got {errs:?}"
     );
 }
+
+// ========== 0.1.1 G-T08: generic call inference & instantiation recording ==========
+
+/// The top-level expression of a single-expression program, expected to be a
+/// call; returns `(call_ty, type_args, callee_ty, arg_types)`.
+fn top_call_shape(source: &str) -> (Type, Option<Vec<Type>>, Type, Vec<Type>) {
+    let hir = compile_ok(source);
+    let Some(TypedHirItem::Expr(TypedExprHir::Call {
+        ty,
+        type_args,
+        callee,
+        args,
+        ..
+    })) = hir.items.last()
+    else {
+        panic!("expected a trailing call expression: {hir:?}");
+    };
+    (
+        ty.clone(),
+        type_args.clone(),
+        callee.ty(),
+        args.iter().map(|a| a.ty()).collect(),
+    )
+}
+
+#[test]
+fn gt08_infers_scalar_type_arg_and_records_instantiation() {
+    let (ty, type_args, callee_ty, arg_tys) = top_call_shape("func id<T>(x: T): T = x; id(42);");
+    assert_eq!(ty, Type::Int);
+    assert_eq!(type_args, Some(vec![Type::Int]));
+    assert_eq!(callee_ty, Type::Func(vec![Type::Int], Box::new(Type::Int)));
+    assert_eq!(arg_tys, vec![Type::Int]);
+}
+
+#[test]
+fn gt08_explicit_type_args_produce_callable_value_and_recorded_tuple() {
+    let (ty, type_args, callee_ty, _) = top_call_shape("func id<T>(x: T): T = x; id[int](42);");
+    assert_eq!(ty, Type::Int);
+    assert_eq!(type_args, Some(vec![Type::Int]));
+    assert_eq!(callee_ty, Type::Func(vec![Type::Int], Box::new(Type::Int)));
+}
+
+#[test]
+fn gt08_infers_through_tuple_and_array_composites() {
+    let (ty, type_args, callee_ty, _) =
+        top_call_shape("func first<A, B>(p: (A, [B])): int = 1; first((true, [1, 2]));");
+    assert_eq!(ty, Type::Int);
+    assert_eq!(type_args, Some(vec![Type::Bool, Type::Int]));
+    assert_eq!(
+        callee_ty,
+        Type::Func(
+            vec![Type::Tuple(vec![
+                Type::Bool,
+                Type::Array(Box::new(Type::Int)),
+            ])],
+            Box::new(Type::Int),
+        )
+    );
+}
+
+#[test]
+fn gt08_unbound_type_param_is_inference_failed() {
+    let errs = compile_err("func ignore<T>(x: int): int = x; ignore(1);");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::GenericArgInferenceFailed { name, params }
+                if name == "ignore" && params == &vec!["T".to_string()]
+        )),
+        "expected GenericArgInferenceFailed, got {errs:?}"
+    );
+}
+
+#[test]
+fn gt08_conflicting_bindings_report_type_mismatch() {
+    let errs = compile_err("func same<T>(a: T, b: T): T = a; same(1, \"hi\");");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::TypeMismatch { expected, found }
+                if *expected == Type::Int && *found == Type::String
+        )),
+        "expected TypeMismatch(Int, String), got {errs:?}"
+    );
+}
+
+#[test]
+fn gt08_explicit_arg_conflict_reports_type_mismatch() {
+    let errs = compile_err("func id<T>(x: T): T = x; id[int](\"hi\");");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::ArgTypeMismatch { index: 0, expected, found }
+                if *expected == Type::Int && *found == Type::String
+        )),
+        "expected ArgTypeMismatch(Int, String), got {errs:?}"
+    );
+}
+
+#[test]
+fn gt08_bare_generic_value_still_rejected_outside_call() {
+    let tokens = tokenize("func id<T>(x: T): T = x; func main() { g = id; }").unwrap();
+    let ast = parse(tokens).unwrap();
+    let errs = crate::resolver::resolve(ast).expect_err("bare generic value must fail");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            crate::resolver::error::ResolveErrorKind::GenericFunctionValueNeedsArgs { .. }
+        )),
+        "expected GenericFunctionValueNeedsArgs, got {errs:?}"
+    );
+}

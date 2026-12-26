@@ -583,6 +583,11 @@ pub(crate) fn visit_params(ty: &Type, f: &mut impl FnMut(usize)) {
             visit_params(k, f);
             visit_params(v, f);
         }
+        Type::Tuple(elems) => {
+            for e in elems {
+                visit_params(e, f);
+            }
+        }
         Type::App(_, args) => {
             for a in args {
                 visit_params(a, f);
@@ -1064,6 +1069,12 @@ pub enum TypedExprHir {
         /// `Func(remaining, ret)` for a partial application (D5).
         ty: Type,
         partial: Option<Vec<Type>>,
+        /// 0.1.1 G-T08 (D3): the concrete type-argument tuple of an
+        /// instantiated generic function call (whether inferred from the
+        /// arguments or spelled explicitly as `f[...]`). `None` for
+        /// non-generic calls. G-T11's monomorphization worklist keys on
+        /// `(scheme, type_args)` from this field.
+        type_args: Option<Vec<Type>>,
     },
     /// Index access `a[i]` (0.0.3 V03): a bounds-checked **copy** of the
     /// element (deep for owned element types). `ty` is the element type.
