@@ -2259,8 +2259,11 @@ fn gt13_no_placeholders_reach_field_type_tag_of_on_monomorphized_module() {
     // 0.1.1 G-T13 / D5: `FieldTypeTag::of` maps `Param` to `Unit` as a
     // declaration-site placeholder, so a leaked `Param` would silently emit
     // the wrong shape tag. Verify the invariant on every consumed MIR type
-    // of a monomorphized module (declaration-site skeletons are exempt, as
-    // in 0.0.7 parameterized enums).
+    // of a monomorphized module, then check the actual `struct_defs` tags
+    // emitted by `codegen`: concrete fields must carry concrete tags, and
+    // `Pair`'s declaration-site skeleton keeps the 0.0.7 `[Unit, Unit]`
+    // placeholder (G-T11's `assert_no_placeholders` exempts skeletons).
+    // `Type::Var` reaching `FieldTypeTag::of` panics via `debug_assert!`.
     let source = r#"
 struct Holder { a: int, b: string }
 struct Pair<A, B> { first: A, second: B }
@@ -2344,12 +2347,21 @@ func main() {
 
     let module = codegen(mir).expect("codegen");
     assert_eq!(module.version, MODULE_VERSION);
+    assert_eq!(module.struct_defs.len(), 2, "Holder and Pair skeletons");
     assert!(
         module
             .struct_defs
             .iter()
             .any(|def| *def.field_types == [FieldTypeTag::Int, FieldTypeTag::Str]),
         "concrete Holder field tags must be unchanged: {:?}",
+        module.struct_defs
+    );
+    assert!(
+        module
+            .struct_defs
+            .iter()
+            .any(|def| *def.field_types == [FieldTypeTag::Unit, FieldTypeTag::Unit]),
+        "Pair<A, B>'s declaration-site Param skeleton must keep the 0.0.7 Unit placeholder: {:?}",
         module.struct_defs
     );
     // Byte-identical generics-free output is pinned by

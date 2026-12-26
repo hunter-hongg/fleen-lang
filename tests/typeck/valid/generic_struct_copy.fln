@@ -1,0 +1,7 @@
+// 0.1.1 G-T15 / PLAN §6: argument-dependent StructApp Copy verdict.
+struct Pair<A, B> { first: A, second: B }
+func main() {
+    p = Pair[int, bool] { first: 1, second: true };
+    q = p;
+    print(q.first as string);
+}

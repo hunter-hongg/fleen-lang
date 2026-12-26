@@ -939,7 +939,7 @@ impl TypeckErrorKind {
                 write!(
                     f,
                     "type constructor `{name}` needs {expected} type argument(s), found {found} \
-                     — help: every use of a parameterized type must be fully applied, \
+                     — help: every use of a parameterized enum must be fully applied, \
                      e.g. `{name}<int>` (0.0.7 D1)"
                 )
             }

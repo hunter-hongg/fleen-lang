@@ -314,6 +314,22 @@ plans them, G-T05 flips them — `docs/0.1.1/TICKETS.md` G-T03 bullet 3):
    errors and become valid.
 3. `id[int](42)` is currently a parse/runtime error and becomes valid.
 
+### D13 — Curried generic declarations deferred (G-T12–G-T16 review fold)
+
+D9's two-part `#feature curry` example (`id<T> : T -> T` followed by
+`id(x) = x`, §2.3) and the `e2e/valid/generic_curried.fln` fixture in §6
+are **not** part of 0.1.1. G-T06 settled the body-vs-signature type-parameter
+count check as `SignatureTypeParamMismatch` (a curried body line cannot write
+type parameters), and G-T12 verified that qualified generic args (`m.id[int]`)
+are not parsed; therefore no source syntax reaches `PartialApply` on a
+mangled instance in 0.1.1. Lower's shared `func_ids` table covers that path
+when curried generics land on a later board. This decision supersedes the
+D9 example and the §6 `generic_curried.fln` valid-fixture row without editing
+them: `tests/resolver/invalid/generic_curried_mismatch.fln` pins the
+diagnostic (`curried signature `id` declares 1 type parameter — curried body
+lines cannot write type parameters (0.1.1 limitation)`), and
+`tests/parser/valid/generic_curried.fln` pins the signature-line parse only.
+
 ---
 
 ## 2. Language design

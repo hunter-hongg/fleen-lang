@@ -1,0 +1,4 @@
+// 0.1.1 G-T15 / PLAN §6: nested generic calls with distinct instantiations.
+func id<T>(x: T): T = x
+func wrap<T>(x: T): [T] = [id(clone x)]
+func main() { xs = wrap(7); print(xs[0] as string); }

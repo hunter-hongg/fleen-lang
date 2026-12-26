@@ -1,0 +1,10 @@
+// 0.1.1 G-T15 / PLAN §6 (D6): the same generic scheme instantiated once with
+// a Copy type (no move) and once with an owned type (explicit move).
+func id<T>(x: T): T = x
+
+func main() {
+    print(id(42) as string);
+    print(id[int](7) as string);
+    s = "hi";
+    print(id(move s));
+}

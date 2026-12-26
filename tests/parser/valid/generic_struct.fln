@@ -1,0 +1,2 @@
+// 0.1.1 G-T15 / PLAN §6: parameterized struct declaration.
+struct Pair<A, B> { first: A, second: B, }

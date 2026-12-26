@@ -1,0 +1,3 @@
+// 0.1.1 G-T15 / PLAN §6: explicit `[...]` type arguments.
+func id<T>(x: T): T = x
+func main() { g = id[int]; print(g(9) as string); }

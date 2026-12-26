@@ -1,0 +1,4 @@
+// 0.1.1 G-T15 / PLAN §6: declaration-local type-parameter scope.
+struct Pair<A, B> { first: A, second: B }
+func fst<A, B>(p: Pair[A, B]): A = p.first
+func main() { p = Pair[int, bool] { first: 1, second: true }; print(fst(p) as string); }

@@ -1,0 +1,4 @@
+// 0.1.1 G-T15 / PLAN §6: curried signature with type parameters parses;
+// D13 defers two-part curried generic bodies (resolver rejects them).
+#feature curry
+id<T> : T -> T

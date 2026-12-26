@@ -4662,19 +4662,10 @@ fn gt12_monomorphized_func_ids_resolve_load_func_call_and_global_init() {
     // ordinary `func_ids` table by `LowerCtx::new`, so direct `Call`,
     // `LoadFunc` (values), and flat global-init `Call` / `LoadFunc` all
     // resolve through their concrete FuncId with no new MIR instructions.
-    let src = r#"
-func id<T>(x: T): T = x
-const V = id[int](42);
-const F = id[int];
-func main() {
-    print(V as string);
-    print(F(7) as string);
-    g = id[string];
-    s = "hi";
-    print(g(move s));
-}
-"#;
-    let mir = lower_src(src);
+    // Same program as the e2e fixture `tests/e2e/valid/generic_lower.fln`.
+    let src = std::fs::read_to_string("../tests/e2e/valid/generic_lower.fln")
+        .expect("read generic_lower.fln");
+    let mir = lower_src(&src);
     let fid_int = find_func(&mir, "id<int>").func_id;
     let fid_string = find_func(&mir, "id<string>").func_id;
     assert!(
