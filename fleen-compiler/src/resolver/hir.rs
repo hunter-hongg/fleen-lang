@@ -360,7 +360,8 @@ pub enum ExprHir {
     Select(ExprSelectHir),
     /// Struct literal: `Name { field: expr, ... }` (0.0.3 V02) or
     /// `Name[Type, ...] { field: expr, ... }` (0.1.1 G-T09/D4). Type arguments
-    /// are `ast::Type` resolved by typeck under the declaration's scope;
+    /// are `ast::Type` resolved by typeck under the active type-parameter
+    /// scope (the enclosing declaration's parameters at the use site);
     /// initializers keep source order and the field-set rules are typeck's.
     StructLit {
         name: String,

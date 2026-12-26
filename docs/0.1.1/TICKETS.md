@@ -495,10 +495,25 @@
 >   / `typeck_struct_lit` cover D4/D6: `Pair[int, bool]` copies without
 >   `move`, `Pair[string, int]` requires `move`, and `Pair[channel<int>,
 >   string] { … }` reports `ChannelNotStorable`.
-> - Probes: `tests/e2e/valid/generic_struct_lit.fln` (stdout `42 / age / 7 /
+> - Probes: `tests/e2e/valid/generic_struct_lit.fln` (stdout `43 / age / 7 /
 >   hi`), `generic_struct_lit_{bare,too_many,storable}.fln` (invalid),
->   `parse_parameterized_struct_literal`, and the four `gt09_*` unit tests
+>   `parse_parameterized_struct_literal`, and the five `gt09_*` unit tests
 >   in `fleen-compiler/src/typeck/tests.rs`.
+
+> **Review fold (G-T09 two-axis review, 2026-12-26):**
+> - `typeck_assign_field` now accepts `Type::StructApp` and substitutes the
+>   use-site arguments into the field type, matching `typeck_field` and
+>   SPEC §14 / DESIGN §9.4 (`p.first = 43` works, `p.first = "hi"` reports
+>   `AssignTypeMismatch`; `gt09_struct_app_field_write_uses_substituted_type`).
+> - `typeck_struct_lit` calls `build_struct_app` instead of duplicating arity,
+>   conversion, storable seals and `StructInfo` construction.
+> - Doc fixes: `resolver/hir.rs` now says type args resolve under the active
+>   use-site type-parameter scope; `parser/expr.rs` `unreachable!` carries a
+>   SPEC §4 comment.
+> - Known board-wide gap, not a G-T09 regression: `Pair[T, int]` inside a
+>   generic definition body still carries `Param` into TypedHir. D5's hard
+>   invariant (no `Param` / `Var` after monomorphization) is enforced in
+>   G-T11.
 
 ### G-T10 — Typeck: ownership verdicts on monomorphized instances
 

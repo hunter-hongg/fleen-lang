@@ -8,6 +8,7 @@ struct Pair<A, B> {
 
 func main() {
     q = Pair[int, string] { first: 42, second: "age" };
+    q.first = 43;
     print(q.first as string);
     print(q.second);
 

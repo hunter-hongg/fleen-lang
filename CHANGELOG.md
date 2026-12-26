@@ -101,6 +101,13 @@
   copies, `Pair[string, int]` needs `move`), with unit tests and
   `tests/e2e/valid/generic_struct_lit.fln` plus three invalid fixtures.
 
+#### G-T09 review fold
+- `typeck_assign_field` accepts `Type::StructApp` with substituted field
+  types, so `p.first = 43` works and `p.first = "hi"` reports
+  `AssignTypeMismatch` (`gt09_struct_app_field_write_uses_substituted_type`).
+- `typeck_struct_lit` shares `build_struct_app` for arity, conversion,
+  storable seals and `StructInfo` construction.
+
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
 > **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0

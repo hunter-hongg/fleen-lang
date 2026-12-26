@@ -5818,3 +5818,23 @@ fn gt09_struct_lit_rejects_mismatched_field_and_non_storable_slot() {
         "expected ChannelNotStorable, got {errs:?}"
     );
 }
+
+#[test]
+fn gt09_struct_app_field_write_uses_substituted_type() {
+    compile_ok(
+        "struct Pair<A, B> { first: A, second: B } \
+         func main() { p = Pair[int, string] { first: 42, second: \"age\" }; p.first = 7; }",
+    );
+    let errs = compile_err(
+        "struct Pair<A, B> { first: A, second: B } \
+         func main() { p = Pair[int, string] { first: 42, second: \"age\" }; p.first = \"hi\"; }",
+    );
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::AssignTypeMismatch { expected, found }
+                if *expected == Type::Int && *found == Type::String
+        )),
+        "expected AssignTypeMismatch(Int, String), got {errs:?}"
+    );
+}

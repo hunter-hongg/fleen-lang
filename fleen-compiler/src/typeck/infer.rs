@@ -6579,29 +6579,15 @@ impl TypeChecker {
                 field_skeleton,
             }))
         } else {
-            if !self.check_type_app_arity(&name, entry.type_params.len(), type_args.len(), span) {
+            // One construction path for every `StructApp` use: arity check,
+            // argument conversion, D6 storable seal on substituted fields and
+            // `StructInfo` assembly are shared with `convert_type`'s
+            // `Pair[int, string]` type annotation.
+            let ty = self.build_struct_app(sid, &name, &type_args, span);
+            if matches!(ty, Type::Unsupported(_)) {
                 return Err(());
             }
-            let conv_args: Vec<Type> = type_args
-                .iter()
-                .map(|ty| self.convert_type(ty, span))
-                .collect();
-            // D6: re-run the storable seal on the substituted fields so no
-            // instance can put a `ptr` / `Future` / `channel` in a slot.
-            for skel in &field_skeleton {
-                let sub = substitute_params(skel, &conv_args);
-                self.check_payload_storable(&sub, span);
-            }
-            Type::StructApp(
-                Box::new(StructInfo {
-                    id: sid,
-                    name: name.clone().into_boxed_str(),
-                    copy: entry.copy,
-                    type_param_count: entry.type_params.len(),
-                    field_skeleton,
-                }),
-                conv_args,
-            )
+            ty
         };
         let declared: Vec<(String, Type)> = match &struct_ty {
             Type::StructApp(_, args) => entry
@@ -6747,8 +6733,12 @@ impl TypeChecker {
             field,
         } = place;
         let obj_ty = self.lookup_type(&obj_name, span)?;
-        let info = match obj_ty {
-            Type::Struct(info) => info,
+        // 0.1.1 G-T09 (D4): a parameterized struct binding (`Pair<int,
+        // string>`) is a legal field-write target too — mirror `typeck_field`'s
+        // use-site substitution so reads and writes agree on the field type.
+        let (info, app_args) = match obj_ty {
+            Type::Struct(info) => (info, None),
+            Type::StructApp(info, args) => (info, Some(args)),
             other => {
                 self.add_error(
                     TypeckErrorKind::InvalidOperand {
@@ -6767,7 +6757,10 @@ impl TypeChecker {
             self.add_error(TypeckErrorKind::UnknownField { struct_name, field }, span);
             return Err(());
         };
-        let field_ty = entry.fields[idx].1.clone();
+        let field_ty = match app_args {
+            Some(args) => substitute_params(&entry.fields[idx].1, &args),
+            None => entry.fields[idx].1.clone(),
+        };
 
         // 0.0.4 T03 (D5): a field write mutates the global's storage in
         // place. `global_ids` is exact — a local shadow has its own id.

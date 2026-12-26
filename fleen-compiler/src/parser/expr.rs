@@ -299,6 +299,8 @@ impl Parser {
                     && self.allow_struct_lit
                     && let Some(type_args) = self.try_parse_struct_lit_type_args()
                 {
+                    // The `if` guard above already matched `Expr::Ident`, so
+                    // no other expression shape can reach this branch.
                     let Expr::Ident(name, name_span) = expr else {
                         unreachable!("matched an Ident base above")
                     };
