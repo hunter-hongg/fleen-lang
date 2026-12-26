@@ -1197,15 +1197,22 @@ impl Resolver {
             });
         }
 
-        let (params, body) = {
+        let (params, body, ret_type) = {
             debug_assert!(
                 self.type_param_scope.is_empty(),
                 "type-parameter scope must be empty outside payload resolution"
             );
             self.type_param_scope = func_params.clone();
             let out = self.resolve_function_body(func.params, func.body);
+            // The return type must also be resolved under the type-parameter
+            // scope so a bare `T` (e.g. `func id<T>(x: T): T`) resolves to
+            // the declaration's parameter, not to a module item named `T`.
+            let ret_type = func
+                .ret_type
+                .as_ref()
+                .map(|ty| self.resolve_type(ty, func.span));
             self.type_param_scope.clear();
-            out
+            (out.0, out.1, ret_type)
         };
 
         let hir_id = self.next_hir_id();
@@ -1234,7 +1241,7 @@ impl Resolver {
         Ok(FuncDeclHir {
             name: hir_name,
             params,
-            ret_type: func.ret_type.map(|ty| self.resolve_type(&ty, func.span)),
+            ret_type,
             body,
             hir_id,
             span: func.span,

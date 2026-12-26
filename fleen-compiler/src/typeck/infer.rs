@@ -24,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 /// [`TypeChecker::collect_structs`]: names registered, copy-ness computed
 /// in dependency order (against the raw AST field types), then converted
 /// field types filled in.
+#[derive(Debug, Clone)]
 struct StructEntry {
     name: String,
     /// Declared fields in declaration order, with converted types.
@@ -759,6 +760,12 @@ pub struct TypeChecker {
     /// Counter for generating unique binding IDs.
     /// Function signatures collected in forward pass.
     func_signatures: HashMap<String, (Vec<Type>, Type)>,
+    /// 0.1.1 G-T07: scheme signatures of generic functions — name →
+    /// (type-param count, param types with `Param(i)` placeholders, return
+    /// type). Non-generic functions keep only the concrete table above and
+    /// never appear here, so the one-name-to-one-entity shape of
+    /// `func_signatures` is unchanged for the monomorphic path (D5).
+    func_schemes: HashMap<String, (usize, Vec<Type>, Type)>,
     /// Names of user-declared functions, used to distinguish shadowed
     /// builtins (`print`, `Ok`, `Err`) from the real builtins.
     user_func_names: HashSet<String>,
@@ -926,6 +933,7 @@ impl TypeChecker {
             scopes: ScopeStack::new(),
             errors: Vec::new(),
             func_signatures: HashMap::new(),
+            func_schemes: HashMap::new(),
             user_func_names: HashSet::new(),
             fn_ret_stack: Vec::new(),
             fn_async_stack: Vec::new(),
@@ -1143,12 +1151,13 @@ impl TypeChecker {
                 Type::Map(Box::new(key_ty), Box::new(value_ty))
             }
             ast::Type::Named { name, args, .. } => {
-                // 0.0.7 T03/D1: a bare name equal to a declaration-local type
-                // parameter (the `T` of `enum Option<T>`) becomes `Param(i)`
-                // by declaration order. The scope is active only inside one
-                // enum's payload conversion; a parameter applied to type
-                // arguments is an arity error (parameters are not themselves
-                // parameterizable).
+                // 0.1.1 G-T06/G-T07 (D1/D4): a name equal to the active
+                // declaration's type parameters (the `T` of `enum Option<T>`,
+                // of a struct's fields, or of a generic function's signature)
+                // becomes `Param(i)` by declaration order. The scope is active
+                // only around one declaration's conversion; a parameter applied
+                // to type arguments is an arity error (parameters are not
+                // themselves parameterizable).
                 if let Some(i) = self.enums.param_scope.iter().position(|p| p == name) {
                     if !args.is_empty() {
                         self.add_error(
@@ -1162,34 +1171,49 @@ impl TypeChecker {
                     }
                     return Type::Param(i);
                 }
-                // 0.0.7 T04/D1: a fully applied parameterized enum —
-                // `Option<int>`. Arity is checked against the declaration
-                // (too few → `TypeConstructorNeedsArgs`, too many →
-                // `ArityMismatch`); only enums take type arguments.
+                // 0.0.7 T04/D1 (enums) and 0.1.1 G-T07/D4 (structs): a fully
+                // applied parameterized type — `Option<int>` / `Pair<int,
+                // string>`. Arity is checked against the declaration (too few
+                // → `TypeConstructorNeedsArgs`, too many → `ArityMismatch`).
                 if !args.is_empty() {
                     if let Some(&id) = self.enums.by_name.get(name) {
                         return self.build_enum_app(id, name, args, span);
                     }
-                    if self.struct_by_name.contains_key(name) {
-                        self.add_error(
-                            TypeckErrorKind::ArityMismatch {
-                                expected: 0,
-                                found: args.len(),
-                            },
-                            span,
-                        );
-                    } else {
-                        self.add_error(TypeckErrorKind::UnknownType { name: name.clone() }, span);
+                    if let Some(&id) = self.struct_by_name.get(name) {
+                        return self.build_struct_app(id, name, args, span);
                     }
+                    self.add_error(TypeckErrorKind::UnknownType { name: name.clone() }, span);
                     return Type::Unsupported(name.clone());
                 }
                 if let Some(&id) = self.struct_by_name.get(name) {
                     let entry = &self.structs[id.0 as usize];
-                    Type::Struct(Box::new(StructInfo {
-                        id,
-                        name: entry.name.clone().into_boxed_str(),
-                        copy: entry.copy,
-                    }))
+                    // 0.1.1 G-T07 (D4): a bare name is a type only when the
+                    // struct is monomorphic. A parameterized struct's bare
+                    // mention needs its arguments (`Pair<int, string>` — the
+                    // applied type below); a bare `Pair` is not a type.
+                    if entry.type_params.is_empty() {
+                        Type::Struct(Box::new(StructInfo {
+                            id,
+                            name: entry.name.clone().into_boxed_str(),
+                            copy: entry.copy,
+                            type_param_count: 0,
+                            field_skeleton: entry
+                                .fields
+                                .iter()
+                                .map(|(_, ty, _)| ty.clone())
+                                .collect(),
+                        }))
+                    } else {
+                        self.add_error(
+                            TypeckErrorKind::TypeConstructorNeedsArgs {
+                                name: name.clone(),
+                                expected: entry.type_params.len(),
+                                found: 0,
+                            },
+                            span,
+                        );
+                        Type::Unsupported(name.clone())
+                    }
                 } else if let Some(&id) = self.enums.by_name.get(name) {
                     // 0.0.7 D1: a bare parameterized enum is not a type — a
                     // monomorphic one keeps `Type::Enum`.
@@ -1281,6 +1305,78 @@ impl TypeChecker {
             }
         }
         Type::App(Box::new(info), conv_args)
+    }
+
+    /// Build `Type::StructApp` for a fully applied parameterized struct use
+    /// site (0.1.1 G-T07/D4): `Pair<int, string>`. The same arity discipline
+    /// as `build_enum_app` (too few → `TypeConstructorNeedsArgs`, too many →
+    /// `ArityMismatch`), plus the D6 storable seal re-run on the substituted
+    /// field skeletons — a `Pair[Future<int>, string]` field is rejected
+    /// exactly like a bare `Future` field, because the declaration-level
+    /// walk sees only `Param` placeholders and cannot decide what an
+    /// argument lands in them.
+    fn build_struct_app(
+        &mut self,
+        id: StructId,
+        name: &str,
+        args: &[ast::Type],
+        span: Span,
+    ) -> Type {
+        // Snapshot the entry up front: the arity / argument / D6 phases below
+        // all need the immutable view, and the phases that add errors hold
+        // `&mut self` for their duration, so one local copy is cleaner than
+        // re-borrowing `self.structs` after each one.
+        let expected = self.structs[id.0 as usize].type_params.len();
+        if args.len() < expected {
+            self.add_error(
+                TypeckErrorKind::TypeConstructorNeedsArgs {
+                    name: name.to_string(),
+                    expected,
+                    found: args.len(),
+                },
+                span,
+            );
+            return Type::Unsupported(name.to_string());
+        }
+        if args.len() > expected {
+            self.add_error(
+                TypeckErrorKind::ArityMismatch {
+                    expected,
+                    found: args.len(),
+                },
+                span,
+            );
+            return Type::Unsupported(name.to_string());
+        }
+        let conv_args: Vec<Type> = args.iter().map(|a| self.convert_type(a, span)).collect();
+        // D6: the substituted fields are the concrete slots; re-run the same
+        // storable seal the declaration-level field walk applies. The snapshot
+        // is taken after the argument-conversion phase (which needs `&mut
+        // self`) and before the error-reporting phase (which does too), so
+        // the two `&self`-free phases are separated by one `&self` borrow.
+        let entry_snapshot = self.structs[id.0 as usize].clone();
+        for f in &entry_snapshot.fields {
+            let sub = substitute_params(&f.1, &conv_args);
+            if sub.contains_channel() {
+                self.add_error(TypeckErrorKind::ChannelNotStorable, span);
+            } else if sub.contains_future() {
+                self.add_error(TypeckErrorKind::FutureNotStorable, span);
+            } else if sub.contains_ptr() {
+                self.add_error(TypeckErrorKind::PtrNotStorable, span);
+            }
+        }
+        let info = StructInfo {
+            id,
+            name: entry_snapshot.name.into_boxed_str(),
+            copy: entry_snapshot.copy,
+            type_param_count: expected,
+            field_skeleton: entry_snapshot
+                .fields
+                .iter()
+                .map(|(_, ty, _)| ty.clone())
+                .collect(),
+        };
+        Type::StructApp(Box::new(info), conv_args)
     }
 
     /// Re-run the storable rules on one substituted payload (0.0.7 T04).
@@ -1464,7 +1560,7 @@ impl TypeChecker {
                 fields: Vec::new(),
                 copy: false,
                 decl_span: decl.span,
-                type_params: Vec::new(),
+                type_params: decl.type_params.clone(),
             });
             raw.push(
                 decl.fields
@@ -1921,6 +2017,19 @@ impl TypeChecker {
     fn collect_func_signatures(&mut self, hir: &Hir) {
         for item in &hir.items {
             if let HirItem::Decl(DeclHir::Func(func)) = item {
+                // 0.1.1 G-T07 (D5): a generic function's signature is a
+                // *scheme* — the parameter/return types carry the declaration's
+                // own `Param(i)` placeholders, and the arity (the type-param
+                // count) is recorded alongside it. The concrete `Vec<Type>`
+                // signature table keeps the same shape for every caller: the
+                // monomorphic entries are unchanged, and a generic entry's
+                // scheme types are the substitution source the call site (and
+                // later the G-T11 monomorphization pass) consumes.
+                let has_scheme = !func.type_params.is_empty();
+                if has_scheme {
+                    debug_assert!(self.enums.param_scope.is_empty());
+                    self.enums.param_scope = func.type_params.clone();
+                }
                 let param_types: Vec<Type> = func
                     .params
                     .iter()
@@ -1929,11 +2038,22 @@ impl TypeChecker {
                 let ret_type = func
                     .ret_type
                     .as_ref()
-                    .map(|t| {
-                        let span = func.span;
-                        self.convert_type(t, span)
-                    })
+                    .map(|t| self.convert_type(t, func.span))
                     .unwrap_or(Type::Unit);
+                if has_scheme {
+                    self.enums.param_scope.clear();
+                    // An async caller sees `Future<T>` — the same wrap the
+                    // concrete signature applies below.
+                    let scheme_ret = if func.is_async {
+                        Type::Future(Box::new(ret_type.clone()))
+                    } else {
+                        ret_type.clone()
+                    };
+                    self.func_schemes.insert(
+                        func.name.clone(),
+                        (func.type_params.len(), param_types.clone(), scheme_ret),
+                    );
+                }
                 // F1: an async fn's *caller* sees `Future<T>` (the body still
                 // returns `T`), so its call-site signature is wrapped here.
                 let ret_type = if func.is_async {
@@ -2182,6 +2302,19 @@ impl TypeChecker {
 
         // Add parameters to scope
         let mut typed_params = Vec::new();
+        // 0.1.1 G-T07 (D5): a generic function's parameter types and return
+        // type are converted under the declaration's own type-parameter
+        // scope — a bare `T` becomes `Param(i)` by declaration order (the
+        // same single-setter discipline as a struct's fields, G-T06).
+        let has_scheme = !func.type_params.is_empty();
+        let scheme_scope: Vec<String> = if has_scheme {
+            debug_assert!(self.enums.param_scope.is_empty());
+            let scope = func.type_params.clone();
+            self.enums.param_scope = scope.clone();
+            scope
+        } else {
+            Vec::new()
+        };
         for param in &func.params {
             // Keep the resolver's binding_id so that TypedParamHir, body
             // identifier uses, and slot allocation in `lower` all refer to
@@ -2240,6 +2373,9 @@ impl TypeChecker {
             .ret_type
             .as_ref()
             .map(|t| self.convert_type(t, func.span));
+        if has_scheme {
+            self.enums.param_scope.clear();
+        }
 
         // The declared return type drives both the `expected` thread into the
         // body (Ok/Err constructors) and the `?` legality check, which needs
@@ -2255,8 +2391,22 @@ impl TypeChecker {
         // declaration included) blocks the enclosing loop context — the
         // body starts with no loop open, so a `break` binds only to loops
         // of the function it lexically belongs to.
-        let body_result =
-            self.with_loop_depth(0, |s| s.typeck_func_body(&func.body, ret_ty.as_ref()));
+        let body_result = self.with_loop_depth(0, |s| {
+            // The scheme scope stays installed around the body: every
+            // `Param(i)` the body's type positions produce is a
+            // substitution source for G-T11's monomorphization pass, and a
+            // bare `T` in a body annotation resolves against the same
+            // declaration order (D5).
+            if !scheme_scope.is_empty() {
+                s.enums.param_scope = scheme_scope.clone();
+            }
+            let r = s.typeck_func_body(&func.body, ret_ty.as_ref());
+            // Single-setter discipline: the scope is cleared before the
+            // result propagates, so a later declaration's conversion never
+            // sees a stale scope.
+            s.enums.param_scope.clear();
+            r
+        });
         self.fn_ret_stack.pop();
         // Pop before `?`: errors are collected, so a leaked flag would
         // misclassify every later function.
@@ -2271,10 +2421,7 @@ impl TypeChecker {
         Ok(TypedFuncDeclHir {
             name: func.name,
             params: typed_params,
-            ret_type: func.ret_type.clone().map(|t| {
-                let span = func.span;
-                self.convert_type(&t, span)
-            }),
+            ret_type: ret_ty,
             body: typed_body,
             hir_id: func.hir_id,
             span: func.span,
@@ -5539,18 +5686,65 @@ impl TypeChecker {
     /// `v = m[k]?;` propagates the missing-key error when the enclosing
     /// function returns `Result<_, string>`.
     /// 0.1.1 G-T06: type-check a `base[type_args]` generic call suffix.
+    /// Type check a `base[type_args]` generic call or value (0.1.1 G-T07/D2/D3/D7).
+    ///
+    /// The G-T06 placeholder treated the node as opaque (base type passes
+    /// through). Now:
+    /// - arity: the explicit `[...]` list must match the scheme's type-param
+    ///   count (`GenericArgArityMismatch`, D3); a bare value's type is the
+    ///   instantiated function type (the G-T11 pass produces the concrete
+    ///   instance, so G-T12's `LoadFunc` / `PartialApply` resolve through it).
+    /// - the concrete argument tuple is recorded on the typed node so the
+    ///   monomorphization pass can instantiate it; no `Param` / `Var` leaks
+    ///   into TypedHir (the hard invariant).
     fn typeck_generic_args(&mut self, g: ExprGenericArgsHir) -> Result<TypedExprHir, ()> {
         let base_typed = self.typeck_expr(*g.base, None)?;
-        // Convert the resolver-resolved `ast::Type` arguments to `typed_hir::Type`.
+        let base_name = match &base_typed {
+            TypedExprHir::Ident { name, .. } => name.clone(),
+            _ => String::new(),
+        };
+        // 0.1.1 G-T07 (D3): arity check against the scheme. A non-generic
+        // base (no scheme entry) keeps the G-T06 behavior — the type args
+        // are recorded but not checked here, because the resolver has
+        // already rejected a bare generic name in value position (D7).
+        let arity_ok = self
+            .func_schemes
+            .get(&base_name)
+            .is_none_or(|(arity, _, _)| g.type_args.len() == *arity);
+        if self.func_schemes.contains_key(&base_name) && !arity_ok {
+            self.add_error(
+                TypeckErrorKind::GenericArgArityMismatch {
+                    name: base_name.clone(),
+                    expected: self.func_schemes[&base_name].0,
+                    found: g.type_args.len(),
+                },
+                g.span,
+            );
+        }
+        // Convert the type arguments (always — the typed node carries them
+        // even on the error path so the tree stays well-formed).
         let type_args: Vec<Type> = g
             .type_args
             .iter()
             .map(|ty| self.convert_type(ty, g.span))
             .collect();
+        // The instantiated value's type: the scheme's return with the
+        // concrete arguments substituted. For a non-generic base or an arity
+        // error, fall back to the base's own type (the G-T06 behavior) so a
+        // malformed node never poisons the typed tree.
+        let ty = if arity_ok {
+            self.func_schemes
+                .get(&base_name)
+                .map(|(_, _, ret)| substitute_params(ret, &type_args))
+                .unwrap_or_else(|| base_typed.ty())
+        } else {
+            base_typed.ty()
+        };
         Ok(TypedExprHir::GenericArgs(Box::new(
             TypedExprGenericArgsHir {
                 base: base_typed,
                 type_args,
+                ty,
                 span: g.span,
             },
         )))
@@ -6186,6 +6380,12 @@ impl TypeChecker {
             id: sid,
             name: name.clone().into_boxed_str(),
             copy: self.structs[sid.0 as usize].copy,
+            type_param_count: 0,
+            field_skeleton: self.structs[sid.0 as usize]
+                .fields
+                .iter()
+                .map(|(_, ty, _)| ty.clone())
+                .collect(),
         }));
 
         // No unknown fields.

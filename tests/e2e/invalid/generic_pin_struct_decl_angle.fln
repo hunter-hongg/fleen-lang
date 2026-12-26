@@ -1,7 +1,7 @@
 // 0.1.1 D12 pin (G-T03): `struct S<A> { ... }` is rejected at the merge-base —
 // `expected `{`` after the struct name (G-T05 parses the declaration head, D1).
-// The fixture is updated in place: the head now parses, and the body field
-// type fails in typeck until G-T06 lands type-parameter scope.
+// G-T07 (D4) lands the type-parameter scope: the field type `A` now resolves
+// to `Param(0)`, typeck passes, and the program fails at codegen (no `main`).
 struct S<A> {
     x: A,
 }

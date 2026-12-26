@@ -1,6 +1,8 @@
 // 0.1.1 D12 pin (G-T03): `func f<T>(...)` is rejected at the merge-base —
 // `expected `(`` after the function name, because the `<` of a declaration
 // head has no production until G-T05 (D1). G-T05 parses the declaration
-// head, so the fixture is updated in place: the program now parses, and it
-// fails in typeck until G-T06 lands type-parameter scope.
+// head and updates the fixture in place: the program now parses.
+// G-T07 (D5) lands type-parameter scope for functions: the signature types
+// resolve to `Param(i)`, typeck passes, and the program now fails at
+// codegen (no `main`).
 func id<T>(x: T): T = x

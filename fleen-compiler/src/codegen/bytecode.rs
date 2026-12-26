@@ -192,6 +192,9 @@ impl FieldTypeTag {
             Type::Box(_) => FieldTypeTag::Box,
             Type::Ref(_) => FieldTypeTag::Ref,
             Type::Struct(_) => FieldTypeTag::Struct,
+            // 0.1.1 G-T07 (D4): a fully applied struct keeps the struct tag —
+            // the runtime representation is identical to the bare form.
+            Type::StructApp(_, _) => FieldTypeTag::Struct,
             Type::Enum(_) => FieldTypeTag::Enum,
             // 0.0.7 T04/D8: a fully applied enum keeps the enum tag — the
             // runtime representation is identical to the bare form.
@@ -212,12 +215,6 @@ impl FieldTypeTag {
                 debug_assert!(false, "future/channel/ptr cannot be a storable field type");
                 FieldTypeTag::Unit
             }
-            // 0.0.11 T03: a `map[K, V]` in a struct field / enum payload is
-            // rejected by typeck (`MapKeyNotComparable` / the storable
-            // discipline reach every slot a `FieldTypeTag` is written for),
-            // so this arm is a total-match guard only — `Unit` is the same
-            // honest "a slot exists here" placeholder the non-storable types
-            // use. The format's Map tag lands with T05 (the `NewMap` opcode).
             Type::Map(_, _) => FieldTypeTag::Map,
             // 0.1.0 board A (A-T11): a tuple field is legal — the runtime
             // value is a container whose elements travel by value, and the

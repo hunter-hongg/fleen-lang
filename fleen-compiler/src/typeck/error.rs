@@ -240,6 +240,17 @@ pub enum TypeckErrorKind {
     /// `T<int>` is not a type). Reported instead of the generic
     /// `ArityMismatch` so the message can say what a parameter actually is.
     TypeParameterTakesNoArgs { name: String, found: usize },
+    /// 0.1.1 G-T07 (D3): a generic call or value spelled explicit
+    /// type arguments that the scheme does not declare — `id[int, string]`
+    /// over `func id<T>(…)`, or `Pair<int>` over `struct Pair<A, B>`. Carries
+    /// the scheme name so the fix is actionable ("the scheme declares N
+    /// parameters"); distinct from the call-argument `ArityMismatch` which
+    /// counts *value* arguments.
+    GenericArgArityMismatch {
+        name: String,
+        expected: usize,
+        found: usize,
+    },
     /// Two struct declarations share one name.
     DuplicateStructName { name: String },
     // ---- 0.0.3 V03: array error family ----
@@ -926,6 +937,16 @@ impl TypeckErrorKind {
                     "type parameter `{name}` takes no type arguments, found {found} — \
                      help: `{name}` is a placeholder declared by the enum, not a type \
                      constructor; name the parameter itself"
+                )
+            }
+            TypeckErrorKind::GenericArgArityMismatch {
+                name,
+                expected,
+                found,
+            } => {
+                write!(
+                    f,
+                    "generic `{name}` declares {expected} type parameter(s), found {found} — \n                     help: supply the full explicit type argument list, e.g. `{name}[…]`"
                 )
             }
             TypeckErrorKind::DuplicateStructName { name } => {

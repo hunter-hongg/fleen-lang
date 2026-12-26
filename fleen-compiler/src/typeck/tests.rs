@@ -993,11 +993,15 @@ fn is_copy_exhaustive() {
         id: StructId(0),
         name: "Copy".into(),
         copy: true,
+        type_param_count: 0,
+        field_skeleton: Vec::new(),
     }));
     let owned_info = Type::Struct(Box::new(StructInfo {
         id: StructId(1),
         name: "Owned".into(),
         copy: false,
+        type_param_count: 0,
+        field_skeleton: Vec::new(),
     }));
     assert!(copy_info.is_copy());
     assert!(!copy_info.is_owned());
@@ -4067,6 +4071,8 @@ fn map_is_copy_exhaustive_matrix() {
         id: StructId(0),
         name: "S".into(),
         copy: false,
+        type_param_count: 0,
+        field_skeleton: Vec::new(),
     }));
     assert!(!map_ty(Type::String, s).is_copy());
     // an enum value inside a whitelist key

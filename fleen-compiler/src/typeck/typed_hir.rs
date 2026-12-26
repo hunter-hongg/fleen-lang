@@ -47,11 +47,29 @@ pub struct EnumInfo {
 /// without access to the struct table; `copy` is the cached D2 verdict
 /// (a struct is Copy iff every field is Copy) so the pure `Type::is_copy`
 /// stays total. Built once by the struct-table pass, in dependency order.
+/// 0.1.1 G-T07 (D4): the two 0.1.0 additions carry a struct's type
+/// parameters through `Type` without growing the struct table —
+/// `type_param_count` (0 for a monomorphic struct, which never appears as
+/// [`Type::StructApp`]) and `field_skeleton`, the declaration's field
+/// types with each type parameter as a [`Type::Param(i)`](Type::Param)
+/// placeholder (mirroring `EnumInfo.payloads`). `Type::is_copy` /
+/// `is_owned` on a `StructApp` substitute the use-site arguments into the
+/// skeleton and re-run the rule (D4), exactly as `EnumInfo`'s payloads
+/// drive `app_is_copy` (0.0.7 D2).
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructInfo {
     pub id: StructId,
     pub name: Box<str>,
     pub copy: bool,
+    /// Number of declaration-local type parameters (0.1.1 G-T07/D4).
+    pub type_param_count: usize,
+    /// Per-field type skeleton in declaration order (0.1.1 G-T07/D4): the
+    /// declaration's own field types with each type parameter represented
+    /// by [`Type::Param(i)`](Type::Param). `Type::is_copy` / `is_owned` on
+    /// a [`Type::StructApp`] substitute the use-site arguments into these
+    /// skeletons and re-run the rule (D4); for a monomorphic struct the
+    /// skeletons are simply the concrete field types.
+    pub field_skeleton: Vec<Type>,
 }
 
 /// A type in the Fleen type system (0.0.2).
@@ -91,12 +109,20 @@ pub enum Type {
     /// `EnumInfo` carries the same `EnumId` as the bare form, so lowering
     /// and codegen treat both alike.
     App(Box<EnumInfo>, Vec<Type>),
+    /// A fully applied parameterized struct type (0.1.1 G-T07/D4):
+    /// `Pair<int, string>` is `StructApp(pair_info, [Int, String])`. The
+    /// argument count always equals the declaration's `type_param_count`
+    /// (checked at every application); a bare `Type::Struct` names a
+    /// monomorphic struct only. `StructApp` shares the `StructInfo`'s
+    /// `StructId` with the bare form, so lowering and codegen resolve the
+    /// declaration table entry identically.
+    StructApp(Box<StructInfo>, Vec<Type>),
     /// A declaration-local type parameter (0.0.7 T04/D1): the `T` of
     /// `enum Option<T> { Some(T) }`, identified by declaration order.
     /// Deliberately distinct from [`Type::Var(u32)`](Type::Var) (schematic
     /// std intrinsic variables). Appears only inside `EnumInfo.payloads`
     /// skeletons; use-site substitution removes every `Param` before a type
-    /// reaches lowering or codegen.
+    /// reaches lowering or codegen (the 0.1.1 G-T11 hard invariant).
     Param(usize),
     /// `Range` — builtin iterable type (0.0.3 V04). Constructed via std
     /// (`range`/`range_from`); iterates `start..end` (end-exclusive). Copy.
@@ -166,6 +192,11 @@ impl Type {
             // skeleton is inspected (error rendering, tests); use-site
             // substitution removes it before codegen.
             Type::Param(i) => format!("?P{}", i),
+            Type::StructApp(info, args) => format!(
+                "{}<{}>",
+                info.name,
+                args.iter().map(|a| a.name()).collect::<Vec<_>>().join(", ")
+            ),
             Type::Range => "Range".to_string(),
             Type::Future(inner) => format!("Future<{}>", inner.name()),
             Type::Channel(inner) => format!("channel<{}>", inner.name()),
@@ -232,6 +263,14 @@ impl Type {
             Type::Ptr(inner) => format!("ptr<{}>", inner.name_with(true)),
             Type::Map(k, v) => format!("map[{}, {}]", k.name_with(true), v.name_with(true)),
             Type::App(info, args) => format!(
+                "{}<{}>",
+                info.name,
+                args.iter()
+                    .map(|a| a.name_with(true))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Type::StructApp(info, args) => format!(
                 "{}<{}>",
                 info.name,
                 args.iter()
@@ -350,6 +389,10 @@ impl Type {
             // use-site arguments — substitute them into the declaration's
             // payload skeletons and re-run the rule.
             Type::App(info, args) => app_is_copy(info, args),
+            // 0.1.1 G-T07 (D4): a struct's Copy verdict is argument-dependent
+            // — substitute the use-site arguments into the field skeleton and
+            // re-run the struct rule (`Pair<int, bool>` is Copy, `Pair[string, int]` is owned).
+            Type::StructApp(info, args) => struct_app_is_copy(info, args),
             // 0.0.7 T04: a declaration-local parameter is only inspected
             // inside a payload skeleton; real verdicts come from
             // argument-substituted types. Conservative owned keeps the
@@ -400,6 +443,7 @@ impl Type {
             // Copy under argument substitution (`Option<string>` is owned
             // while `Option<int>` is Copy).
             Type::App(info, args) => !app_is_copy(info, args),
+            Type::StructApp(info, args) => !struct_app_is_copy(info, args),
             // 0.0.11 T03 D2: a map owns its table (`insert` / `remove` are
             // functional and return a NEW map), so it is always an owned,
             // move-only value — the `[T]` posture for every `K` / `V`.
@@ -449,6 +493,17 @@ fn app_is_copy(info: &EnumInfo, args: &[Type]) -> bool {
         .all(|payload| payload.iter().all(|p| substitute_params(p, args).is_copy()))
 }
 
+/// D4 verdict for a fully applied struct type (0.1.1 G-T07): Copy iff every
+/// argument-substituted field type is Copy — the same rule as a monomorphic
+/// struct's `is_copy` (`Type::Struct` arm), just run on the substituted
+/// skeleton. The bare `StructInfo.copy` verdict is the monomorphic one and is
+/// not consulted here: the arguments decide.
+fn struct_app_is_copy(info: &StructInfo, args: &[Type]) -> bool {
+    info.field_skeleton
+        .iter()
+        .all(|f| substitute_params(f, args).is_copy())
+}
+
 /// Which handle family [`contains_in_value_position`] looks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ContainsKind {
@@ -489,6 +544,11 @@ fn contains_in_value_position(ty: &Type, kind: &ContainsKind) -> bool {
             contains_in_value_position(t, kind) || contains_in_value_position(e, kind)
         }
         Type::App(_, args) => args.iter().any(|a| contains_in_value_position(a, kind)),
+        // 0.1.1 G-T07 (D4): a struct application carries its use-site
+        // arguments by value — the same descent as `App` above. The
+        // declaration's skeleton fields are `Param` placeholders; the
+        // arguments decide what actually lands in them.
+        Type::StructApp(_, args) => args.iter().any(|a| contains_in_value_position(a, kind)),
         _ => false,
     }
 }
@@ -524,6 +584,14 @@ pub(crate) fn visit_params(ty: &Type, f: &mut impl FnMut(usize)) {
             visit_params(v, f);
         }
         Type::App(_, args) => {
+            for a in args {
+                visit_params(a, f);
+            }
+        }
+        // 0.1.1 G-T07 (D4): a struct application's use-site arguments are
+        // walked like an `App`'s — the declaration's skeleton `Param`
+        // slots are not parameters of the *use* type.
+        Type::StructApp(_, args) => {
             for a in args {
                 visit_params(a, f);
             }
@@ -575,6 +643,12 @@ pub(crate) fn rewrite_type(
         Type::Channel(e) => Type::Channel(Box::new(rewrite_type(e, on_param, on_var))),
         Type::Ptr(e) => Type::Ptr(Box::new(rewrite_type(e, on_param, on_var))),
         Type::App(info, args) => Type::App(
+            info.clone(),
+            args.iter()
+                .map(|a| rewrite_type(a, on_param, on_var))
+                .collect(),
+        ),
+        Type::StructApp(info, args) => Type::StructApp(
             info.clone(),
             args.iter()
                 .map(|a| rewrite_type(a, on_param, on_var))
@@ -1079,6 +1153,11 @@ pub enum TypedExprHir {
 pub struct TypedExprGenericArgsHir {
     pub base: TypedExprHir,
     pub type_args: Vec<crate::typeck::typed_hir::Type>,
+    /// The instantiated value type: the scheme's return with the concrete
+    /// arguments substituted (0.1.1 G-T07/D5). The G-T11 monomorphization
+    /// pass consumes it; until then the typed HIR carries it so the hard
+    /// invariant (no `Param`/`Var` leak) is already true at the use site.
+    pub ty: crate::typeck::typed_hir::Type,
     pub span: Span,
 }
 
@@ -1154,7 +1233,7 @@ impl TypedExprHir {
             TypedExprHir::ChannelRecv { payload_ty, .. } => payload_ty.clone(),
             TypedExprHir::ChannelSplit { channel, .. } => channel.ty(),
             TypedExprHir::ChannelClose { .. } => Type::Unit,
-            TypedExprHir::GenericArgs(g) => g.base.ty(),
+            TypedExprHir::GenericArgs(g) => g.ty.clone(),
         }
     }
 
