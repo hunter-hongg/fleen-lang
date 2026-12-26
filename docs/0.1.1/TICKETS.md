@@ -23,10 +23,12 @@
 > behavior byte-identical; the full 0.1.0 e2e suite is the standing
 > regression net and must stay green with unchanged `.expected` output.
 >
-> **Regression-test-first rule** (SPEC §7): D12's three pins (comparison,
-> indexing, and the previously-invalid `func f<T>` / `struct S<A>` /
-> `f[int](...)` shapes) are written at the merge-base before the parser
-> change, then flipped in the same commit as the parser change.
+> **Regression-test-first rule** (SPEC §7): D12's pins (comparison,
+> indexing, the previously-invalid `func f<T>` / `struct S<A>` /
+> `f[int](...)` shapes, and the `arr()[0]` bracket-after-call shape added
+> in the G-T03 review fold — see the header count above) are written at the
+> merge-base before the parser change, then flipped in the same commit as
+> the parser change.
 >
 > **Note 段 append-only**: once a card has a `> **Note` / `> **As-built` /
 > `> **Recap audit` block, that block is appended to and never rewritten or
@@ -246,6 +248,17 @@
 > The 45 added lines are `#[cfg(test)]` only; `cargo test -p fleen-compiler
 > --test lexer_integration --test parser_integration` passes, and the e2e
 > harness passes all 15 tests with the extended pin.
+>
+> **Follow-up (0.1.1 G-T03 review fold, second pass)**: the header
+> `Regression-test-first rule` line still said "D12's **three** pins" while
+> the Status block above already said "now four" — the fourth pin
+> (`arr()[0]`) was added by the first fold and the header line was missed.
+> Corrected there. Note the G-T01 recap block further down still reads
+> "D12's three pins above are all confirmed at `3c0c69b`": that is a
+> historical record of what the recap confirmed at that commit, left
+> untouched per the append-only rule. `PLAN.md` D12's numbered list (1–3)
+> is likewise the planning-time pin set, not a count of the fixtures that
+> exist today — `generic_pins_merge_base.fln` holds four.
 
 ### G-T04 — AST: type parameters and generic call suffix
 

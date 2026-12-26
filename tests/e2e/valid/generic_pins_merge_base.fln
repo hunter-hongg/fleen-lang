@@ -1,4 +1,4 @@
-// 0.1.1 D12 (regression-first, SPEC §7): the three merge-base pins for the
+// 0.1.1 D12 (regression-first, SPEC §7): the four merge-base pins for the
 // generics work. `<`, `>`, `[` and `]` stay comparison / index operators at
 // the call site after the 0.1.1 parser change (G-T05) — a `<` only opens a
 // declaration head after a declaration name and a `[` only becomes a type-arg
