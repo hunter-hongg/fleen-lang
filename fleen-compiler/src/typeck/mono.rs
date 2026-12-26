@@ -30,7 +30,7 @@
 
 use crate::lexer::Span;
 use crate::resolver::hir::{BindingId, HirId};
-use crate::typeck::error::{TypeckError, TypeckErrorKind};
+use crate::typeck::error::{MonomorphizationLimitScope, TypeckError, TypeckErrorKind};
 use crate::typeck::typed_hir::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -42,12 +42,14 @@ const MODULE_LIMIT: usize = 1024;
 /// `<` / `>` are not lexer identifier characters, so a mangled name can
 /// never collide with a source-level function name. `Type::name()` is
 /// injective over concrete types, so distinct instances get distinct names.
+/// Canonical rendering of a concrete type-argument tuple, shared by mangling
+/// and worklist keys so the two cannot drift apart.
+fn canonical_args(args: &[Type]) -> String {
+    args.iter().map(Type::name).collect::<Vec<_>>().join(", ")
+}
+
 fn mangle(scheme: &str, args: &[Type]) -> String {
-    format!(
-        "{}<{}>",
-        scheme,
-        args.iter().map(Type::name).collect::<Vec<_>>().join(", ")
-    )
+    format!("{}<{}>", scheme, canonical_args(args))
 }
 
 /// Whether any `Type::Param` or `Type::Var` occurs in a consumed type.
@@ -74,14 +76,14 @@ pub(crate) fn contains_placeholder(ty: &Type) -> bool {
 /// Called by this pass on its output and by the ownership pass (G-T10) before
 /// any `is_copy` / `is_owned` verdict is made.
 pub(crate) fn assert_no_placeholders(program: &TypedHir) {
-    let mut checker = AssertClean;
-    Walker { v: &mut checker }.items(&program.items);
+    let mut checker = NoPlaceholders;
+    Walker::new(&mut checker).items(&program.items);
 }
 
-struct AssertClean;
+struct NoPlaceholders;
 
-impl Visit for AssertClean {
-    fn ty(&mut self, ty: &Type) {
+impl Visit for NoPlaceholders {
+    fn ty(&mut self, ty: &Type, _span: Span) {
         assert!(
             !contains_placeholder(ty),
             "D5 invariant violated: `{}` reached a consumed TypedHir position; \
@@ -117,15 +119,25 @@ fn callee_ids(expr: &TypedExprHir) -> (BindingId, HirId) {
     }
 }
 
+/// One generic-scheme reference discovered at a call or value site.
+pub(crate) struct GenericRef<'a> {
+    pub(crate) scheme: &'a str,
+    pub(crate) args: &'a [Type],
+    pub(crate) span: Span,
+}
+
 /// Visitor callbacks for the single immutable TypedHir traversal.
 pub(crate) trait Visit {
-    fn ty(&mut self, _ty: &Type) {}
-    fn generic_ref(&mut self, _scheme: &str, _args: &[Type], _span: Span) {}
+    fn ty(&mut self, _ty: &Type, _span: Span) {}
+    fn generic_ref(&mut self, _reference: GenericRef<'_>) {}
     /// Called on every expression in a value-consuming position (the sites
     /// where `typeck`'s `reject_bare_owned_arg` applies). G-T10's
     /// post-monomorphization ownership check uses this to re-evaluate
     /// ownership on concrete instantiated bodies.
     fn consumed_expr(&mut self, _expr: &TypedExprHir) {}
+    /// Called on the payload of a `ChannelSend` (whose diagnostic differs
+    /// from `OwnedArgRequiresMove`).
+    fn channel_send_value(&mut self, _expr: &TypedExprHir) {}
     /// Called on a call's argument list so visitors can distinguish builtin
     /// calls (where only `Future`-carrying arguments are consuming) from user
     /// calls (whose owned parameters are consuming).
@@ -140,11 +152,22 @@ pub(crate) trait Visit {
 /// the worklist discovery phase, and G-T10's instantiated ownership check.
 pub(crate) struct Walker<'a, V: Visit> {
     v: &'a mut V,
+    /// Span of the innermost typed node, passed to [`Visit::ty`] so a
+    /// post-monomorphization check can report a concrete span.
+    span: Span,
 }
 
 impl<'a, V: Visit> Walker<'a, V> {
     pub(crate) fn new(v: &'a mut V) -> Self {
-        Self { v }
+        Self {
+            v,
+            span: Span::SYNTHETIC,
+        }
+    }
+
+    fn ty(&mut self, ty: &Type) {
+        let span = self.span;
+        self.v.ty(ty, span);
     }
 
     pub(crate) fn items(&mut self, items: &[TypedHirItem]) {
@@ -158,26 +181,31 @@ impl<'a, V: Visit> Walker<'a, V> {
     }
 
     fn decl(&mut self, decl: &TypedDeclHir) {
+        self.span = match decl {
+            TypedDeclHir::Func(f) => f.span,
+            TypedDeclHir::Var(v) => v.span,
+            TypedDeclHir::Const(c) => c.span,
+        };
         match decl {
             TypedDeclHir::Func(f) => {
                 for p in &f.params {
-                    self.v.ty(&p.ty);
+                    self.ty(&p.ty);
                 }
                 if let Some(ret) = &f.ret_type {
-                    self.v.ty(ret);
+                    self.ty(ret);
                 }
                 self.func_body(&f.body);
             }
             TypedDeclHir::Var(v) => {
                 if let Some(ty) = &v.ty {
-                    self.v.ty(ty);
+                    self.ty(ty);
                 }
                 self.v.consumed_expr(&v.init);
                 self.expr(&v.init);
             }
             TypedDeclHir::Const(c) => {
                 if let Some(ty) = &c.ty {
-                    self.v.ty(ty);
+                    self.ty(ty);
                 }
                 self.expr(&c.init);
             }
@@ -192,13 +220,14 @@ impl<'a, V: Visit> Walker<'a, V> {
     }
 
     fn block(&mut self, b: &TypedBlockHir) {
+        self.span = b.span;
         for stmt in &b.stmts {
             self.stmt(stmt);
         }
         if let Some(tail) = &b.tail_expr {
             self.expr(tail);
         }
-        self.v.ty(&b.ty);
+        self.ty(&b.ty);
     }
 
     fn stmt(&mut self, stmt: &TypedStmtHir) {
@@ -214,10 +243,11 @@ impl<'a, V: Visit> Walker<'a, V> {
     }
 
     fn pattern(&mut self, p: &TypedPatternHir) {
+        self.span = p.span();
         match p {
             TypedPatternHir::Literal(e) => self.expr(e),
             TypedPatternHir::Ident { ty, .. } | TypedPatternHir::TypeGuard { ty, .. } => {
-                self.v.ty(ty);
+                self.ty(ty);
                 if let TypedPatternHir::TypeGuard { pattern, .. } = p {
                     self.pattern(pattern);
                 }
@@ -238,11 +268,12 @@ impl<'a, V: Visit> Walker<'a, V> {
     }
 
     fn expr(&mut self, e: &TypedExprHir) {
+        self.span = e.span();
         match e {
             TypedExprHir::Assign { rhs, ty, .. } => {
                 self.v.consumed_expr(rhs);
                 self.expr(rhs);
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::If(i) => {
                 self.expr(&i.condition);
@@ -254,19 +285,19 @@ impl<'a, V: Visit> Walker<'a, V> {
                 if let Some(e) = &i.else_branch {
                     self.block(e);
                 }
-                self.v.ty(&i.ty);
+                self.ty(&i.ty);
             }
             TypedExprHir::While(w) => {
                 self.expr(&w.condition);
                 self.block(&w.body);
-                self.v.ty(&w.ty);
+                self.ty(&w.ty);
             }
             TypedExprHir::For(f) => {
                 self.pattern(&f.binding);
                 self.expr(&f.iterable);
-                self.v.ty(&f.elem_ty);
+                self.ty(&f.elem_ty);
                 self.block(&f.body);
-                self.v.ty(&f.ty);
+                self.ty(&f.ty);
             }
             TypedExprHir::Choose(c) => {
                 self.v.consumed_expr(&c.scrutinee);
@@ -278,7 +309,7 @@ impl<'a, V: Visit> Walker<'a, V> {
                     }
                     self.block(&arm.body);
                 }
-                self.v.ty(&c.ty);
+                self.ty(&c.ty);
             }
             TypedExprHir::Select(s) => {
                 for arm in &s.arms {
@@ -288,7 +319,7 @@ impl<'a, V: Visit> Walker<'a, V> {
                 if let Some(b) = &s.otherwise {
                     self.block(b);
                 }
-                self.v.ty(&s.ty);
+                self.ty(&s.ty);
             }
             TypedExprHir::Or(a, b)
             | TypedExprHir::And(a, b)
@@ -312,12 +343,12 @@ impl<'a, V: Visit> Walker<'a, V> {
             TypedExprHir::Question { operand, ty, .. }
             | TypedExprHir::Await { operand, ty, .. } => {
                 self.expr(operand);
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::ResultCtor { value, ty, .. } => {
                 self.v.consumed_expr(value);
                 self.expr(value);
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::EnumCtor {
                 payload_tys,
@@ -326,13 +357,13 @@ impl<'a, V: Visit> Walker<'a, V> {
                 ..
             } => {
                 for t in payload_tys {
-                    self.v.ty(t);
+                    self.ty(t);
                 }
                 for a in args {
                     self.v.consumed_expr(a);
                     self.expr(a);
                 }
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::Box(a, _) => {
                 self.v.consumed_expr(a);
@@ -343,20 +374,20 @@ impl<'a, V: Visit> Walker<'a, V> {
             }
             TypedExprHir::Addr { place, ty, .. } => {
                 self.expr(place);
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::AssignDerefPtr { rhs, ty, .. }
             | TypedExprHir::AssignDeref { rhs, ty, .. }
             | TypedExprHir::AssignField { rhs, ty, .. } => {
                 self.v.consumed_expr(rhs);
                 self.expr(rhs);
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::AssignIndex { index, rhs, ty, .. }
             | TypedExprHir::MapIndexAssign { index, rhs, ty, .. } => {
                 self.v.consumed_expr(rhs);
                 self.expr(rhs);
-                self.v.ty(ty);
+                self.ty(ty);
                 self.expr(index);
             }
             TypedExprHir::ArrayLit { elems, ty, .. } => {
@@ -364,27 +395,27 @@ impl<'a, V: Visit> Walker<'a, V> {
                     self.v.consumed_expr(elem);
                     self.expr(elem);
                 }
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::TupleLit { elems, ty, .. } => {
                 for elem in elems {
                     self.expr(elem);
                 }
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::MapLit { pairs, ty, .. } => {
                 for (k, v) in pairs {
                     self.expr(k);
                     self.expr(v);
                 }
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::StructLit { inits, ty, .. } => {
                 for (_, init) in inits {
                     self.v.consumed_expr(init);
                     self.expr(init);
                 }
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::Call {
                 callee,
@@ -398,39 +429,47 @@ impl<'a, V: Visit> Walker<'a, V> {
                 for a in args {
                     self.expr(a);
                 }
-                self.v.ty(ty);
+                self.ty(ty);
                 if let Some(ps) = partial {
                     for t in ps {
-                        self.v.ty(t);
+                        self.ty(t);
                     }
                 }
                 if let Some(tas) = type_args {
                     for t in tas {
-                        self.v.ty(t);
+                        self.ty(t);
                     }
                     if let Some(name) = scheme_name(callee) {
-                        self.v.generic_ref(name, tas, callee.span());
+                        self.v.generic_ref(GenericRef {
+                            scheme: name,
+                            args: tas,
+                            span: callee.span(),
+                        });
                     }
                 }
             }
             TypedExprHir::Index { arr, idx, ty, .. } => {
                 self.expr(arr);
                 self.expr(idx);
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::GenericArgs(g) => {
                 for t in &g.type_args {
-                    self.v.ty(t);
+                    self.ty(t);
                 }
-                self.v.ty(&g.ty);
+                self.ty(&g.ty);
                 self.expr(&g.base);
                 if let Some(name) = scheme_name(&g.base) {
-                    self.v.generic_ref(name, &g.type_args, g.span);
+                    self.v.generic_ref(GenericRef {
+                        scheme: name,
+                        args: &g.type_args,
+                        span: g.span,
+                    });
                 }
             }
             TypedExprHir::Field { obj, ty, .. } => {
                 self.expr(obj);
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::Int(_, _)
             | TypedExprHir::Float(_, _)
@@ -445,7 +484,7 @@ impl<'a, V: Visit> Walker<'a, V> {
             }
             TypedExprHir::Ident { ty, .. } => {
                 self.v.ident(e);
-                self.v.ty(ty);
+                self.ty(ty);
             }
             TypedExprHir::Block(b) => self.block(b),
             TypedExprHir::ChannelNew {
@@ -454,7 +493,7 @@ impl<'a, V: Visit> Walker<'a, V> {
                 ..
             } => {
                 self.expr(capacity);
-                self.v.ty(payload_ty);
+                self.ty(payload_ty);
             }
             TypedExprHir::ChannelSend {
                 channel,
@@ -463,8 +502,9 @@ impl<'a, V: Visit> Walker<'a, V> {
                 ..
             } => {
                 self.expr(channel);
+                self.v.channel_send_value(value);
                 self.expr(value);
-                self.v.ty(payload_ty);
+                self.ty(payload_ty);
             }
             TypedExprHir::ChannelRecv {
                 channel,
@@ -472,7 +512,7 @@ impl<'a, V: Visit> Walker<'a, V> {
                 ..
             } => {
                 self.expr(channel);
-                self.v.ty(payload_ty);
+                self.ty(payload_ty);
             }
             TypedExprHir::ChannelSplit { channel, .. }
             | TypedExprHir::ChannelClose { channel, .. } => self.expr(channel),
@@ -482,17 +522,20 @@ impl<'a, V: Visit> Walker<'a, V> {
 
 /// Discovery visitor: enqueue every concrete `(scheme, args)` reference.
 struct Collector<'a> {
-    mono: &'a mut Mono,
+    worklist: &'a mut Monomorphizer,
 }
 
 impl Visit for Collector<'_> {
-    fn generic_ref(&mut self, scheme: &str, args: &[Type], span: Span) {
+    fn generic_ref(&mut self, reference: GenericRef<'_>) {
         // Only references to declared schemes are instantiated. Arguments
         // still carrying `Param` come from a template body and are skipped:
         // their concrete counterparts are discovered from the instantiated
         // bodies themselves.
-        if self.mono.templates.contains_key(scheme) && !args.iter().any(contains_placeholder) {
-            self.mono.enqueue(scheme, args.to_vec(), span);
+        if self.worklist.templates.contains_key(reference.scheme)
+            && !reference.args.iter().any(contains_placeholder)
+        {
+            self.worklist
+                .enqueue(reference.scheme, reference.args.to_vec(), reference.span);
         }
     }
 }
@@ -502,49 +545,75 @@ struct InstanceKey {
     args: Vec<Type>,
 }
 
-struct Mono {
+/// State of the D8 worklist: templates, deduplicated concrete instances and
+/// the two instance caps.
+struct Monomorphizer {
     templates: HashMap<String, TypedFuncDeclHir>,
     queue: VecDeque<InstanceKey>,
     seen: HashSet<(String, String)>,
     instances_per_scheme: HashMap<String, usize>,
+    total_instances: usize,
     errors: Vec<TypeckError>,
 }
 
-impl Mono {
+impl Monomorphizer {
+    /// Emit a cap diagnostic at most once per scope, so a program with many
+    /// remaining call sites does not flood the diagnostics.
+    fn report_limit(
+        &mut self,
+        scope: MonomorphizationLimitScope,
+        name: &str,
+        cap: usize,
+        span: Span,
+    ) {
+        if !self.errors.iter().any(|e| {
+            matches!(
+                &e.kind,
+                TypeckErrorKind::MonomorphizationLimit { scope: s, .. } if *s == scope
+            )
+        }) {
+            self.errors.push(TypeckError::new(
+                TypeckErrorKind::MonomorphizationLimit {
+                    name: name.to_string(),
+                    cap,
+                    scope,
+                },
+                span,
+            ));
+        }
+    }
+
     fn enqueue(&mut self, scheme: &str, args: Vec<Type>, span: Span) -> String {
         let name = mangle(scheme, &args);
-        let key = (
-            scheme.to_string(),
-            args.iter().map(Type::name).collect::<Vec<_>>().join(", "),
-        );
+        let key = (scheme.to_string(), canonical_args(&args));
         if self.seen.insert(key) {
             let per = self
                 .instances_per_scheme
                 .entry(scheme.to_string())
                 .or_insert(0);
             if *per >= PER_SCHEME_LIMIT {
-                self.errors.push(TypeckError::new(
-                    TypeckErrorKind::MonomorphizationLimit {
-                        name: scheme.to_string(),
-                        cap: PER_SCHEME_LIMIT,
-                        scope: "per-scheme",
-                    },
+                self.report_limit(
+                    MonomorphizationLimitScope::PerScheme,
+                    scheme,
+                    PER_SCHEME_LIMIT,
                     span,
-                ));
+                );
                 return name;
             }
-            if self.queue.len() >= MODULE_LIMIT {
-                self.errors.push(TypeckError::new(
-                    TypeckErrorKind::MonomorphizationLimit {
-                        name: scheme.to_string(),
-                        cap: MODULE_LIMIT,
-                        scope: "per-module",
-                    },
+            // D8's per-module cap counts *all* distinct instances generated,
+            // not just the pending worklist depth (which can stay small when
+            // instances are consumed as fast as they are enqueued).
+            if self.total_instances >= MODULE_LIMIT {
+                self.report_limit(
+                    MonomorphizationLimitScope::PerModule,
+                    scheme,
+                    MODULE_LIMIT,
                     span,
-                ));
+                );
                 return name;
             }
             *per += 1;
+            self.total_instances += 1;
             self.queue.push_back(InstanceKey {
                 scheme: scheme.to_string(),
                 args,
@@ -558,7 +627,7 @@ impl Mono {
 /// non-template items). Substitutes `Type::Param(i)` in every consumed type
 /// and replaces every generic reference with its mangled instance name.
 struct RewriteCtx<'a> {
-    mono: &'a mut Mono,
+    mono: &'a mut Monomorphizer,
     subst: Option<&'a [Type]>,
 }
 
@@ -817,9 +886,9 @@ impl RewriteCtx<'_> {
                         *t = self.ty(t);
                     }
                 }
-                if let Some(tas) = type_args.take() {
-                    let scheme = scheme_name(callee)
-                        .expect("a generic call callee is an Ident or GenericArgs");
+                if let Some(tas) = type_args.take()
+                    && let Some(scheme) = scheme_name(callee)
+                {
                     let mangled = self.enqueue(scheme, &tas, callee.span());
                     let (binding_id, hir_id) = callee_ids(callee);
                     let callee_ty = self.ty(&callee.ty());
@@ -842,19 +911,28 @@ impl RewriteCtx<'_> {
                 *ty = self.ty(ty);
             }
             TypedExprHir::GenericArgs(g) => {
-                let scheme = scheme_name(&g.base).expect("a generic value base is an Ident");
-                let mangled = self.enqueue(scheme, &g.type_args, g.span);
-                let ty = self.ty(&g.ty);
-                let (binding_id, hir_id) = callee_ids(&g.base);
-                let span = g.span;
-                *e = TypedExprHir::Ident {
-                    name: mangled,
-                    binding_id,
-                    ty,
-                    access: Access::Copy,
-                    hir_id,
-                    span,
-                };
+                if let Some(scheme) = scheme_name(&g.base) {
+                    let mangled = self.enqueue(scheme, &g.type_args, g.span);
+                    let ty = self.ty(&g.ty);
+                    let (binding_id, hir_id) = callee_ids(&g.base);
+                    let span = g.span;
+                    *e = TypedExprHir::Ident {
+                        name: mangled,
+                        binding_id,
+                        ty,
+                        access: Access::Copy,
+                        hir_id,
+                        span,
+                    };
+                } else {
+                    // Total fallback for a malformed tree: substitute the
+                    // types and keep the node rather than panicking.
+                    self.expr(&mut g.base);
+                    for t in &mut g.type_args {
+                        *t = self.ty(t);
+                    }
+                    g.ty = self.ty(&g.ty);
+                }
             }
             TypedExprHir::Field { obj, ty, .. } => {
                 self.expr(obj);
@@ -926,16 +1004,17 @@ pub(super) fn monomorphize(mut typed: TypedHir) -> Result<TypedHir, Vec<TypeckEr
         return Ok(typed);
     }
 
-    let mut mono = Mono {
+    let mut mono = Monomorphizer {
         templates,
         queue: VecDeque::new(),
         seen: HashSet::new(),
         instances_per_scheme: HashMap::new(),
+        total_instances: 0,
         errors: Vec::new(),
     };
-    Walker {
-        v: &mut Collector { mono: &mut mono },
-    }
+    Walker::new(&mut Collector {
+        worklist: &mut mono,
+    })
     .items(&typed.items);
     if !mono.errors.is_empty() {
         return Err(mono.errors);

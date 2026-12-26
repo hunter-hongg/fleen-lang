@@ -32,6 +32,24 @@ impl TypeckError {
     }
 }
 
+/// Which D8 instance cap fired in [`TypeckErrorKind::MonomorphizationLimit`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MonomorphizationLimitScope {
+    /// Per generic scheme (256 instances).
+    PerScheme,
+    /// Per compiled module (1024 instances).
+    PerModule,
+}
+
+impl fmt::Display for MonomorphizationLimitScope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PerScheme => f.write_str("per-scheme"),
+            Self::PerModule => f.write_str("per-module"),
+        }
+    }
+}
+
 /// Kinds of type errors.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeckErrorKind {
@@ -259,11 +277,10 @@ pub enum TypeckErrorKind {
     /// 0.1.1 G-T11 (D8): monomorphization exceeded the per-scheme (256) or
     /// per-module (1024) instance cap because a recursive generic call grew
     /// its type arguments without bound (e.g. `func f<T>(x: T) { f([x]) }`).
-    /// `scope` names the cap that fired ("per-scheme" or "per-module").
     MonomorphizationLimit {
         name: String,
         cap: usize,
-        scope: &'static str,
+        scope: MonomorphizationLimitScope,
     },
     /// Two struct declarations share one name.
     DuplicateStructName { name: String },

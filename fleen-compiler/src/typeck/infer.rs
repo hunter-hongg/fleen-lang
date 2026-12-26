@@ -1455,7 +1455,11 @@ impl TypeChecker {
         // containers `contains_in_value_position` descends into (an
         // all-Copy tuple can hold no handle anyway, so the seal below cannot
         // be skipped for a tuple that would need it).
+        // 0.1.1 G-T10 (D6): a `Param`-carrying map value type is opaque at
+        // definition time; `ownership::check_instantiated_owned_args`
+        // re-runs this D9 rule on each concrete instance.
         if let Type::Tuple(elems) = ty
+            && !crate::typeck::mono::contains_placeholder(ty)
             && !elems.iter().all(Type::is_copy)
         {
             self.add_error(
@@ -4227,6 +4231,9 @@ impl TypeChecker {
                             access,
                             ..
                         } = &typed_val
+                            // G-T10 (D6): defer `is_owned` on `Param`-carrying
+                            // payloads to the instantiated-body check.
+                            && !crate::typeck::mono::contains_placeholder(ty)
                             && *access == Access::Copy
                             && ty.is_owned()
                             && !self.global_ids.contains(binding_id)

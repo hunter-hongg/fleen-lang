@@ -1253,7 +1253,9 @@ fn scan_block_owned_local_uses(
 /// G-T11 substitutes `T` with a concrete type, this pass applies the same
 /// `reject_bare_owned_arg` predicate to every instantiated body: `id(42)`
 /// needs no `move`, while `T = string` requires `move x` / `clone x`.
-/// It also reports `MoveOfCopyType` for `move x` on a Copy instantiation.
+/// It also reports `OwnedChannelArgRequiresMove` for channel sends,
+/// `MoveOfCopyType` for `move x` on a Copy instantiation, and the D9
+/// `MapValueNotOwned` tuple-Copy conjunction on concrete map value types.
 pub(crate) fn check_instantiated_owned_args(program: &TypedHir) -> Vec<TypeckError> {
     let (global_ids, global_names) = collect_global_ids(program);
     let user_param_types: HashMap<String, Vec<Type>> = program
@@ -1285,6 +1287,46 @@ struct InstantiatedArgChecker<'a> {
 }
 
 impl crate::typeck::mono::Visit for InstantiatedArgChecker<'_> {
+    fn ty(&mut self, ty: &Type, span: crate::lexer::Span) {
+        // G-T10 (D6) / 0.1.0 D9: the map-value tuple-Copy conjunction is
+        // deferred from typeck for `Param`-carrying types and re-checked here
+        // on each concrete instance.
+        if let Type::Map(_, value) = ty
+            && let Type::Tuple(elems) = value.as_ref()
+            && !elems.iter().all(Type::is_copy)
+        {
+            self.errors.push(TypeckError::new(
+                TypeckErrorKind::MapValueNotOwned {
+                    found: (**value).clone(),
+                },
+                span,
+            ));
+        }
+    }
+
+    fn channel_send_value(&mut self, expr: &TypedExprHir) {
+        // PLAN §5.4 / 0.0.4 D6: a bare owned local in a channel send needs
+        // `move` / `clone`, decided on the instantiated payload type.
+        if let TypedExprHir::Ident {
+            name,
+            binding_id,
+            ty,
+            access,
+            span,
+            ..
+        } = expr
+            && *access == Access::Copy
+            && ty.is_owned()
+            && !self.globals.contains(binding_id)
+            && !self.global_names.contains(name)
+        {
+            self.errors.push(TypeckError::new(
+                TypeckErrorKind::OwnedChannelArgRequiresMove { name: name.clone() },
+                *span,
+            ));
+        }
+    }
+
     fn call_args(&mut self, callee: &TypedExprHir, args: &[TypedExprHir]) {
         // Mirror `typeck_call`'s builtin dispatch and owned-parameter check:
         // a builtin's arguments are read-only except for Future-carrying

@@ -5943,7 +5943,7 @@ fn gt11_unbounded_growth_reports_monomorphization_limit() {
             TypeckErrorKind::MonomorphizationLimit {
                 name,
                 cap: 256,
-                scope: "per-scheme"
+                scope: crate::typeck::error::MonomorphizationLimitScope::PerScheme,
             } if name == "grow"
         ),
         "expected MonomorphizationLimit, got {errs:?}"
@@ -6011,6 +6011,106 @@ fn gt10_instantiated_body_ownership_verdict_is_per_instance() {
                 if name == "x" && *ty == Type::String
         )),
         "expected OwnedArgRequiresMove(x, string) on the `f<string>` instance, got {errs:?}"
+    );
+}
+
+#[test]
+fn gt11_per_module_cap_reports_monomorphization_limit() {
+    // Five schemes each under the 256-per-scheme cap, but 1050 total
+    // instances exceed the 1024-per-module cap (D8).
+    // 210 distinct shallow concrete types (explicit generic args accept
+    // builtin type syntax, not named struct types).
+    let leaves = ["int", "bool", "string", "float", "unit"];
+    let mut types: Vec<String> = leaves.iter().map(|s| (*s).to_string()).collect();
+    types.extend(leaves.iter().map(|a| format!("[{a}]")));
+    for a in leaves {
+        for b in leaves {
+            types.push(format!("({a}, {b})"));
+        }
+    }
+    for a in leaves {
+        for b in leaves {
+            types.push(format!("([{a}], {b})"));
+        }
+    }
+    for a in leaves {
+        for b in leaves {
+            types.push(format!("({a}, [{b}])"));
+        }
+    }
+    for a in leaves {
+        for b in leaves {
+            for c in leaves {
+                types.push(format!("({a}, ({b}, {c}))"));
+            }
+        }
+    }
+    assert_eq!(types.len(), 210);
+    let mut src = String::new();
+    for i in 1..=5 {
+        src.push_str(&format!("func g{i}<T>(x: int): int = 1; "));
+    }
+    src.push_str("func main() { ");
+    for ty in &types {
+        for i in 1..=5 {
+            src.push_str(&format!("g{i}[{ty}](1); "));
+        }
+    }
+    src.push('}');
+    let errs = compile_err(&src);
+    assert_eq!(
+        err_kinds(&errs).len(),
+        1,
+        "expected one cap error: {errs:?}"
+    );
+    assert!(
+        matches!(
+            &errs[0].kind,
+            TypeckErrorKind::MonomorphizationLimit {
+                cap: 1024,
+                scope: crate::typeck::error::MonomorphizationLimitScope::PerModule,
+                ..
+            }
+        ),
+        "expected per-module MonomorphizationLimit, got {errs:?}"
+    );
+}
+
+#[test]
+fn gt10_channel_send_owned_arg_requires_move_for_string_instance() {
+    compile_ok(
+        "func send_it<T>(ch: channel<T>, x: T): int = { ch.send(clone x); 1 }; \
+         func main() { c = channel<string>(1); s = \"hi\"; print(send_it(move c, move s) as string); }",
+    );
+    let errs = compile_err(
+        "func send_it<T>(ch: channel<T>, x: T): int = { ch.send(x); 1 }; \
+         func main() { c = channel<string>(1); s = \"hi\"; print(send_it(move c, move s) as string); }",
+    );
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::OwnedChannelArgRequiresMove { name } if name == "x"
+        )),
+        "expected OwnedChannelArgRequiresMove(x) on the `send_it<string>` instance, got {errs:?}"
+    );
+}
+
+#[test]
+fn gt10_map_value_tuple_copy_verdict_is_per_instance() {
+    compile_ok(
+        "func f<T>(x: T): int = { m: map[int, (T, int)] = map {}; 1 }; func main() { print(f(1) as string); }",
+    );
+    let errs = compile_err(
+        "func f<T>(x: T): int = { m: map[int, (T, int)] = map {}; 1 }; \
+         func main() { print(f(\"hi\") as string); }",
+    );
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::MapValueNotOwned { found }
+                if *found == Type::Tuple(vec![Type::String, Type::Int])
+        )),
+        "expected MapValueNotOwned((string, int)) on the `f<string>` instance, got {errs:?}"
     );
 }
 
