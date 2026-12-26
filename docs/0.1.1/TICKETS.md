@@ -131,7 +131,9 @@
 > - **D10 / D11 / D12 (integration) — confirmed.** `ExportDef` carries
 >   `pub` arity today; no change to `build_module_table` / import cycles.
 >   Schematic std builtins stay in `builtins.rs`. D12's three pins above
->   are all confirmed at `3c0c69b`.
+>   are all confirmed at `3c0c69b` — probe-confirmed here, but this recap
+>   commit is docs-only, so the committed pin fixtures land with G-T03 /
+>   G-T05 (G-T03 bullet 1), not at the merge-base.
 >
 > **Maintainer syntax package (2026-12-26)**: PLAN §0.4 records the approved
 > `[...]` call-site / `<...>` declaration-head split; no drift found in
@@ -141,13 +143,10 @@
 > `docs/0.1.0/PLAN.md §0.1` were cross-checked against PLAN §0.1's split
 > table and §8's out-of-scope table. Two land on this board (function-level
 > generics, struct parameterization); the other 19 stay on later 0.1.x
-> boards. Seven of those 19 were not named individually (full `as`
-> conversion matrix, user-defined `Drop` + `ref` at local/global/return
-> position, multi-thread executor / `Send`, `ptr` across channels/await,
-> generic unsafe `UnsafeCell<T>`, higher-order map helpers, `for` over
-> `string`) and are now listed in PLAN §0.1.1 "Backlog coverage".
-> `website/scripts/roadmap.js:120` `POST_011` still lists Generics +
-> Operator overloading + FFI; R-T02 removes Generics.
+> boards. The full 21-row inventory is that §0.1 table — this section is the
+> audit record of the check, and PLAN §0.1.1 points here rather than
+> duplicating the list. `website/scripts/roadmap.js:120` `POST_011` still
+> lists Generics + Operator overloading + FFI; R-T02 removes Generics.
 
 ### G-T02 — EBNF: `type_params` on func/struct/curried_sig, `generic_args`
 
@@ -162,7 +161,9 @@
 
 ### G-T03 — Lexer: no new tokens, regression pins first
 
-- [ ] Pin at the merge-base (before G-T05): `a < b`, `x[0]`, `f(1) < g(2)`
+- [ ] Pin (as committed fixtures, since the G-T01 recap commit is docs-only and
+      the pins cannot land at the merge-base; the G-T05 commit is the parser
+      change): `a < b`, `x[0]`, `f(1) < g(2)`
       compile and run with unchanged output; `func f<T>(...)` and `f[int](...)`
       are currently rejected.
 - [ ] Confirm the lexer needs no new keyword or token kind (`<`, `>`, `[`,
@@ -174,9 +175,10 @@
 - [ ] Add `type_params: Vec<TypeParam>` to `ast::FuncDecl` and
       `ast::StructDecl` (reusing the 0.0.7 `TypeParam` at
       `parser/ast.rs:162`), and to `ast::CurriedSignature`.
-- [ ] Add `generic_args: Vec<Type>` (or an `Expr` variant carrying base +
-      type args) to represent `f[int]` / `f[int](...)` distinctly from
-      `Index` until the resolver disambiguates (D2/D7).
+- [ ] Add a `generic_args` `Expr` variant carrying base + type args (the
+      bare value `f[int]` must keep its base, and a lone `Vec<Type>` would
+      lose it) to represent `f[int]` / `f[int](...)` distinctly from `Index`
+      until the resolver disambiguates (D2/D7).
 - [ ] Keep `Display` / `Debug` output for all existing nodes byte-identical.
 
 ### G-T05 — Parser: declarations, calls, instantiated values
@@ -199,6 +201,10 @@
       `DuplicateTypeParam` on repeats.
 - [ ] Carry type-parameter arity through `ExportDef` for `pub func` /
       `pub struct` (D10); no change to `build_module_table` or import cycles.
+      > **Note**: reuse the 0.0.7 `ExportDef::type_param_count: usize`
+      > shape — arity-only, no names; the resolver re-reads names from the
+      > source AST. Upgrade to a small `TypeParams` type only if a later
+      > card needs the parameter *names* across the module table.
 - [ ] Disambiguate `GenericArgs` vs `Index`: `GenericArgs` only when the
       base resolves to a generic function/struct (D2).
 - [ ] Reject a bare generic function name used as a value
@@ -315,7 +321,7 @@
       instantiations (`move` split from D6).
 - [ ] `generic_option.fln` — generic function over the 0.0.7 `Option[T]`
       (`unwrap_or`, `map_opt`).
-- [ ] `generic_pair.fln` — `struct Pair[A, B]`, `Pair[int, string] { ... }`,
+- [ ] `generic_pair.fln` — `struct Pair<A, B>`, `Pair[int, string] { ... }`,
       Copy vs owned `is_copy`.
 - [ ] `generic_recursive_call.fln` — recursive generic function reusing one
       monomorphized instance (D8).
@@ -364,7 +370,7 @@
 - [ ] Update the §13 0.1.1 goal paragraph from "Planning not started" to the
       settled generics board, listing what remains on the 0.1.x backlog.
 - [ ] Add a "Generic Functions and Structs (0.1.1)" subsection to §14 with
-      `func id<T>`, `id[int](42)`, `struct Pair[A, B]`, and the `[...]` /
+      `func id<T>`, `id[int](42)`, `struct Pair<A, B>`, and the `[...]` /
       `<...>` rule (D1/D2/D4).
 - [ ] Mark `Generics` ✅ in §15's `0.1.1` column; leave Operator overloading,
       Closures, bounds, HKT unchanged.

@@ -4,7 +4,7 @@
 >
 > **Goal**: user-written generics — a single declaration-local type-parameter
 > layer shared by `func`, `struct` and `enum`, function-level generics
-> (`func id<T>(x: T): T`), parameterized structs (`struct Pair[A, B]`), and
+> (`func id<T>(x: T): T`), parameterized structs (`struct Pair<A, B>`), and
 > call-site type-argument inference. Compiled by **compile-time
 > monomorphization**: zero new opcodes, zero `FieldTypeTag` changes, zero
 > table changes, zero `fleen-verify` / `fleen-vm` changes.
@@ -24,7 +24,7 @@
 |---------|-------|
 | 0.1.0 | complete — tuples, map mutable write + `entries`, string escapes + intrinsics, channel `close` + `select`; bytecode v10 (content-driven) |
 | **0.1.1** | **generics** — unified `type_params` layer, function-level generics, parameterized structs, monomorphization, explicit `[...]` type arguments and inference; no bytecode change |
-| 0.1.2+ | the remaining abstraction machinery (traits / `impl` / bounds, operator overloading, closures, recursive types, deep `==`, iterator protocol, file I/O, …) |
+| later 0.1.x boards | the remaining abstraction machinery (traits / `impl` / bounds, operator overloading, closures, recursive types, deep `==`, iterator protocol, file I/O, …) — one board and one `PLAN.md` revision each, when scheduled |
 
 ### 0.1 Scope of this cut
 
@@ -51,17 +51,15 @@ The split rule for this cut:
 
 `docs/0.1.0/PLAN.md §0.1` lists 21 historical items destined "0.1.1".
 Two of them land on **this** board (function-level generics and
-`struct Pair[A, B]` parameterization); the other 19 stay on later 0.1.x
+`struct Pair<A, B>` parameterization); the other 19 stay on later 0.1.x
 boards, each with its own future `PLAN.md` revision when scheduled. Seven
-of those 19 are not named individually in the split table above or §8 and
-are recorded here so the inventory is self-contained: full `as` conversion
-matrix; user-defined `Drop` and `ref` at local/global/return position;
-multi-thread executor / `Send`; `ptr` across channels/await even in
-`unsafe`; generic unsafe (`UnsafeCell<T>`); higher-order map helpers
-`std.map.map`/`filter`/`fold`; `for` over `string`. HKT stays "not planned"
-(§8) and FFI stays "post-0.1.x"; `website/scripts/roadmap.js` `POST_011`
-keeps **Operator overloading** and **FFI** (R-T02 removes **Generics**
-once this board lands).
+of those 19 are not named individually in the split table above or §8; the
+full 21-row inventory is the `docs/0.1.0/PLAN.md §0.1` table itself, which
+this PLAN does not duplicate (audit record: `docs/0.1.1/TICKETS.md`
+"Backlog coverage (G-T01 bullet 3)"). HKT stays "not planned" (§8) and FFI
+stays "post-0.1.x"; `website/scripts/roadmap.js` `POST_011` keeps
+**Operator overloading** and **FFI** (R-T02 removes **Generics** once this
+board lands).
 
 ### 0.2 Version-semantics note
 
@@ -78,7 +76,8 @@ postfix after an identifier is disambiguated in the resolver: if the base
 resolves to a generic function and the bracket contents are types, it is
 `GenericArgs`; otherwise it stays `Index` (so `x[0]` and `a[b]` are
 unchanged). The regression-first rule (SPEC §7) pins `a < b`, `x[0]`, and
-`f(1) < g(2)` at the merge-base before the parser change.
+`f(1) < g(2)` in the G-T05 commit (the parser change — D12): the G-T01
+recap commit is docs-only, so the pins cannot land at the merge-base.
 
 ### 0.4 Settled by the maintainer (2026-12-26)
 
@@ -86,7 +85,7 @@ The following were approved in conversation before this PLAN was written and
 are recorded here as decisions, not open questions:
 
 - Explicit call-site type arguments use **square brackets**: `id[int](42)`.
-- Declaration heads use **angle brackets**: `func id<T>`, `struct Pair[A, B]`,
+- Declaration heads use **angle brackets**: `func id<T>`, `struct Pair<A, B>`,
   `enum Option<T>`.
 - Everything else in the proposed syntax package (fully-applied type
   constructors, `curried_sig` `id<T> : T -> T`, no bare generic function
@@ -106,7 +105,7 @@ list in angle brackets, reusing the exact grammar and scope rules of
 ```fleen
 func id<T>(x: T): T = x
 func first<A, B>(p: (A, B)): A = p.0
-struct Pair[A, B] { first: A, second: B }
+struct Pair<A, B> { first: A, second: B }
 enum Option<T> { Some(T), None }
 ```
 
@@ -127,7 +126,7 @@ arguments use **square brackets**:
 
 ```fleen
 b = id[string]("hi");            // call with explicit type args
-let f = id[int];                 // monomorphized function value
+f = id[int];                     // monomorphized function value
 c = f(42);
 ```
 
@@ -147,10 +146,11 @@ site.
 ### D3 — Call-site type-argument inference
 
 A call to a generic function infers its type parameters from the argument
-types by extending the existing `collect_bindings` /
-`resolve_schematic_call` machinery (`fleen-compiler/src/typeck/builtins.rs:739`)
-to every `Type` variant, including `Tuple`, `App`, `Param`, `Map`, `Result`,
-`Func` and nested composites.
+types by extending the existing `collect_bindings`
+(`fleen-compiler/src/typeck/builtins.rs:739`) and
+`resolve_schematic_call` (`builtins.rs:628`) machinery,
+generalized to every `Type` variant, including `Tuple`, `App`, `Param`,
+`Map`, `Result`, `Func` and nested composites.
 
 - **Inferred form** (`id(42)`): every type parameter must be bound by the
   arguments; an unbound parameter is `GenericArgInferenceFailed` (the
@@ -245,8 +245,8 @@ is no instance type to monomorphize against. The **instantiated** form
 `PartialApply` base (under `#feature curry`).
 
 ```fleen
-let f = id;       // rejected: GenericFunctionValueNeedsArgs
-let g = id[int];  // ok: concrete instance
+f = id;       // rejected: GenericFunctionValueNeedsArgs
+g = id[int];  // ok: concrete instance
 ```
 
 **Locks**: bare generic values are a compile error. Allowing them later
@@ -303,8 +303,10 @@ conflated with landing the language feature.
 
 ### D12 — Source-visible breaks and regression pins
 
-No reserved words, no removed syntax. Regression-first pins (SPEC §7) at the
-merge-base before the parser change:
+No reserved words, no removed syntax. Regression-first pins (SPEC §7):
+the G-T01 recap commit is docs-only, so the pins cannot land at the
+merge-base and are committed as fixtures with the parser change (G-T03
+plans them, G-T05 flips them — `docs/0.1.1/TICKETS.md` G-T03 bullet 3):
 
 1. `identifier < identifier` (comparison) and `identifier[index]` (indexing)
    still parse and execute as before.
@@ -351,7 +353,7 @@ has `type_args` with both `<...>` and `[...]` and needs no grammar change.
 ```fleen
 func id<T>(x: T): T = x
 func swap<A, B>(p: (A, B)): (B, A) = (p.1, p.0)
-struct Pair[A, B] { first: A, second: B }
+struct Pair<A, B> { first: A, second: B }
 
 a = id(42);                       // T = int, inferred
 b = id[string]("hi");             // explicit T = string
@@ -360,13 +362,16 @@ q = Pair[int, string] { first: 42, second: "age" };
 
 enum Option<T> { Some(T), None }
 func unwrap_or<T>(o: Option[T], default: T): T {
-    choose o {
+    // D6: `Option[T]` is owned for `T = string`, so the definition body
+    // spells the owned form — `choose move o`; Copy instances
+    // (`Option[int]`) accept the same body, per `option_demo.fln`.
+    choose move o {
         when Some(v) { v }
-        otherwise { default }
+        when None { default }
     }
 }
 
-let f = id[int];                  // concrete function value (D7)
+f = id[int];                     // concrete function value (D7)
 ```
 
 ### 2.3 `#feature curry` form
@@ -384,7 +389,7 @@ id(x) = x
 func max<T: Ord>(a: T, b: T): T { ... }   // bounds → traits board
 func lift<F, T>(f: F[T]): T { ... }       // HKT → not planned
 enum List<T> { Nil, Cons(T, List[T]) }    // recursive types → later board
-let g = id;                               // bare generic value → D7
+g = id;                                // bare generic value → D7
 id<int>(42);                              // angle args in expr position → D2
 ```
 
@@ -445,15 +450,17 @@ tests/
 │   ├── valid/     generic_func.fln  generic_struct.fln  generic_call.fln
 │   │              generic_curried.fln
 │   └── invalid/   generic_call_angle.fln  generic_func_empty_params.fln
+│                  generic_call_empty.fln
 ├── resolver/
 │   ├── valid/     generic_params.fln  generic_pub_import.fln
 │   └── invalid/   generic_dup_param.fln  generic_bare_value.fln
+│                  generic_curried_mismatch.fln
 ├── typeck/
 │   ├── valid/     generic_infer.fln  generic_explicit.fln
 │   │              generic_struct_copy.fln  generic_nested.fln
 │   └── invalid/   generic_arg_arity.fln  generic_infer_failed.fln
 │                  generic_arg_conflict.fln  generic_bare_struct.fln
-│                  generic_partial_explicit.fln  generic_curried_mismatch.fln
+│                  generic_partial_explicit.fln
 └── e2e/
     ├── valid/     generic_demo.fln  generic_option.fln  generic_pair.fln
     │              generic_recursive_call.fln  generic_move_split.fln
@@ -461,8 +468,10 @@ tests/
     └── invalid/   generic_monomorphization_limit.fln
 ```
 
-Regression-first pins (D12) live at the merge-base and flip with the parser
-change: comparison / indexing / `f(1) < g(2)` behavior must stay
+Regression-first pins (D12) are committed as fixtures in the G-T05 commit
+(the parser change): the G-T01 recap commit is docs-only, so the pins land
+with G-T03/G-T05 as planned there. Comparison / indexing / `f(1) < g(2)`
+behavior must stay
 byte-identical, and the entire 0.1.0 e2e suite must pass with unchanged
 `.expected` output. The monomorphization invariant is additionally pinned by
 a unit test asserting no `Param` / `Var` reaches `FieldTypeTag::of` and a
