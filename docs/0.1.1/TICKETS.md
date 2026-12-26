@@ -6,7 +6,7 @@
 > editing it silently.
 >
 > **Status**: planning complete; **G-T01–G-T16 + E-T01–E-T04 done**
-> (D1–D12 recap + PLAN landed; SYNTAX.ebnf generics surface landed; D12
+> (D1–D13 recap + PLAN landed (D13 added in the G-T12–G-T16 review fold); SYNTAX.ebnf generics surface landed; D12
 > regression pins committed — now four, the `arr()[0]` pin added in the G-T03
 > review fold — and the lexer confirmed token-free; DESIGN.md §17/§18 and
 > SPEC.md §13/§14/§15 generics board + monomorphization section landed as
@@ -628,11 +628,18 @@
 > (asserts `MirFunc` names, `LoadFunc(fid_string)`, global-init `Call(fid_int)`
 > and `LoadFunc(fid_int)`, `CallValue(1)`, stack depth consistency and
 > codegen) and `tests/e2e/valid/generic_lower.fln` (`42 / 7 / hi`).
-> Known 0.1.1 scope limit (D9, G-T06): `#feature curry` files cannot declare
-> generic two-part functions (`id<T> : T -> T` → `SignatureTypeParamMismatch`),
-> and qualified generic args (`m.id[int]`) are not parsed, so `PartialApply`
-> on a mangled instance is not reachable from source syntax in 0.1.1; the
-> shared `func_ids` lookup covers it when that surface lands later.
+> Known 0.1.1 scope limit (settled by **D13** in `PLAN.md`): `#feature curry`
+> files cannot declare generic two-part functions (`id<T> : T -> T` →
+> `curried signature `id` declares 1 type parameter — curried body lines
+> cannot write type parameters (0.1.1 limitation); drop the `<...>` list or
+> write the function as a single-line `func` instead`, probe
+> `/tmp/gt12probe/curry.fln`), qualified generic args (`m.id[int]`) are not
+> parsed (`parse: parse error: expected expression, found int at 35..38`,
+> probe `/tmp/gt12probe/qualified.fln`), and a partial call on a generic
+> scheme reports `expected 2 arguments, found 1` (probe
+> `/tmp/gt12probe/partial.fln`). So `PartialApply` on a mangled instance is
+> not reachable from source syntax in 0.1.1; the shared `func_ids` lookup
+> covers it when that surface lands later.
 
 ### G-T13 — Bytecode / verify / VM: zero-change assertion — **DONE**
 
@@ -660,10 +667,14 @@
 > asserts `assert_no_placeholders` on TypedHir, walks every consumed MIR type
 > (non-builtin func returns, channel instrs, globals, concrete struct/enum
 > fields) with `contains_unbound_placeholder` and `FieldTypeTag::of`, and
-> pins `Holder`'s `[Int, Str]` tags. Declaration-site skeletons (`Param`) and
-> schematic builtin stubs (`Var`, D11) are explicitly exempt, matching 0.0.7
-> parameterized enums. Generics-free byte identity with 0.1.0 output stays
-> pinned by `fleen-vm/tests/std_byte_identity.rs` (unchanged on this board).
+> pins `Holder`'s `[Int, Str]` tags and `Pair<A, B>`'s declared `[Unit, Unit]`
+> skeleton tags. Declaration-site skeletons (`Param`) and schematic builtin
+> stubs (`Var`, D11) are explicitly exempt, matching 0.0.7 parameterized
+> enums; `Type::Var` reaching `FieldTypeTag::of` panics via `debug_assert!`.
+> Generics-free byte identity with 0.1.0 output is pinned by
+> `fleen-vm/tests/std_byte_identity.rs:47` (`STD_PROBE_EXPECTED` for
+> `import std.io\nfunc main(): int = 0\n`, last updated in `6cc4e43` during
+> 0.1.0 D-T05 and unchanged on this board).
 
 ### G-T14 — Invalid fixtures (parser / resolver / typeck / e2e) — **DONE**
 
@@ -677,18 +688,37 @@
 - [x] E2E invalid: `generic_monomorphization_limit.fln` (`.fln` + `.exit`
       + `.stderr` naming `MonomorphizationLimit`).
 
-> **As-built (G-T14, 2026-12-26)**: all 11 planned invalid fixtures landed
-> with pinned diagnostics (parser `.err` companions, typeck
-> `// expect-typeck:` directives), probed via `fleen-vm --no-color`:
-> `GenericCallAngleRejected` (`[...]` help),
-> `GenericParamsEmpty`, `GenericCallArgsEmpty`, `DuplicateTypeParam`,
-> `GenericFunctionValueNeedsArgs`, `SignatureTypeParamMismatch`,
-> `GenericArgArityMismatch` (both arity and partial-explicit),
-> `GenericArgInferenceFailed`, `TypeMismatch` on conflicting bindings,
-> `TypeConstructorNeedsArgs` for a bare `Pair`, and
-> `MonomorphizationLimit` for the e2e D8 fixture. Generalized
-> `TypeConstructorNeedsArgs`'s help text from "parameterized enum" to
-> "parameterized type" so `generic_bare_struct.fln` gets accurate guidance.
+> **As-built (G-T14, 2026-12-26)**: 11 new invalid fixtures landed with
+> pinned diagnostics (parser `.err` companions, typeck
+> `// expect-typeck:` directives); the 12th checklist fixture,
+> `generic_monomorphization_limit.fln`, predated this card. Probed via
+> `fleen-vm --no-color`, printing:
+> - `generic_call_angle.fln`: `generic type arguments in expression position
+>   use `[...]`, not `<...>` (write `id[int](42)` instead of `id<int>(42)`)`
+> - `generic_func_empty_params.fln`: `type parameter list `<>` needs at least
+>   one parameter (write `func id<T>` or `struct Pair<A, B>`)`
+> - `generic_call_empty.fln`: `type argument list `[]` needs at least one type
+>   (write `id[int](42)`)`
+> - `generic_dup_param.fln`: `duplicate type parameter `T` — each type
+>   parameter must have a distinct name within one declaration`
+> - `generic_bare_value.fln`: `` `id` is a generic function — pass its type
+>   arguments to use it as a value (e.g. `id[int]`); a bare generic function
+>   name is not a value ``
+> - `generic_curried_mismatch.fln`: `curried signature `id` declares 1 type
+>   parameter — curried body lines cannot write type parameters (0.1.1
+>   limitation); drop the `<...>` list or write the function as a single-line
+>   `func` instead`
+> - `generic_arg_arity.fln` / `generic_partial_explicit.fln`: `generic `id`
+>   declares 1 type parameter(s), found 2` / `generic `pair` declares 2 type
+>   parameter(s), found 1`
+> - `generic_infer_failed.fln`: `cannot infer type parameter(s) `T` in call to
+>   `phantom``; `generic_arg_conflict.fln`: `type mismatch: expected `int`,
+>   found `string``
+> - `generic_bare_struct.fln`: `type constructor `Pair` needs 2 type
+>   argument(s), found 0 — help: every use of a parameterized enum must be
+>   fully applied, e.g. `Pair<int>` (0.0.7 D1)`
+> - `generic_monomorphization_limit.fln`: `MonomorphizationLimit: per-scheme
+>   cap of 256 instance(s) reached while instantiating `grow``
 
 ### G-T15 — Valid e2e fixtures with `.expected` pins — **DONE**
 
@@ -703,14 +733,12 @@
 - [x] `generic_content_version.fln` — module version assertion for a
       generics-only module (no new opcode ⇒ stays content-driven).
 
-> **Not landed (settled D9 limitation)**: `generic_curried.fln`
+> **Not landed (decision D13 in `PLAN.md`)**: `e2e/valid/generic_curried.fln`
 > (`#feature curry` `id<T> : T -> T` + instantiated partial application) is
-> not valid in 0.1.1 because G-T06's D9 check rejects curried signature/body
-> type-parameter count mismatches (`SignatureTypeParamMismatch`), pinned by
-> `tests/resolver/invalid/generic_curried_mismatch.fln` and the G-T12
-> as-built note. Reopening D9 requires a new decision entry in `PLAN.md`, not
-> a silent edit; no partial-application syntax for a mangled instance exists
-> in 0.1.1.
+> deferred past 0.1.1; D13 supersedes D9's §2.3 example and §6 fixture row
+> without editing them. G-T06's `SignatureTypeParamMismatch` is pinned by
+> `tests/resolver/invalid/generic_curried_mismatch.fln`, and the signature
+> parses in `tests/parser/valid/generic_curried.fln`.
 
 > **As-built (G-T15, 2026-12-26)**: five new valid fixtures with `.expected`
 > pins, all probed via `fleen-vm --no-color` and driven by the e2e harness:
@@ -724,6 +752,14 @@
 > `module.version == MODULE_VERSION` (v8). Alongside the earlier
 > `generic_mono.fln`, `generic_lower.fln`, `generic_struct_lit.fln` and
 > `generic_pins_merge_base.fln`, the valid generics e2e matrix is covered.
+> The card's example `map_opt` is implemented as `has_value` (a boolean
+> predicate over `Option[T]`), because a payload-transforming generic
+> higher-order function is beyond 0.1.1's D6/D11 ownership and schematic
+> builtin boundary. The remaining PLAN §6 valid fixtures landed in the
+> review fold: `tests/parser/valid/generic_{func,struct,call,curried}.fln`,
+> `tests/resolver/valid/generic_{params,pub_import}.fln`,
+> `tests/typeck/valid/generic_{infer,explicit,struct_copy,nested}.fln`, and
+> `tests/e2e/valid/generic_move_split.fln` (`42 / 7 / hi`).
 
 ### G-T16 — Regression net: 0.0.7 enums + 0.1.0 full suite — **DONE**
 
@@ -749,8 +785,55 @@
 > `// expect-typeck:` kinds (`TypeParameterAmbiguous`,
 > `TypeConstructorNeedsArgs`, `PtrNotStorable`, `RecursiveEnum`,
 > `ArityMismatch`), and all 3 `tests/e2e/valid/*enum*` outputs match their
-> `.expected` files byte-for-byte; the only diagnostic wording delta is
-> G-T14's "parameterized enum" → "parameterized type" help generalization.
+> `.expected` files byte-for-byte. Probes (`fleen-vm --no-color`):
+> `enum_param_ambiguous.fln` → `cannot infer type parameter `T` — help:
+> annotate the binding with the full type, e.g. `x: Option<int> =
+> Option.None;`; `enum_param_bare_use.fln` → `type constructor `Option`
+> needs 1 type argument(s), found 0 — help: every use of a parameterized enum
+> must be fully applied, e.g. `Option<int>` (0.0.7 D1)`;
+> `enum_param_ptr_payload.fln` → `pointers cannot be stored in structs,
+> arrays, boxes, globals, or map values`; `enum_param_recursive.fln` →
+> `recursive enum is not allowed: List → List`;
+> `enum_param_too_many_args.fln` → `expected 2 arguments, found 3`.
+> Diagnostic wording is unchanged from 0.1.0 (the G-T14 help-text edit was
+> reverted in the review fold below).
+
+> **Review fold (G-T12–G-T16 two-axis review, 2026-12-26, fixed point
+> `3b4cfd2`):**
+> - **Spec / PLAN §7**: added decision **D13** to `PLAN.md` deferring
+>   curried generic declarations and `PartialApply` on mangled instances past
+>   0.1.1, superseding D9's §2.3 example and §6's `generic_curried.fln` row
+>   without editing them. Probes: `/tmp/gt12probe/curry.fln` → `curried
+>   signature `id` declares 1 type parameter — curried body lines cannot
+>   write type parameters (0.1.1 limitation)…`;
+>   `/tmp/gt12probe/qualified.fln` → `parse: parse error: expected
+>   expression, found int at 35..38`; `/tmp/gt12probe/partial.fln` →
+>   `expected 2 arguments, found 1`.
+> - **Spec / PLAN §6**: landed the 11 remaining valid fixtures
+>   (`parser/valid/generic_{func,struct,call,curried}`,
+>   `resolver/valid/generic_{params,pub_import}`,
+>   `typeck/valid/generic_{infer,explicit,struct_copy,nested}`,
+>   `e2e/valid/generic_move_split` + `.expected`); corrected the G-T14
+>   "11 planned" miscount to 11 new + 1 pre-existing fixture.
+> - **Spec / G-T16 diagnostic identity**: reverted the G-T14
+>   `TypeConstructorNeedsArgs` help-text change
+>   ("parameterized type" → "parameterized enum"), so 0.0.7 enum diagnostics
+>   are byte-identical to 0.1.0 (`generic_bare_struct.fln` still pins its
+>   `TypeConstructorNeedsArgs` kind).
+> - **Spec / G-T13 D5 test**: strengthened
+>   `gt13_no_placeholders_reach_field_type_tag_of_on_monomorphized_module`
+>   to assert `module.struct_defs` tags for both concrete `Holder`
+>   (`[Int, Str]`) and the declaration-site `Pair<A, B>` skeleton
+>   (`[Unit, Unit]`), and documented the 0.0.7 skeleton / D11 builtin
+>   exemptions; recorded the 0.1.0 byte-identity provenance of
+>   `fleen-vm/tests/std_byte_identity.rs:47` (`6cc4e43`).
+> - **Standards / LESSON L14/L15**: quoted actual printed messages for the
+>   G-T12, G-T14 and G-T16 probes in the as-built records above; fixed the
+>   G-T15 `has_value` vs `map_opt` deviation note.
+> - **Standards / Duplicated Code**: `gt12_monomorphized_func_ids…` now reads
+>   `tests/e2e/valid/generic_lower.fln` from disk instead of duplicating its
+>   source. Known baseline smell retained: `CHANGELOG.md` summarizes the
+>   TICKETS as-built records (established board convention).
 
 ---
 

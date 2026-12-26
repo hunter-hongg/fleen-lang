@@ -204,6 +204,22 @@
 - No 0.1.0 `.expected` output changed; 0.0.7 `enum_param_*` diagnostics and
   `*enum*` e2e outputs match their pins.
 
+#### G-T12 – G-T16 review fold
+- Added PLAN decision **D13** deferring curried generic declarations and
+  `PartialApply` on mangled instances past 0.1.1 (superseding D9's §2.3
+  example and §6 `generic_curried.fln` row without editing them), with
+  probes for `id<T> : T -> T`, `m.id[int]`, and partial calls.
+- Landed the remaining PLAN §6 valid fixtures (11 parser/resolver/typeck/e2e
+  fixtures) and corrected the G-T14 count (11 new + 1 pre-existing).
+- Reverted the `TypeConstructorNeedsArgs` help-text change so 0.0.7 enum
+  diagnostics stay byte-identical to 0.1.0.
+- Strengthened the G-T13 D5 test to assert both concrete `Holder` and
+  declaration-site `Pair<A, B>` skeleton tags, and recorded the 0.1.0
+  provenance of `fleen-vm/tests/std_byte_identity.rs:47`.
+- Quoted actual printed messages in the TICKETS as-built records (LESSON
+  L14/L15) and deduplicated the G-T12 lower test's source via
+  `tests/e2e/valid/generic_lower.fln`.
+
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 
 > **Version semantics**: 0.1.0 is **not** a semver stability promise — 1.0.0
