@@ -729,7 +729,9 @@ impl Parser {
         let start = self.current().span.start;
         self.expect(&crate::lexer::TokenKind::Struct, "`struct`")?;
         let name = self.parse_ident()?;
-        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt)
+            || self.check(&crate::lexer::TokenKind::LBracket)
+        {
             self.parse_type_params()?
         } else {
             Vec::new()
@@ -1026,7 +1028,9 @@ impl Parser {
         let mods = self.parse_modifiers();
         self.expect(&crate::lexer::TokenKind::Func, "`func`")?;
         let name = self.parse_ident()?;
-        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt)
+            || self.check(&crate::lexer::TokenKind::LBracket)
+        {
             self.parse_type_params()?
         } else {
             Vec::new()
@@ -1161,7 +1165,9 @@ impl Parser {
             }
             _ => self.parse_ident()?,
         };
-        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt)
+            || self.check(&crate::lexer::TokenKind::LBracket)
+        {
             self.parse_type_params()?
         } else {
             Vec::new()
@@ -1249,8 +1255,24 @@ impl Parser {
     /// resolver's duplicate-parameter diagnostic points at the first
     /// occurrence).
     fn parse_type_params(&mut self) -> Result<Vec<ast::TypeParam>, ParseError> {
-        self.expect(&crate::lexer::TokenKind::Lt, "`<` in type parameters")?;
-        if self.check(&crate::lexer::TokenKind::Gt) {
+        // 0.1.2 S-T03: accept both `<...>` and `[...]` (the shape grammar's
+        // dual delimiters) so `func f[T: Show]` and `func f<T: Show>` both
+        // parse.
+        let close = if self.check(&crate::lexer::TokenKind::Lt) {
+            crate::lexer::TokenKind::Gt
+        } else if self.check(&crate::lexer::TokenKind::LBracket) {
+            crate::lexer::TokenKind::RBracket
+        } else {
+            return Err(ParseError {
+                kind: ParseErrorKind::Expected {
+                    expected: "`<` or `[` in type parameters".to_string(),
+                    found: self.current().kind.clone(),
+                },
+                span: self.current().span,
+            });
+        };
+        self.advance();
+        if self.check(&close) {
             return Err(ParseError {
                 kind: ParseErrorKind::GenericParamsEmpty,
                 span: self.current().span,
@@ -1274,18 +1296,32 @@ impl Parser {
                     span: self.current().span,
                 });
             }
+            // 0.1.2 S-T03: `T: Show` / `T: Eq[T]` shape bound.
+            let mut bounds = Vec::new();
+            if self.matches(&crate::lexer::TokenKind::Colon) {
+                let bstart = self.current().span.start;
+                let bshape = self.parse_ident()?;
+                let args = self.parse_optional_type_args()?;
+                let bend = self.prev_span_end();
+                bounds.push(ast::TypeBound {
+                    shape: bshape,
+                    args,
+                    span: self.span(bstart, bend),
+                });
+            }
             params.push(ast::TypeParam {
                 name: p,
+                bounds,
                 span: self.span(pstart, pend),
             });
             if !self.matches(&crate::lexer::TokenKind::Comma) {
                 break;
             }
-            if self.check(&crate::lexer::TokenKind::Gt) {
+            if self.check(&close) {
                 break; // trailing comma
             }
         }
-        self.expect(&crate::lexer::TokenKind::Gt, "`>` after type parameters")?;
+        self.expect(&close, "closing delimiter after type parameters")?;
         Ok(params)
     }
 
@@ -1331,6 +1367,7 @@ impl Parser {
             }
             params.push(ast::TypeParam {
                 name: p,
+                bounds: Vec::new(),
                 span: self.span(pstart, pend),
             });
             if !self.matches(&crate::lexer::TokenKind::Comma) {
@@ -1544,7 +1581,9 @@ impl Parser {
         }
 
         let name = self.parse_ident()?;
-        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt)
+            || self.check(&crate::lexer::TokenKind::LBracket)
+        {
             self.parse_type_params()?
         } else {
             Vec::new()
@@ -1610,7 +1649,9 @@ impl Parser {
     fn parse_curried_sig_or_binding(&mut self, is_pub: bool) -> Result<ast::Item, ParseError> {
         let start = self.current().span.start;
         let name = self.parse_ident()?;
-        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt)
+            || self.check(&crate::lexer::TokenKind::LBracket)
+        {
             self.parse_type_params()?
         } else {
             Vec::new()
@@ -1787,7 +1828,9 @@ impl Parser {
         self.expect(&crate::lexer::TokenKind::Func, "`func`")?;
 
         let name = self.parse_ident()?;
-        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt)
+            || self.check(&crate::lexer::TokenKind::LBracket)
+        {
             self.parse_type_params()?
         } else {
             Vec::new()

@@ -51,11 +51,43 @@ impl StructEntry {
 /// `Type::Param(i)` placeholders. The instantiation pass substitutes the
 /// resolved type-argument tuple into `params` / `ret` and gets a concrete
 /// `Type::Func` (never a bare return type).
+/// 0.1.2 S-T03: converted shape bound for a generic scheme.
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+struct SchemeBound {
+    shape: String,
+    args: Vec<Type>,
+    span: Span,
+}
+
 #[derive(Debug, Clone)]
 struct FuncScheme {
     type_param_names: Vec<String>,
+    /// Per-type-parameter shape bounds (parallel to names). 0.1.2 S-T03.
+    type_param_bounds: Vec<Vec<SchemeBound>>,
     params: Vec<Type>,
     ret: Type,
+}
+
+/// 0.1.2 S-T03: a shape declaration's typeck view.
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+struct ShapeDeclInfo {
+    type_params: Vec<String>,
+    /// Method name -> (non-self param types, return type), with shape type
+    /// params converted to `Type::Param(i)`.
+    methods: HashMap<String, (Vec<Type>, Type)>,
+}
+
+/// 0.1.2 S-T03: a resolved conform implementation.
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+struct ConformInfo {
+    target: Type,
+    shape: String,
+    shape_args: Vec<Type>,
+    /// shape method name -> emitted concrete function name.
+    method_impls: HashMap<String, String>,
 }
 
 impl FuncScheme {
@@ -851,6 +883,17 @@ pub struct TypeChecker {
     /// error next to a flag-on file's partial application. An empty table
     /// (the default) means every file is flag-off.
     features: crate::FeatureTable,
+    /// 0.1.2 S-T03: shape declarations keyed by mangled name.
+    shape_decls: HashMap<String, ShapeDeclInfo>,
+    /// 0.1.2 S-T03: conform implementations keyed by
+    /// (shape_mangled, canonical target type name).
+    conforms: HashMap<(String, String), ConformInfo>,
+    /// 0.1.2 S-T03: (shape_mangled, method_name) -> canonical target type names.
+    shape_method_index: HashMap<(String, String), Vec<String>>,
+    /// 0.1.2 S-T03: active generic function's type-param names (declaration order).
+    current_type_param_names: Vec<String>,
+    /// 0.1.2 S-T03: active generic function's bounds, parallel to names.
+    current_type_param_bounds: Vec<Vec<crate::resolver::hir::TypeParamBoundHir>>,
 }
 
 /// 0.1.0 board A (A-T08, D11): whether a destructuring pattern can fail at
@@ -974,6 +1017,11 @@ impl TypeChecker {
             enums: EnumTable::default(),
             func_flags: HashMap::new(),
             features: crate::FeatureTable::empty(),
+            shape_decls: HashMap::new(),
+            conforms: HashMap::new(),
+            shape_method_index: HashMap::new(),
+            current_type_param_names: Vec::new(),
+            current_type_param_bounds: Vec::new(),
         }
     }
 
@@ -2028,6 +2076,137 @@ impl TypeChecker {
         }
     }
 
+    /// 0.1.2 S-T03: collect shape declarations.
+    fn collect_shapes(&mut self, hir: &Hir) {
+        for s in &hir.shapes {
+            let mut methods = HashMap::new();
+            debug_assert!(self.enums.param_scope.is_empty());
+            self.enums.param_scope = s.type_params.clone();
+            for m in &s.methods {
+                let params: Vec<Type> = m
+                    .params
+                    .iter()
+                    .filter_map(|p| p.ty.as_ref().map(|t| self.convert_type(t, m.span)))
+                    .collect();
+                let ret = m
+                    .ret_type
+                    .as_ref()
+                    .map(|t| self.convert_type(t, m.span))
+                    .unwrap_or(Type::Unit);
+                methods.insert(m.name.clone(), (params, ret));
+            }
+            self.enums.param_scope.clear();
+            self.shape_decls.insert(
+                s.name.clone(),
+                ShapeDeclInfo {
+                    type_params: s.type_params.clone(),
+                    methods,
+                },
+            );
+        }
+    }
+
+    /// 0.1.2 S-T03: collect conform implementations, renaming conform methods
+    /// to unique emitted names and returning their decls + signatures.
+    #[allow(clippy::type_complexity)]
+    fn collect_conforms(
+        &mut self,
+        hir: &Hir,
+    ) -> (Vec<FuncDeclHir>, Vec<(String, (Vec<Type>, Type))>) {
+        let mut decls = Vec::new();
+        let mut sigs = Vec::new();
+        for c in &hir.conforms {
+            let target_ty = self.convert_type(&c.target, c.span);
+            let shape_args: Vec<Type> = c
+                .shape_args
+                .iter()
+                .map(|a| self.convert_type(a, c.span))
+                .collect();
+            let target_key = target_ty.name();
+            let mut method_impls = HashMap::new();
+            for m in &c.methods {
+                let method_name = m.name.rsplit('.').next().unwrap_or(&m.name).to_string();
+                let emitted = format!("{}.{}#{}", c.shape, method_name, target_key);
+                method_impls.insert(method_name.clone(), emitted.clone());
+
+                let param_types: Vec<Type> = m
+                    .params
+                    .iter()
+                    .map(|p| self.convert_type(&p.ty, p.span))
+                    .collect();
+                let ret_type = m
+                    .ret_type
+                    .as_ref()
+                    .map(|t| self.convert_type(t, m.span))
+                    .unwrap_or(Type::Unit);
+                sigs.push((emitted.clone(), (param_types, ret_type)));
+
+                let mut decl = m.clone();
+                decl.name = emitted;
+                decls.push(decl);
+            }
+            for method_name in method_impls.keys() {
+                self.shape_method_index
+                    .entry((c.shape.clone(), method_name.clone()))
+                    .or_default()
+                    .push(target_key.clone());
+            }
+            self.conforms.insert(
+                (c.shape.clone(), target_key),
+                ConformInfo {
+                    target: target_ty,
+                    shape: c.shape.clone(),
+                    shape_args,
+                    method_impls,
+                },
+            );
+        }
+        (decls, sigs)
+    }
+
+    /// 0.1.2 S-T03: check generic call type arguments against shape bounds.
+    fn check_shape_bounds(
+        &mut self,
+        scheme: &FuncScheme,
+        type_args: &[Type],
+        span: Span,
+    ) -> Result<(), ()> {
+        for (i, bounds) in scheme.type_param_bounds.iter().enumerate() {
+            let Some(actual) = type_args.get(i) else {
+                continue;
+            };
+            let param_name = scheme
+                .type_param_names
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| format!("T{i}"));
+            for b in bounds {
+                let bound_args: Vec<Type> = b
+                    .args
+                    .iter()
+                    .map(|a| crate::typeck::typed_hir::substitute_params(a, type_args))
+                    .collect();
+                let target_key = actual.name();
+                let ok = self
+                    .conforms
+                    .get(&(b.shape.clone(), target_key))
+                    .is_some_and(|conf| conf.shape_args == bound_args);
+                if !ok {
+                    self.add_error(
+                        TypeckErrorKind::ShapeBoundNotSatisfied {
+                            type_param: param_name.clone(),
+                            shape: b.shape.clone(),
+                            actual: actual.clone(),
+                        },
+                        span,
+                    );
+                    return Err(());
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Collect function signatures in a forward pass.
     fn collect_func_signatures(&mut self, hir: &Hir) {
         for item in &hir.items {
@@ -2056,7 +2235,6 @@ impl TypeChecker {
                     .map(|t| self.convert_type(t, func.span))
                     .unwrap_or(Type::Unit);
                 if has_scheme {
-                    self.enums.param_scope.clear();
                     // An async caller sees `Future<T>` — the same wrap the
                     // concrete signature applies below.
                     let scheme_ret = if func.is_async {
@@ -2064,10 +2242,30 @@ impl TypeChecker {
                     } else {
                         ret_type.clone()
                     };
+                    let type_param_bounds = func
+                        .type_param_bounds
+                        .iter()
+                        .map(|bounds| {
+                            bounds
+                                .iter()
+                                .map(|b| SchemeBound {
+                                    shape: b.shape.clone(),
+                                    args: b
+                                        .args
+                                        .iter()
+                                        .map(|a| self.convert_type(a, b.span))
+                                        .collect(),
+                                    span: b.span,
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    self.enums.param_scope.clear();
                     self.func_schemes.insert(
                         func.name.clone(),
                         FuncScheme {
                             type_param_names: func.type_params.clone(),
+                            type_param_bounds,
                             params: param_types.clone(),
                             ret: scheme_ret,
                         },
@@ -2098,11 +2296,26 @@ impl TypeChecker {
         // 0.0.6 T04: enums after structs — an enum payload may name a struct,
         // so struct copy verdicts must be final first (D1).
         self.collect_enums(&hir);
+        // 0.1.2 S-T03: shapes/conforms before signatures so conform method
+        // sigs and shape bounds are available during body checking.
+        self.collect_shapes(&hir);
+        let (conform_decls, conform_sigs) = self.collect_conforms(&hir);
         self.collect_func_signatures(&hir);
+        for (name, sig) in conform_sigs {
+            self.func_signatures.insert(name.clone(), sig);
+            self.user_func_names.insert(name);
+        }
         self.collect_global_ids(&hir);
 
         let typed_globals = self.typeck_globals_first(&hir);
         let mut typed_items = Vec::new();
+        // 0.1.2 S-T03: typecheck conform method bodies and emit them as
+        // ordinary function items so codegen/lower can call them.
+        for method in conform_decls {
+            if let Ok(typed) = self.typeck_func_decl(method) {
+                typed_items.push(TypedHirItem::Decl(TypedDeclHir::Func(typed)));
+            }
+        }
         for (idx, item) in hir.items.into_iter().enumerate() {
             if let Some(typed_global) = typed_globals.get(&idx) {
                 typed_items.push(typed_global.clone());
@@ -2334,6 +2547,14 @@ impl TypeChecker {
         } else {
             Vec::new()
         };
+        // 0.1.2 S-T03: make the current function's type-param bounds visible
+        // for dot-call resolution and bound checking.
+        let prev_tp_names = std::mem::take(&mut self.current_type_param_names);
+        let prev_tp_bounds = std::mem::take(&mut self.current_type_param_bounds);
+        if has_scheme {
+            self.current_type_param_names = func.type_params.clone();
+            self.current_type_param_bounds = func.type_param_bounds.clone();
+        }
         for param in &func.params {
             // Keep the resolver's binding_id so that TypedParamHir, body
             // identifier uses, and slot allocation in `lower` all refer to
@@ -2436,6 +2657,9 @@ impl TypeChecker {
 
         // Exit function scope
         self.scopes.exit_scope();
+        // Restore the enclosing function's type-param context.
+        self.current_type_param_names = prev_tp_names;
+        self.current_type_param_bounds = prev_tp_bounds;
 
         Ok(TypedFuncDeclHir {
             name: func.name,
@@ -4160,12 +4384,210 @@ impl TypeChecker {
     /// `expected` applies only when the call is a `Result` constructor
     /// (`Ok(...)` / `Err(...)` inferring from context, D6); ordinary calls
     /// take their type from the callee's signature.
+    /// 0.1.2 S-T03: resolve a shape-method dot-call `receiver.method(args...)`.
+    /// Returns Some(result) if this is handled as a shape method call (or a
+    /// shape-method error), None to fall through to normal call handling.
+    fn try_typeck_shape_dot_call_typed(
+        &mut self,
+        typed_obj: TypedExprHir,
+        method: &str,
+        args: &[ExprHir],
+        span: Span,
+    ) -> Option<Result<TypedExprHir, ()>> {
+        let recv_ty = typed_obj.ty();
+
+        // Case 1: receiver is a type parameter — resolve through bounds.
+        if let Type::Param(i) = recv_ty.clone() {
+            let bounds = self
+                .current_type_param_bounds
+                .get(i)
+                .cloned()
+                .unwrap_or_default();
+            let mut found: Option<(String, Vec<Type>, Type)> = None; // (shape, param_tys_after_self, ret)
+            for b in &bounds {
+                let method_sig = self
+                    .shape_decls
+                    .get(&b.shape)
+                    .and_then(|s| s.methods.get(method))
+                    .cloned();
+                if let Some((mparams, mret)) = method_sig {
+                    let subst: Vec<Type> = b
+                        .args
+                        .iter()
+                        .map(|a| self.convert_type(a, b.span))
+                        .collect();
+                    let params: Vec<Type> = mparams
+                        .iter()
+                        .map(|t| crate::typeck::typed_hir::substitute_params(t, &subst))
+                        .collect();
+                    let ret = crate::typeck::typed_hir::substitute_params(&mret, &subst);
+                    found = Some((b.shape.clone(), params, ret));
+                    break;
+                }
+            }
+            if let Some((shape_name, mparams, ret_ty)) = found {
+                let expected_params: Vec<Type> =
+                    std::iter::once(recv_ty.clone()).chain(mparams).collect();
+                if args.len() != expected_params.len() - 1 {
+                    self.add_error(
+                        TypeckErrorKind::ArityMismatch {
+                            expected: expected_params.len() - 1,
+                            found: args.len(),
+                        },
+                        span,
+                    );
+                    return Some(Err(()));
+                }
+                let mut typed_args = vec![typed_obj];
+                for (idx, (arg, expected_ty)) in
+                    args.iter().zip(expected_params.iter().skip(1)).enumerate()
+                {
+                    let typed = match self.typeck_expr(arg.clone(), Some(expected_ty)) {
+                        Ok(t) => t,
+                        Err(()) => return Some(Err(())),
+                    };
+                    if let Err(e) =
+                        crate::typeck::unify::unify_assign(expected_ty, &typed.ty(), typed.span())
+                    {
+                        self.add_error(
+                            TypeckErrorKind::ArgTypeMismatch {
+                                index: idx,
+                                expected: expected_ty.clone(),
+                                found: typed.ty(),
+                            },
+                            e.span,
+                        );
+                        return Some(Err(()));
+                    }
+                    typed_args.push(typed);
+                }
+                let callee_name = format!("__shape_dispatch__{}.{}", shape_name, method);
+                let callee = TypedExprHir::Ident {
+                    name: callee_name,
+                    binding_id: BindingId(u32::MAX),
+                    ty: Type::Func(expected_params, Box::new(ret_ty.clone())),
+                    access: Access::Copy,
+                    hir_id: HirId(u32::MAX),
+                    span,
+                };
+                return Some(Ok(TypedExprHir::Call {
+                    callee: Box::new(callee),
+                    args: typed_args,
+                    ty: ret_ty,
+                    partial: None,
+                    type_args: Some(vec![recv_ty]),
+                }));
+            }
+            // No bound provided this method.
+            self.add_error(
+                TypeckErrorKind::ShapeMethodNotFound {
+                    method: method.to_string(),
+                    ty: recv_ty,
+                },
+                span,
+            );
+            return Some(Err(()));
+        }
+
+        // Case 2: concrete receiver type.
+        let target_key = recv_ty.name();
+        let mut found_impl: Option<(String, Vec<Type>, Type)> = None;
+        for ((_, tkey), conf) in &self.conforms {
+            if tkey != &target_key {
+                continue;
+            }
+            if let Some(emitted) = conf.method_impls.get(method)
+                && let Some(sig) = self.func_signatures.get(emitted).cloned()
+            {
+                found_impl = Some((emitted.clone(), sig.0, sig.1));
+                break;
+            }
+        }
+        if let Some((emitted, param_tys, ret_ty)) = found_impl {
+            if args.len() + 1 != param_tys.len() {
+                self.add_error(
+                    TypeckErrorKind::ArityMismatch {
+                        expected: param_tys.len().saturating_sub(1),
+                        found: args.len(),
+                    },
+                    span,
+                );
+                return Some(Err(()));
+            }
+            let mut typed_args = vec![typed_obj];
+            for (idx, (arg, expected_ty)) in args.iter().zip(param_tys.iter().skip(1)).enumerate() {
+                let typed = match self.typeck_expr(arg.clone(), Some(expected_ty)) {
+                    Ok(t) => t,
+                    Err(()) => return Some(Err(())),
+                };
+                if let Err(e) =
+                    crate::typeck::unify::unify_assign(expected_ty, &typed.ty(), typed.span())
+                {
+                    self.add_error(
+                        TypeckErrorKind::ArgTypeMismatch {
+                            index: idx,
+                            expected: expected_ty.clone(),
+                            found: typed.ty(),
+                        },
+                        e.span,
+                    );
+                    return Some(Err(()));
+                }
+                typed_args.push(typed);
+            }
+            let callee = TypedExprHir::Ident {
+                name: emitted,
+                binding_id: BindingId(u32::MAX),
+                ty: Type::Func(param_tys, Box::new(ret_ty.clone())),
+                access: Access::Copy,
+                hir_id: HirId(u32::MAX),
+                span,
+            };
+            return Some(Ok(TypedExprHir::Call {
+                callee: Box::new(callee),
+                args: typed_args,
+                ty: ret_ty,
+                partial: None,
+                type_args: None,
+            }));
+        }
+
+        // No conform method found.
+        match &recv_ty {
+            Type::Struct(_) | Type::Tuple(_) => None,
+            _ => {
+                self.add_error(
+                    TypeckErrorKind::ShapeMethodNotFound {
+                        method: method.to_string(),
+                        ty: recv_ty,
+                    },
+                    span,
+                );
+                Some(Err(()))
+            }
+        }
+    }
+
     fn typeck_call(
         &mut self,
         func: ExprHir,
         mut args: Vec<ExprHir>,
         expected: Option<&Type>,
     ) -> Result<TypedExprHir, ()> {
+        // 0.1.2 S-T03: shape method dot-call `receiver.method(args...)`.
+        if let ExprHir::Field(obj_expr, member) = &func
+            && member != "send"
+            && member != "recv"
+        {
+            let typed_obj = self.typeck_expr(*obj_expr.clone(), None)?;
+            let call_span = typed_obj.span();
+            if let Some(result) =
+                self.try_typeck_shape_dot_call_typed(typed_obj, member, &args, call_span)
+            {
+                return result;
+            }
+        }
+
         // 0.0.4 T07a: `c.send(v)` / `c.recv()` — recognized in typeck, not grammar.
         // Parser produces Call(Field(c, "send"), [v]). If receiver type is channel<T>
         // and member is send/recv, rewrite to ChannelSend/ChannelRecv.
@@ -4532,6 +4954,8 @@ impl TypeChecker {
                 );
                 return Err(());
             }
+            // 0.1.2 S-T03: shape-bound checking at instantiation.
+            self.check_shape_bounds(&scheme, &type_args, typed_func.span())?;
             let (concrete_params, concrete_ret) = scheme.instantiate(&type_args);
             // 0.1.1 G-T10/G-T11 (D5/D6): a `Param` in the instantiated
             // signature is the *enclosing* scheme's parameter, legal inside a

@@ -75,6 +75,16 @@ pub struct ConformDeclHir {
     pub span: Span,
 }
 
+/// One resolved shape bound on a type parameter (0.1.2 S-T03, PLAN D3):
+/// `T: Show` or `T: Eq[int]`. The shape name is mangled; the type
+/// arguments are resolved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeParamBoundHir {
+    pub shape: String,
+    pub args: Vec<Type>,
+    pub span: Span,
+}
+
 /// Top-level item in HIR.
 #[derive(Debug, Clone, PartialEq)]
 pub enum HirItem {
@@ -119,6 +129,9 @@ pub struct StructDeclHir {
     /// registers them declaration-locally; typeck resolves a field
     /// type's bare `T` to `Type::Param(i)` by this order.
     pub type_params: Vec<String>,
+    /// Per-type-parameter shape bounds, parallel to `type_params` (0.1.2
+    /// S-T03, PLAN D3).
+    pub type_param_bounds: Vec<Vec<TypeParamBoundHir>>,
 }
 /// One struct field in HIR.
 #[derive(Debug, Clone, PartialEq)]
@@ -161,6 +174,10 @@ pub struct FuncDeclHir {
     /// them in the declaration-local scope; G-T07 consumes them for
     /// monomorphization.
     pub type_params: Vec<String>,
+    /// Per-type-parameter shape bounds, parallel to `type_params` (0.1.2
+    /// S-T03, PLAN D3). `type_param_bounds[i]` holds the bounds on
+    /// `type_params[i]`.
+    pub type_param_bounds: Vec<Vec<TypeParamBoundHir>>,
 }
 
 /// Function parameter in HIR.
@@ -211,6 +228,9 @@ pub struct ConstDeclHir {
 pub struct EnumDeclHir {
     pub name: String,
     pub type_params: Vec<String>,
+    /// Per-type-parameter shape bounds, parallel to `type_params` (0.1.2
+    /// S-T03, PLAN D3).
+    pub type_param_bounds: Vec<Vec<TypeParamBoundHir>>,
     pub variants: Vec<EnumVariantHir>,
     pub span: Span,
     pub is_pub: bool,
@@ -226,6 +246,7 @@ pub struct EnumVariantHir {
 
 /// Statement in HIR.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum StmtHir {
     Decl(DeclHir),
     Expr(Box<ExprHir>, bool), // bool = has_semicolon

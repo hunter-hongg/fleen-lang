@@ -6148,3 +6148,82 @@ func main() {
         "explicit named-type argument must instantiate `id<Point>`: {funcs:?}"
     );
 }
+
+// ---- 0.1.2 S-T03: shape bounds and dot-call resolution ----
+
+#[test]
+fn shape_bound_satisfied_dot_call_resolves() {
+    let src = r#"
+shape Show {
+    func show(self): string;
+}
+conform int Show {
+    func show(self): string = "ok";
+}
+func f<T: Show>(x: T): string = x.show();
+func main(): string = f[int](42);
+"#;
+    assert!(compile_to_typed(src).is_ok());
+}
+
+#[test]
+fn shape_bound_not_satisfied_reports_error() {
+    let src = r#"
+shape Show {
+    func show(self): string;
+}
+func f<T: Show>(x: T): string = x.show();
+func main(): string = f[int](42);
+"#;
+    let errs = compile_to_typed(src).expect_err("should fail");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            crate::typeck::error::TypeckErrorKind::ShapeBoundNotSatisfied { .. }
+        )),
+        "expected ShapeBoundNotSatisfied, got: {:?}",
+        errs
+    );
+}
+
+#[test]
+fn shape_dot_call_resolves_concrete() {
+    let src = r#"
+shape Show {
+    func show(self): string;
+}
+conform int Show {
+    func show(self): string = "ok";
+}
+func main(): string {
+    x = 42;
+    x.show()
+}
+"#;
+    assert!(compile_to_typed(src).is_ok());
+}
+
+#[test]
+fn shape_unknown_method_reports_error() {
+    let src = r#"
+shape Show {
+    func show(self): string;
+}
+conform int Show {
+    func show(self): string = "ok";
+}
+func main() {
+    x = 42;
+    x.foo();
+}
+"#;
+    let errs = compile_to_typed(src).expect_err("should fail");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            crate::typeck::error::TypeckErrorKind::ShapeMethodNotFound { .. }
+        )),
+        "expected ShapeMethodNotFound, got: {:?}",
+        errs
+    );
+}

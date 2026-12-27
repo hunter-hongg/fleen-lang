@@ -259,6 +259,17 @@ pub struct EnumDecl {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypeParam {
     pub name: String,
+    /// 0.1.2 S-T03: optional shape bounds written as `T: Show` or
+    /// `T: Eq[T]` (empty for an unbounded type parameter).
+    pub bounds: Vec<TypeBound>,
+    pub span: Span,
+}
+
+/// One shape bound on a type parameter: `Show` or `Eq[T]` (0.1.2 S-T03).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeBound {
+    pub shape: String,
+    pub args: Vec<Type>,
     pub span: Span,
 }
 

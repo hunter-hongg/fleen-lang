@@ -32,7 +32,7 @@ use hir::{
     EnumVariantHir, ExprChooseHir, ExprForHir, ExprGenericArgsHir, ExprHir, ExprIfHir,
     ExprSelectHir, ExprWhileHir, FuncBodyHir, FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir,
     InterpPartHir, ParamHir, PatternHir, PatternSite, SelectArmHir, StmtHir, StructDeclHir,
-    StructFieldHir, VarBindingHir,
+    StructFieldHir, TypeParamBoundHir, VarBindingHir,
 };
 use hir::{ConformDeclHir, ShapeDeclHir};
 pub use modules::{
@@ -191,6 +191,11 @@ struct Resolver {
     /// the names are `Option<T>`'s `T` — not values, not bindings, not
     /// visible outside the declaration body.
     type_param_scope: Vec<String>,
+    /// 0.1.2 S-T03: shapes declared in the current module, keyed by bare
+    /// name -> (mangled name, type-param arity). Populated by
+    /// `collect_shapes_and_conforms` so type-parameter bounds can validate
+    /// shape references and resolve shape names/args.
+    shape_table: HashMap<String, (String, usize)>,
     /// 0.0.8 T04 (D3): curried signature halves awaiting their body, keyed by
     /// name, with the item index the signature line appeared at. Registration
     /// is global (every signature is predeclared before any body resolves —
@@ -228,6 +233,7 @@ impl Resolver {
             enum_table: HashMap::new(),
             variant_to_enum: HashMap::new(),
             type_param_scope: Vec::new(),
+            shape_table: HashMap::new(),
             generic_func_names: HashMap::new(),
             pending_sigs: HashMap::new(),
             matched_sigs: HashMap::new(),
@@ -294,6 +300,7 @@ impl Resolver {
         let decl = EnumDeclHir {
             name: BUILTIN_RESULT_PATH.to_string(),
             type_params: vec!["T".to_string(), "E".to_string()],
+            type_param_bounds: vec![Vec::new(), Vec::new()],
             variants: vec![variant("Ok", param("T")), variant("Err", param("E"))],
             span: Span::SYNTHETIC,
             // The prelude registration is a resolution-time seed, never an
@@ -593,6 +600,7 @@ impl Resolver {
                     "type-parameter scope must be empty outside payload resolution"
                 );
                 self.type_param_scope = struct_params.clone();
+                let type_param_bounds = self.resolve_type_param_bounds(&s.type_params);
                 let field_tys: Vec<Type> = s
                     .fields
                     .iter()
@@ -602,6 +610,7 @@ impl Resolver {
                 structs.push(StructDeclHir {
                     name: mangled,
                     type_params: struct_params,
+                    type_param_bounds,
                     fields: s
                         .fields
                         .iter()
@@ -1227,12 +1236,15 @@ impl Resolver {
             });
         }
 
-        let (params, body, ret_type) = {
+        let (params, body, ret_type, type_param_bounds) = {
             debug_assert!(
                 self.type_param_scope.is_empty(),
                 "type-parameter scope must be empty outside payload resolution"
             );
             self.type_param_scope = func_params.clone();
+            // 0.1.2 S-T03: resolve shape bounds under the type-param scope so
+            // a bound arg like `Eq[T]` sees `T` as the declaration parameter.
+            let type_param_bounds = self.resolve_type_param_bounds(&func.type_params);
             let out = self.resolve_function_body(func.params, func.body);
             // The return type must also be resolved under the type-parameter
             // scope so a bare `T` (e.g. `func id<T>(x: T): T`) resolves to
@@ -1242,7 +1254,7 @@ impl Resolver {
                 .as_ref()
                 .map(|ty| self.resolve_type(ty, func.span));
             self.type_param_scope.clear();
-            (out.0, out.1, ret_type)
+            (out.0, out.1, ret_type, type_param_bounds)
         };
 
         let hir_id = self.next_hir_id();
@@ -1279,6 +1291,7 @@ impl Resolver {
             is_unsafe: func.is_unsafe,
             is_trusted: func.is_trusted,
             type_params: func_params,
+            type_param_bounds,
         })
     }
 
@@ -2586,6 +2599,14 @@ impl Resolver {
                 self.push_duplicate(&name, first_span, span);
                 continue;
             }
+            // Resolve type-parameter bounds (0.1.2 S-T03) under the param scope.
+            debug_assert!(
+                self.type_param_scope.is_empty(),
+                "type-parameter scope must be empty outside payload resolution"
+            );
+            self.type_param_scope = params.clone();
+            let type_param_bounds = self.resolve_type_param_bounds(&e.type_params);
+            self.type_param_scope.clear();
             // Duplicate variant names within one enum are a registration
             // error (D3: the variant namespace is per-enum, checked here).
             let variants = self.resolve_enum_variants(&params, &e.variants);
@@ -2597,6 +2618,7 @@ impl Resolver {
             let decl = EnumDeclHir {
                 name: mangled,
                 type_params: params.clone(),
+                type_param_bounds,
                 variants,
                 span: e.span,
                 is_pub: e.is_pub,
@@ -2624,6 +2646,63 @@ impl Resolver {
             }
         }
         enums
+    }
+
+    /// Resolve shape bounds on type parameters (0.1.2 S-T03, PLAN D3).
+    /// Validates the shape name and arity against the module shape table.
+    fn resolve_type_param_bounds(
+        &mut self,
+        type_params: &[crate::parser::ast::TypeParam],
+    ) -> Vec<Vec<TypeParamBoundHir>> {
+        type_params
+            .iter()
+            .map(|p| {
+                p.bounds
+                    .iter()
+                    .map(|b| {
+                        if let Some((mangled, arity)) = self.shape_table.get(&b.shape).cloned() {
+                            if b.args.len() != arity {
+                                self.add_error(
+                                    ResolveErrorKind::ShapeTypeArgMismatch {
+                                        shape: b.shape.clone(),
+                                        declared: arity,
+                                        written: b.args.len(),
+                                    },
+                                    b.span,
+                                );
+                            }
+                            let args = b
+                                .args
+                                .iter()
+                                .map(|t| self.resolve_type(t, b.span))
+                                .collect();
+                            TypeParamBoundHir {
+                                shape: mangled,
+                                args,
+                                span: b.span,
+                            }
+                        } else {
+                            self.add_error(
+                                ResolveErrorKind::UnknownShape {
+                                    name: b.shape.clone(),
+                                },
+                                b.span,
+                            );
+                            let args = b
+                                .args
+                                .iter()
+                                .map(|t| self.resolve_type(t, b.span))
+                                .collect();
+                            TypeParamBoundHir {
+                                shape: b.shape.clone(),
+                                args,
+                                span: b.span,
+                            }
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     /// Collect `shape` and `conform` declarations (0.1.2 S-T02, PLAN D1/D2).
@@ -2718,6 +2797,10 @@ impl Resolver {
             if !ok {
                 continue;
             }
+            self.shape_table.insert(
+                shape.name.clone(),
+                (mangled.clone(), shape.type_params.len()),
+            );
             shapes.push(ShapeDeclHir {
                 name: mangled,
                 type_params: shape.type_params.iter().map(|p| p.name.clone()).collect(),

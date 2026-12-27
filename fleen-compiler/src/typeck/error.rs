@@ -274,6 +274,17 @@ pub enum TypeckErrorKind {
     /// inference). Carries the unresolved parameter names for an actionable
     /// message pointing at the explicit `[...]` spelling.
     GenericArgInferenceFailed { name: String, params: Vec<String> },
+    /// 0.1.2 S-T03 (PLAN D3): a concrete type argument supplied to a generic
+    /// does not satisfy a shape bound declared on the corresponding type
+    /// parameter.
+    ShapeBoundNotSatisfied {
+        type_param: String,
+        shape: String,
+        actual: Type,
+    },
+    /// 0.1.2 S-T03 (PLAN D4): a dot-call names a method that no in-scope
+    /// conform provides for the receiver type.
+    ShapeMethodNotFound { method: String, ty: Type },
     /// 0.1.1 G-T11 (D8): monomorphization exceeded the per-scheme (256) or
     /// per-module (1024) instance cap because a recursive generic call grew
     /// its type arguments without bound (e.g. `func f<T>(x: T) { f([x]) }`).
@@ -979,6 +990,27 @@ impl TypeckErrorKind {
                 write!(
                     f,
                     "cannot infer type parameter(s) {listed} in call to `{name}` — \n                     help: supply the full explicit type argument list, e.g. `{name}[…]`"
+                )
+            }
+            TypeckErrorKind::ShapeBoundNotSatisfied {
+                type_param,
+                shape,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "ShapeBoundNotSatisfied: type `{}` does not satisfy bound `{}` of type parameter `{}`",
+                    actual.name(),
+                    shape,
+                    type_param
+                )
+            }
+            TypeckErrorKind::ShapeMethodNotFound { method, ty } => {
+                write!(
+                    f,
+                    "ShapeMethodNotFound: no method `{}` for type `{}`",
+                    method,
+                    ty.name()
                 )
             }
             TypeckErrorKind::GenericArgArityMismatch {

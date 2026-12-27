@@ -889,18 +889,36 @@ impl RewriteCtx<'_> {
                 if let Some(tas) = type_args.take()
                     && let Some(scheme) = scheme_name(callee)
                 {
-                    let mangled = self.enqueue(scheme, &tas, callee.span());
-                    let (binding_id, hir_id) = callee_ids(callee);
-                    let callee_ty = self.ty(&callee.ty());
-                    let callee_span = callee.span();
-                    **callee = TypedExprHir::Ident {
-                        name: mangled,
-                        binding_id,
-                        ty: callee_ty,
-                        access: Access::Copy,
-                        hir_id,
-                        span: callee_span,
-                    };
+                    // 0.1.2 S-T03: shape-method dispatch. The type arg is the
+                    // receiver/target type; resolve to the conform impl name.
+                    if let Some(rest) = scheme.strip_prefix("__shape_dispatch__") {
+                        let concrete_target = self.ty(&tas[0]);
+                        let mangled = format!("{}#{}", rest, concrete_target.name());
+                        let (binding_id, hir_id) = callee_ids(callee);
+                        let callee_ty = self.ty(&callee.ty());
+                        let callee_span = callee.span();
+                        **callee = TypedExprHir::Ident {
+                            name: mangled,
+                            binding_id,
+                            ty: callee_ty,
+                            access: Access::Copy,
+                            hir_id,
+                            span: callee_span,
+                        };
+                    } else {
+                        let mangled = self.enqueue(scheme, &tas, callee.span());
+                        let (binding_id, hir_id) = callee_ids(callee);
+                        let callee_ty = self.ty(&callee.ty());
+                        let callee_span = callee.span();
+                        **callee = TypedExprHir::Ident {
+                            name: mangled,
+                            binding_id,
+                            ty: callee_ty,
+                            access: Access::Copy,
+                            hir_id,
+                            span: callee_span,
+                        };
+                    }
                 } else {
                     self.expr(callee);
                 }
@@ -912,18 +930,34 @@ impl RewriteCtx<'_> {
             }
             TypedExprHir::GenericArgs(g) => {
                 if let Some(scheme) = scheme_name(&g.base) {
-                    let mangled = self.enqueue(scheme, &g.type_args, g.span);
-                    let ty = self.ty(&g.ty);
-                    let (binding_id, hir_id) = callee_ids(&g.base);
-                    let span = g.span;
-                    *e = TypedExprHir::Ident {
-                        name: mangled,
-                        binding_id,
-                        ty,
-                        access: Access::Copy,
-                        hir_id,
-                        span,
-                    };
+                    if let Some(rest) = scheme.strip_prefix("__shape_dispatch__") {
+                        let concrete_target = self.ty(&g.type_args[0]);
+                        let mangled = format!("{}#{}", rest, concrete_target.name());
+                        let ty = self.ty(&g.ty);
+                        let (binding_id, hir_id) = callee_ids(&g.base);
+                        let span = g.span;
+                        *e = TypedExprHir::Ident {
+                            name: mangled,
+                            binding_id,
+                            ty,
+                            access: Access::Copy,
+                            hir_id,
+                            span,
+                        };
+                    } else {
+                        let mangled = self.enqueue(scheme, &g.type_args, g.span);
+                        let ty = self.ty(&g.ty);
+                        let (binding_id, hir_id) = callee_ids(&g.base);
+                        let span = g.span;
+                        *e = TypedExprHir::Ident {
+                            name: mangled,
+                            binding_id,
+                            ty,
+                            access: Access::Copy,
+                            hir_id,
+                            span,
+                        };
+                    }
                 } else {
                     // Total fallback for a malformed tree: substitute the
                     // types and keep the node rather than panicking.
