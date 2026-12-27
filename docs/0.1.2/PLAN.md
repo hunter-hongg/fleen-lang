@@ -1,0 +1,136 @@
+# 0.1.2 — The Shape & Standalone Release
+
+> **Codename**: TBD (settled at the release gate).
+>
+> **Goal**: two independent capabilities — a **shape system** for bounded
+> polymorphism (`shape Show { ... }`, `conform int Show`, `func f[T: Show]`)
+> and **standalone executables** (compile `.fln` to bytecode, embed it in a
+> single binary, unpack and run via the Fleen VM at runtime). No new LLVM
+> backend; the VM ships inside the executable.
+>
+> **Theme**: extend the abstraction machinery opened by 0.1.1 generics with
+> bounded polymorphism, and give users a zero-dependency way to ship Fleen
+> programs. Bytecode stays at content-driven v10; no new opcodes.
+
+---
+
+## 0. Relationship to adjacent versions
+
+| Version | Scope |
+|---------|-------|
+| 0.1.0 | complete — tuples, map mutable write + `entries`, string escapes + intrinsics, channel `close` + `select`; bytecode v10 (content-driven) |
+| 0.1.1 | complete — generics, monomorphization, explicit `[...]` type args; bytecode v10 |
+| **0.1.2** | **shape system + standalone executables** — bounded polymorphism via `shape`/`conform`; single-file executables embedding the Fleen VM |
+| later 0.1.x boards | closures, deep `==`, operator overloading, iterator protocol, file I/O, async/await, … — one board and one `PLAN.md` revision each |
+
+### 0.1 Scope of this cut
+
+Two cards, each independent:
+
+- **Shape system** (`shape Show { ... }`, `conform int Show`, `[T: Show]` bounds, `x.show()` method calls) — parser/resolver/typeck changes in `fleet-compiler`; no bytecode change.
+- **Standalone executable** (new crate `fleet-run`: compile to bytecode, `include_bytes!`, unpack to temp dir at runtime, execute via `fleet-vm`) — new crate + CLI; no compiler or VM changes required.
+
+Each card is closed with unit and e2e tests.
+
+### 0.2 Version-semantics note
+
+0.1.x is not a semver stability promise; 1.0.0 is (PLAN 0.1.0 §0.2). Syntax settled here is intended to survive into 1.0.0; each decision's **Locks** line states what becomes a breaking change to reverse.
+
+### 0.3 Breaking set
+
+**None.** No new reserved word beyond `shape` and `conform`; no existing valid program changes meaning. `shape`, `conform` are added as reserved keywords. `x.show()` method-call syntax is a new expression shape previously a parse error. The regression-first rule (SPEC §7) keeps `a < b`, `x[0]`, `f(1) < g(2)` green.
+
+### 0.4 Settled by the maintainer (2026-12-27)
+
+The following were approved in conversation before this PLAN was written:
+
+- Shape keyword: **`shape`**; conform keyword: **`conform`**; conform form: **`conform int Show`** (shape name first, target type second).
+- Bounds on type parameters use **colon**: `func f[T: Show](x: T): string`.
+- Method-call syntax: **`x.show()`** (postfix dot-call on a value).
+- No `impl` keyword; `conform` is the only implementation form.
+- Standalone crate name: **`fleet-run`** (tentative); bytecode embedded at build time; VM unpacked to a temp directory at runtime; no LLVM backend.
+
+---
+
+## 1. Decisions
+
+### D1 — Shape declaration
+
+A `shape` declaration introduces a named set of function signatures (a "shape", aka type class):
+
+```fleen
+shape Show {
+    func show(self): string;
+}
+
+shape Eq[T] {
+    func eq(self, other: T): bool;
+}
+```
+
+Shape names live in a declaration-local scope; `DuplicateShape` on repeats, mirroring the 0.1.1 `DuplicateTypeParam` rule. Shapes may carry their own type parameters (`Eq[T]`).
+
+**Locks**: `shape` becomes a reserved keyword.
+
+### D2 — Conform implementation
+
+A `conform` declaration implements a shape for a concrete type:
+
+```fleen
+conform int Show {
+    func show(self): string { ... }
+}
+
+conform string Eq[string] {
+    func eq(self, other: string): bool { ... }
+}
+```
+
+Form: `conform <TargetType> <ShapeName>[<TypeArgs>]`. The target type must be a concrete (non-generic) type or a type applied to concrete args.
+
+**Locks**: `conform` becomes a reserved keyword; argument order `<target> <shape>` is fixed.
+
+### D3 — Type-parameter bounds
+
+Generic declarations may constrain type parameters with shape bounds:
+
+```fleen
+func f[T: Show](x: T): string { x.show() }
+func first[A: Eq[A], B](p: (A, B)): A = p.0
+```
+
+`[T: Show]` means `T` must have a `conform` for `Show` in scope. Multiple bounds: `[T: Show, U: Eq[T]]`.
+
+**Locks**: bounds syntax `:` after the type parameter name; no where-clauses in this cut.
+
+### D4 — Method-call syntax
+
+A value of a conforming type may call its shape's functions with dot syntax:
+
+```fleen
+x = 42;
+print(x.show());   // resolves through `conform int Show`
+```
+
+`x.show()` desugars to `Show.show(x)` (shape function with `self` first). Requires the shape to be in scope at the call site.
+
+**Locks**: `x.show()` is a new expression form; previously `x[...]` or `x.f(...)` only. No operator overloading in this cut.
+
+### D5 — Standalone executable
+
+A new crate `fleet-run` depends on `fleet-compiler` and `fleet-vm`. It compiles a `.fln` source to bytecode at build time, embeds the bytecode via `include_bytes!`, and at runtime unpacks it to a temporary directory (or loads it directly in memory) and executes it via `fleet-vm`.
+
+No changes to `fleet-compiler`, `fleet-vm`, or `fleet-verify`. No new opcodes. No LLVM backend.
+
+**Locks**: bytecode stays v10; the standalone binary is a packaging/deployment concern, not a language change.
+
+---
+
+## 2. Work items (planned, not started)
+
+- Shape parser (`shape`/`conform` keywords, declaration grammar)
+- Shape resolver (scope, duplicate checks, conform lookup)
+- Shape typeck (bounds checking `[T: Show]`, method-call resolution, `self` binding)
+- Standalone crate skeleton (`fleet-run`, `include_bytes!` embed, temp-dir unpack, VM execute)
+- Unit tests + e2e fixtures for shape + standalone
+- PLAN/TICKETS landing (this file), CHANGELOG + lang_docs updates
