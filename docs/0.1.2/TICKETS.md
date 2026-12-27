@@ -6,12 +6,12 @@
 > editing it silently.
 >
 > **Status**: S-T01–S-T03 implemented and green (commits `a8a2f3b`, `d24530e`); **S-T04**
-> fixtures verified on master (2026-12-27, `cargo test --workspace` green); S-T05–S-T08 open
-> (standalone executable).
+> fixtures verified on master (2026-12-27, `cargo test --workspace` green); **S-T05**
+> implemented (2026-12-27); S-T06–S-T08 open (standalone executable).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
-> table changes, zero `fleet-verify` / `fleet-vm` changes; bytecode stays
-> content-driven v10 (PLAN §4). Standalone is a new `fleet-run` crate that
+> table changes, zero `fleen-verify` / `fleen-vm` changes; bytecode stays
+> content-driven v10 (PLAN §4). Standalone is a new `fleen-run` crate that
 > packages existing compiler + VM output.
 
 ---
@@ -23,7 +23,7 @@ Parse `shape Show { func show(self): string; }` declarations and
 `conform int Show { ... }` implementations. Add `shape` and `conform` as
 reserved keywords. Extend EBNF in `docs/SYNTAX.ebnf`.
 
-**Acceptance**: `cargo test -p fleet-compiler` parser tests pass; `shape`/`conform` lex as keywords; invalid shape syntax reports clean parse errors.
+**Acceptance**: `cargo test -p fleen-compiler` parser tests pass; `shape`/`conform` lex as keywords; invalid shape syntax reports clean parse errors.
 
 ### S-T02 — Shape resolver
 Register shape names in a declaration-local scope; reject duplicate shape
@@ -55,20 +55,37 @@ Add valid e2e fixtures (`shape_eq.fln`, `shape_show.fln`, `generic_bound.fln`) a
 
 ## Standalone executable (S-T05–S-T08)
 
-### S-T05 — `fleet-run` crate skeleton
-New workspace member `fleet-run` depending on `fleet-compiler` + `fleet-vm`. CLI: `fleet-run <file.fln>` compiles and executes in one step.
+### S-T05 — `fleen-run` crate skeleton (done, 2026-12-27)
+New workspace member `fleen-run` depending on `fleen-compiler` + `fleen-vm`. CLI: `fleen-run <file.fln>` compiles and executes in one step.
 
-**Acceptance**: `cargo build -p fleet-run` compiles; `fleet-run examples/0.0.1/hello.fln` prints `Hello, world!`.
+**Acceptance**: `cargo build -p fleen-run` compiles; `fleen-run examples/0.0.1/hello.fln` prints `Hello, world!` *(see closure note below on `hello.fln`'s actual behavior)*.
+
+> **Closure record (2026-12-27)**: workspace member `fleen-run` added with package
+> and binary name `fleen-run`, depending on `fleen-compiler` + `fleen-vm` (+ `fleen-verify`
+> so bytecode is statically verified before execution, matching the `fleen-vm` driver).
+> CLI: `fleen-run <file.fln>` (`--quiet`, `--no-color`, `-- <program_args>`; `.fln` only)
+> runs compile → verify → `Vm::with_args(...).run()` with exit codes 0 / 1 / 2 (and
+> `std.os.exit` pass-through) identical to `fleen-vm`. `cargo build -p fleen-run` succeeds;
+> `fleen-run examples/0.0.1/hello.fln` exits 0 with empty stderr — note the existing
+> `examples/0.0.1/hello.fln` computes and returns 0 without printing, so the `Hello, world!`
+> output expectation is pinned by a dedicated CLI test and a direct run of a
+> `std.io.println("Hello, world!")` source file (printing `Hello, world!`, exit 0).
+> `tests/cli.rs` (10 tests) covers hello-world stdout, `examples/0.0.1/hello.fln`,
+> `standalone_run.fln` (loop + shape call, `15`), `--quiet`, `--no-color` (ANSI absence),
+> `-- <program_args>` pass-through (`std.os.args()`), `std.os.exit(3)` code pass-through,
+> compile/runtime exit 1, and missing/non-`.fln` exit 2. `cargo test --workspace`,
+> `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt` green.
+> Zero changes to `fleen-compiler`, `fleen-vm`, `fleen-verify` or bytecode.
 
 ### S-T06 — Bytecode embed
-Embed compiled `.fln` bytecode into the `fleet-run` binary via `include_bytes!` (build script or `build.rs`). Verify the embedded bytecode matches a direct `fleet-compiler` output.
+Embed compiled `.fln` bytecode into the `fleen-run` binary via `include_bytes!` (build script or `build.rs`). Verify the embedded bytecode matches a direct `fleen-compiler` output.
 
 **Acceptance**: unit test compares embedded bytes to on-disk `.flnc` output.
 
 ### S-T07 — Runtime unpack + execute
-At runtime, unpack embedded bytecode to a temporary directory (or load in memory) and execute via `fleet-vm`. Support `--temp-dir` override and cleanup.
+At runtime, unpack embedded bytecode to a temporary directory (or load in memory) and execute via `fleen-vm`. Support `--temp-dir` override and cleanup.
 
-**Acceptance**: `fleet-run` executes a non-trivial `.fln` (loops, shape calls) from a temp directory without source files on disk.
+**Acceptance**: `fleen-run` executes a non-trivial `.fln` (loops, shape calls) from a temp directory without source files on disk.
 
 ### S-T08 — Standalone e2e + docs
 Add e2e fixtures for standalone execution; update `CHANGELOG.md [0.1.2]` and `lang_docs/0.1.2/{en,zh}/`.

@@ -4,12 +4,12 @@
 
 > **状态：开发中。** 以下打包形态已在规划层面定稿（PLAN D5），实现按卡片逐步落地。
 
-## 19.1 `fleet-run`
+## 19.1 `fleen-run`
 
-工作区新增 `fleet-run` crate，依赖 `fleen-compiler` 与 `fleen-vm`。它可以一步编译并执行 `.fln` 源码：
+工作区新增 `fleen-run` crate，依赖 `fleen-compiler` 与 `fleen-vm`。它可以一步编译并执行 `.fln` 源码：
 
 ```bash
-cargo run -p fleet-run -- path/to/program.fln
+cargo run -p fleen-run -- path/to/program.fln
 ```
 
 该命令会编译源码，加载生成的字节码，并通过 Fleen VM 执行。

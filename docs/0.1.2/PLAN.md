@@ -27,8 +27,8 @@
 
 Two cards, each independent:
 
-- **Shape system** (`shape Show { ... }`, `conform int Show`, `[T: Show]` bounds, `x.show()` method calls) — parser/resolver/typeck changes in `fleet-compiler`; no bytecode change.
-- **Standalone executable** (new crate `fleet-run`: compile to bytecode, `include_bytes!`, unpack to temp dir at runtime, execute via `fleet-vm`) — new crate + CLI; no compiler or VM changes required.
+- **Shape system** (`shape Show { ... }`, `conform int Show`, `[T: Show]` bounds, `x.show()` method calls) — parser/resolver/typeck changes in `fleen-compiler`; no bytecode change.
+- **Standalone executable** (new crate `fleen-run`: compile to bytecode, `include_bytes!`, unpack to temp dir at runtime, execute via `fleen-vm`) — new crate + CLI; no compiler or VM changes required.
 
 Each card is closed with unit and e2e tests.
 
@@ -48,7 +48,7 @@ The following were approved in conversation before this PLAN was written:
 - Bounds on type parameters use **colon**: `func f[T: Show](x: T): string`.
 - Method-call syntax: **`x.show()`** (postfix dot-call on a value).
 - No `impl` keyword; `conform` is the only implementation form.
-- Standalone crate name: **`fleet-run`** (tentative); bytecode embedded at build time; VM unpacked to a temp directory at runtime; no LLVM backend.
+- Standalone crate name: **`fleen-run`** (tentative); bytecode embedded at build time; VM unpacked to a temp directory at runtime; no LLVM backend.
 
 ---
 
@@ -118,9 +118,9 @@ print(x.show());   // resolves through `conform int Show`
 
 ### D5 — Standalone executable
 
-A new crate `fleet-run` depends on `fleet-compiler` and `fleet-vm`. It compiles a `.fln` source to bytecode at build time, embeds the bytecode via `include_bytes!`, and at runtime unpacks it to a temporary directory (or loads it directly in memory) and executes it via `fleet-vm`.
+A new crate `fleen-run` depends on `fleen-compiler` and `fleen-vm`. It compiles a `.fln` source to bytecode at build time, embeds the bytecode via `include_bytes!`, and at runtime unpacks it to a temporary directory (or loads it directly in memory) and executes it via `fleen-vm`.
 
-No changes to `fleet-compiler`, `fleet-vm`, or `fleet-verify`. No new opcodes. No LLVM backend.
+No changes to `fleen-compiler`, `fleen-vm`, or `fleen-verify`. No new opcodes. No LLVM backend.
 
 **Locks**: bytecode stays v10; the standalone binary is a packaging/deployment concern, not a language change.
 
@@ -131,6 +131,6 @@ No changes to `fleet-compiler`, `fleet-vm`, or `fleet-verify`. No new opcodes. N
 - Shape parser (`shape`/`conform` keywords, declaration grammar)
 - Shape resolver (scope, duplicate checks, conform lookup)
 - Shape typeck (bounds checking `[T: Show]`, method-call resolution, `self` binding)
-- Standalone crate skeleton (`fleet-run`, `include_bytes!` embed, temp-dir unpack, VM execute)
+- Standalone crate skeleton (`fleen-run`, `include_bytes!` embed, temp-dir unpack, VM execute)
 - Unit tests + e2e fixtures for shape + standalone
 - PLAN/TICKETS landing (this file), CHANGELOG + lang_docs updates

@@ -4,12 +4,12 @@
 
 > **Status: in progress.** The packaging shape below is settled at planning level (PLAN D5) but the implementation is landing card by card.
 
-## 19.1 `fleet-run`
+## 19.1 `fleen-run`
 
-The `fleet-run` workspace crate depends on `fleen-compiler` and `fleen-vm`. It compiles a `.fln` source and executes it in one step:
+The `fleen-run` workspace crate depends on `fleen-compiler` and `fleen-vm`. It compiles a `.fln` source and executes it in one step:
 
 ```bash
-cargo run -p fleet-run -- path/to/program.fln
+cargo run -p fleen-run -- path/to/program.fln
 ```
 
 The command compiles the source, loads the resulting bytecode, and runs it through the Fleen VM.

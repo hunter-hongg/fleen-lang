@@ -1,0 +1,13 @@
+[package]
+name = "fleen-run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fleen standalone runner: compile a .fln source file and execute it on the Fleen VM in one step"
+
+[dependencies]
+fleen-compiler = { path = "../fleen-compiler" }
+fleen-vm = { path = "../fleen-vm" }
+fleen-verify = { path = "../fleen-verify" }
+clap = { version = "4.6", features = ["derive"] }
