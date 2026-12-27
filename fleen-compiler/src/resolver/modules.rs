@@ -52,6 +52,10 @@ pub enum ExportKind {
     /// like `pub struct` — `pub enum` is importable cross-module, and the
     /// enum name resolves through the module-path rules (no runtime binding).
     Enum,
+    /// 0.1.2 S-T02: a `pub shape` exports its name like a struct/enum does
+    /// — a shape is a type-level interface with no runtime binding, so a
+    /// cross-module `conform … Shape` reaches it through this export entry.
+    Shape,
 }
 
 /// One top-level item in a module, with its visibility.
@@ -323,6 +327,18 @@ pub(crate) fn exports_of_ast(ast: &Ast) -> HashMap<String, ExportDef> {
                             )
                         }
                     }
+                    // 0.1.2 S-T02: a shape exports its name only — a shape
+                    // has no runtime binding (same posture as `struct` /
+                    // `enum`). A `conform` exports nothing: it implements a
+                    // shape, it does not name one.
+                    ast::Decl::Shape(sh) => ExportDef::generic_simple(
+                        sh.name.clone(),
+                        sh.is_pub,
+                        sh.span,
+                        ExportKind::Shape,
+                        sh.type_params.len(),
+                    ),
+                    ast::Decl::Conform(_) => continue,
                     ast::Decl::Enum(e) => ExportDef::enum_export(
                         e.name.clone(),
                         e.is_pub,

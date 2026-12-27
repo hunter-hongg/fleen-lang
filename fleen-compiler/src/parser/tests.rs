@@ -4498,4 +4498,200 @@ func main() {
             assert_eq!(lit.inits.len(), if expected_args == 2 { 2 } else { 1 });
         }
     }
+    // ========== 0.1.2 S-T01: shape / conform declarations ==========
+
+    /// 0.1.2 S-T01 (PLAN D1): `shape Name { func m(self): T; }` parses into a
+    /// `ShapeDecl` with one receiver-only method and no parameters.
+    #[test]
+    fn parse_shape_show_decl() {
+        let ast = parse_str("shape Show { func show(self): string; }");
+        let Item::Decl(Decl::Shape(shape)) = &ast.items[0] else {
+            panic!("expected a shape declaration, got {:?}", ast.items[0]);
+        };
+        assert_eq!(shape.name, "Show");
+        assert!(shape.type_params.is_empty());
+        assert_eq!(shape.methods.len(), 1);
+        let method = &shape.methods[0];
+        assert_eq!(method.name, "show");
+        let receiver = method.receiver.as_ref().expect("a receiver");
+        assert_eq!(receiver.name, "self");
+        assert!(receiver.ty.is_none(), "the shape receiver carries no type");
+        assert!(method.params.is_empty());
+        assert_eq!(method.ret_type, Some(Type::Base(BaseType::String)));
+    }
+
+    /// 0.1.2 S-T01 (PLAN D1): a shape may be parameterized (`shape Eq[T]`) and a
+    /// method may take typed parameters after the receiver.
+    #[test]
+    fn parse_parameterized_shape_decl() {
+        let ast = parse_str("shape Eq[T] { func eq(self, other: T): bool; }");
+        let Item::Decl(Decl::Shape(shape)) = &ast.items[0] else {
+            panic!("expected a shape declaration");
+        };
+        assert_eq!(shape.type_params.len(), 1);
+        assert_eq!(shape.type_params[0].name, "T");
+        let method = &shape.methods[0];
+        assert_eq!(method.params.len(), 1);
+        assert_eq!(method.params[0].name, "other");
+        match method.params[0].ty.as_ref() {
+            Some(Type::Named { name, args, .. }) => {
+                assert_eq!(name, "T");
+                assert!(args.is_empty());
+            }
+            other => panic!("expected the parameter type to name `T`, got {other:?}"),
+        }
+        assert_eq!(method.ret_type, Some(Type::Base(BaseType::Bool)));
+    }
+
+    /// 0.1.2 S-T01: the shape type-parameter list accepts both delimiters
+    /// (0.0.7 D1/D9) — `shape Eq[T]` and `shape Eq<T>` are the same declaration.
+    #[test]
+    fn parse_shape_type_params_accept_both_delimiters() {
+        for src in [
+            "shape Eq[T] { func eq(self, other: T): bool; }",
+            "shape Eq<T> { func eq(self, other: T): bool; }",
+        ] {
+            let ast = parse_str(src);
+            let Item::Decl(Decl::Shape(shape)) = &ast.items[0] else {
+                panic!("expected a shape declaration for {src:?}");
+            };
+            assert_eq!(shape.type_params.len(), 1, "for {src:?}");
+            assert_eq!(shape.type_params[0].name, "T", "for {src:?}");
+        }
+    }
+
+    /// 0.1.2 S-T01: an empty shape parameter list is rejected (the same rule
+    /// `struct`/`enum` follow).
+    #[test]
+    fn parse_shape_empty_type_params_is_error() {
+        let err = parse_err("shape Eq[] { func eq(self, other: int): bool; }");
+        assert!(!format!("{err}").is_empty(), "expected a parse error");
+    }
+
+    /// 0.1.2 S-T01: a static shape function takes no `self` receiver.
+    #[test]
+    fn parse_shape_static_method_has_no_receiver() {
+        let ast = parse_str("shape Zero { func zero(): int; }");
+        let Item::Decl(Decl::Shape(shape)) = &ast.items[0] else {
+            panic!("expected a shape declaration");
+        };
+        assert!(shape.methods[0].receiver.is_none());
+        assert_eq!(shape.methods[0].ret_type, Some(Type::Base(BaseType::Int)));
+    }
+
+    /// 0.1.2 S-T01 (PLAN D2): `conform <Target> <Shape> { <funcs> }` parses with
+    /// the target first and the shape second, and the bare `self` receiver of a
+    /// conforming method is typed from the target.
+    #[test]
+    fn parse_conform_decl_types_bare_self_from_target() {
+        let ast = parse_str(
+            r#"conform int Show {
+    func show(self): string = "x";
+}"#,
+        );
+        let Item::Decl(Decl::Conform(conform)) = &ast.items[0] else {
+            panic!("expected a conform declaration");
+        };
+        assert_eq!(conform.target, Type::Base(BaseType::Int));
+        assert_eq!(conform.shape, "Show");
+        assert!(conform.shape_args.is_empty());
+        assert_eq!(conform.methods.len(), 1);
+        let method = &conform.methods[0];
+        assert_eq!(method.name, "show");
+        assert_eq!(method.params.len(), 1);
+        assert_eq!(method.params[0].name, "self");
+        assert_eq!(
+            method.params[0].ty,
+            Type::Base(BaseType::Int),
+            "the bare `self` receiver is typed from the conform target"
+        );
+    }
+
+    /// 0.1.2 S-T01 (PLAN D2): a conforming method's receiver may also be spelled
+    /// with an explicit type — that spelling parses through the ordinary `func`
+    /// path unchanged.
+    #[test]
+    fn parse_conform_explicit_receiver_type() {
+        let ast = parse_str("conform string Show { func show(self: string): string = self; }");
+        let Item::Decl(Decl::Conform(conform)) = &ast.items[0] else {
+            panic!("expected a conform declaration");
+        };
+        assert_eq!(
+            conform.methods[0].params[0].ty,
+            Type::Base(BaseType::String)
+        );
+    }
+
+    /// 0.1.2 S-T01: a conform may apply a parameterized shape
+    /// (`conform int Eq[int]`).
+    #[test]
+    fn parse_conform_with_shape_type_args() {
+        let ast =
+            parse_str("conform int Eq[int] { func eq(self, other: int): bool = self == other; }");
+        let Item::Decl(Decl::Conform(conform)) = &ast.items[0] else {
+            panic!("expected a conform declaration");
+        };
+        assert_eq!(conform.shape, "Eq");
+        assert_eq!(conform.shape_args, vec![Type::Base(BaseType::Int)]);
+        assert_eq!(conform.methods[0].params.len(), 2);
+        assert_eq!(conform.methods[0].params[1].name, "other");
+    }
+
+    /// 0.1.2 S-T01: a shape needs at least one method — `shape Empty { }` is a
+    /// clean parse error, not a silently useless shape.
+    #[test]
+    fn parse_empty_shape_is_error() {
+        let err = parse_err("shape Empty { }");
+        assert!(
+            format!("{err}").contains("shape method"),
+            "unexpected error: {err}"
+        );
+    }
+
+    /// 0.1.2 S-T01: a shape method is a signature only — a body is a clean parse
+    /// error at the `{`.
+    #[test]
+    fn parse_shape_method_with_body_is_error() {
+        let err = parse_err("shape Show { func show(self): string { } }");
+        assert!(
+            format!("{err}").contains("expected") || format!("{err}").contains("found"),
+            "unexpected error: {err}"
+        );
+    }
+
+    /// 0.1.2 S-T01: an empty conform body is a clean parse error.
+    #[test]
+    fn parse_empty_conform_is_error() {
+        let err = parse_err("conform int Show { }");
+        assert!(
+            format!("{err}").contains("conform"),
+            "unexpected error: {err}"
+        );
+    }
+
+    /// 0.1.2 S-T01 (PLAN D1/D2): `shape` and `conform` are reserved words, so
+    /// neither may be a binding name. Each is statement-starting (it introduces a
+    /// declaration), so `shape = 1` / `conform = 1` are reported as malformed
+    /// declarations, never silently parsed as a binding.
+    #[test]
+    fn parse_shape_keyword_binding_name_is_error() {
+        let shape_err = format!("{}", parse_err("shape = 1;"));
+        assert!(
+            shape_err.contains("identifier"),
+            "`shape = 1` should fail at the shape name: {shape_err}"
+        );
+        let conform_err = format!("{}", parse_err("conform = 1;"));
+        assert!(
+            conform_err.contains("type"),
+            "`conform = 1` should fail at the target type: {conform_err}"
+        );
+    }
+
+    /// 0.1.2 S-T01: a shape is top-level only (the `struct`/`enum` posture) — one
+    /// inside a block is rejected.
+    #[test]
+    fn parse_shape_inside_block_is_error() {
+        let err = parse_err("func f() { shape Show { func show(self): string; } }");
+        assert!(!format!("{err}").is_empty(), "expected a parse error");
+    }
 } // end tests module (A-T04 tuples)

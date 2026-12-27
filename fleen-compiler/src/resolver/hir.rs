@@ -39,6 +39,39 @@ pub struct Hir {
     /// Kept out of `items`: enums are a type-table input for typeck (T04),
     /// not executable code. Variant payload types stay in AST form.
     pub enums: Vec<EnumDeclHir>,
+    /// 0.1.2 S-T02 (PLAN D1): top-level `shape` declarations, in declaration
+    /// order. Kept out of `items`: a shape is a type-level interface, not
+    /// executable code — typeck (S-T03) consumes it for bounds and
+    /// method-call resolution.
+    pub shapes: Vec<ShapeDeclHir>,
+    /// 0.1.2 S-T02 (PLAN D2): top-level `conform` declarations, in
+    /// declaration order, with their target type and shape reference
+    /// resolved. Each carries the resolved implementation functions.
+    pub conforms: Vec<ConformDeclHir>,
+    pub span: Span,
+}
+
+/// A resolved `shape` declaration (0.1.2 S-T02). Method signatures stay in
+/// AST form: they are a type-level input, not executable code.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapeDeclHir {
+    pub name: String,
+    /// Declaration-local type-parameter names in declaration order
+    /// (empty for a monomorphic shape).
+    pub type_params: Vec<String>,
+    pub methods: Vec<ShapeMethod>,
+    pub span: Span,
+}
+
+/// A resolved `conform` declaration (0.1.2 S-T02): `target` and `shape`
+/// are resolved (`shape_args` carries the resolved type arguments), and
+/// `methods` are the ordinary resolved functions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConformDeclHir {
+    pub target: Type,
+    pub shape: String,
+    pub shape_args: Vec<Type>,
+    pub methods: Vec<FuncDeclHir>,
     pub span: Span,
 }
 

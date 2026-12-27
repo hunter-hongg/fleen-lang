@@ -517,6 +517,11 @@ impl<'a> Lexer<'a> {
             // 0.1.0 D-T03 (PLAN D29): `select` is reserved (0.1.0's source
             // breaking set).
             "select" => TokenKind::Select,
+            // 0.1.2 S-T01 (PLAN §1 D1): `shape` / `conform` are reserved
+            // words (0.1.2's source breaking set — a 0.1.1 program using them
+            // as identifiers must rename).
+            "shape" => TokenKind::Shape,
+            "conform" => TokenKind::Conform,
             "or" => TokenKind::Or,
             "and" => TokenKind::And,
             "not" => TokenKind::Not,
@@ -1613,5 +1618,32 @@ func fib(n: int): int {
             errors[0].kind,
             crate::lexer::error::LexErrorKind::InvalidEscape('u')
         ));
+    }
+
+    // ========== 0.1.2 S-T01: shape / conform keywords ==========
+
+    #[test]
+    fn tokenize_shape_conform_keywords() {
+        // 0.1.2 S-T01 (PLAN §1 D1): `shape` / `conform` are reserved words.
+        let tokens = tokenize("shape conform").unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Shape);
+        assert_eq!(tokens[1].kind, TokenKind::Conform);
+        assert_eq!(tokens[2].kind, TokenKind::Eof);
+        // Longer identifiers keep their spelling.
+        let tokens2 = tokenize("shaped conforming shape1 conform2").unwrap();
+        assert!(matches!(tokens2[0].kind, TokenKind::Ident(ref s) if s == "shaped"));
+        assert!(matches!(tokens2[1].kind, TokenKind::Ident(ref s) if s == "conforming"));
+        assert!(matches!(tokens2[2].kind, TokenKind::Ident(ref s) if s == "shape1"));
+        assert!(matches!(tokens2[3].kind, TokenKind::Ident(ref s) if s == "conform2"));
+    }
+
+    #[test]
+    fn shape_conform_keyword_metadata() {
+        assert!(TokenKind::Shape.is_keyword());
+        assert_eq!(TokenKind::Shape.keyword_str(), Some("shape"));
+        assert_eq!(TokenKind::Shape.to_string(), "shape");
+        assert!(TokenKind::Conform.is_keyword());
+        assert_eq!(TokenKind::Conform.keyword_str(), Some("conform"));
+        assert_eq!(TokenKind::Conform.to_string(), "conform");
     }
 }

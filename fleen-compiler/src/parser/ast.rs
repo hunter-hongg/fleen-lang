@@ -139,6 +139,104 @@ pub enum Decl {
     Struct(StructDecl),
     /// `enum Shape { Point, Circle(float) }` (0.0.6 T02)
     Enum(EnumDecl),
+    /// `shape Show { func show(self): string; }` (0.1.2 S-T01, PLAN D1)
+    Shape(ShapeDecl),
+    /// `conform int Show { func show(self): string { … } }`
+    /// (0.1.2 S-T01, PLAN D2)
+    Conform(ConformDecl),
+}
+
+/// `shape` declaration (0.1.2 S-T01, PLAN D1): a named set of method
+/// signatures — the bounded-polymorphism interface.
+///
+/// ```fleen
+/// shape Show {
+///     func show(self): string;
+/// }
+///
+/// shape Eq[T] {
+///     func eq(self, other: T): bool;
+/// }
+/// ```
+///
+/// The body holds signature-only `func` heads (no body, `;` terminated); the
+/// parser owns that grammar rule, the resolver (S-T02) owns the name scope
+/// (`DuplicateShape`) and the method-name duplication check.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapeDecl {
+    pub name: String,
+    /// Declaration-local shape type parameters (`shape Eq[T]` → one
+    /// `TypeParam` named `T`), empty for a monomorphic shape.
+    pub type_params: Vec<TypeParam>,
+    /// One entry per `func name(params): type;` line, in source order.
+    pub methods: Vec<ShapeMethod>,
+    pub span: Span,
+    /// Whether the declaration was prefixed with `pub` (the `struct` /
+    /// `enum` posture: shapes follow the same visibility rules).
+    pub is_pub: bool,
+}
+
+/// One signature line inside a `shape` body (0.1.2 S-T01, PLAN D1):
+/// `func show(self): string;`.
+///
+/// The `self` receiver is written *without* a type (PLAN D1/D4): the
+/// conforming type is supplied by the `conform` site, so spelling it in the
+/// shape would fix the shape to one type. That is why this uses
+/// [`ShapeParam`] rather than [`Param`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapeMethod {
+    pub name: String,
+    /// The `self` receiver, if the signature declares one. A method whose
+    /// signature omits `self` is a static shape function (`func zero(): int;`).
+    pub receiver: Option<ShapeParam>,
+    /// The remaining parameters, each with its type.
+    pub params: Vec<ShapeParam>,
+    pub ret_type: Option<Type>,
+    /// The span of the whole `func … ;` line.
+    pub span: Span,
+}
+
+/// A parameter of a shape method (0.1.2 S-T01). `ty` is `None` only for the
+/// `self` receiver — every other parameter must carry a type.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapeParam {
+    pub name: String,
+    pub ty: Option<Type>,
+    pub span: Span,
+}
+
+/// `conform` declaration (0.1.2 S-T01, PLAN D2): the implementation of one
+/// shape for one concrete type.
+///
+/// ```fleen
+/// conform int Show {
+///     func show(self): string { … }
+/// }
+///
+/// conform string Eq[string] {
+///     func eq(self, other: string): bool { … }
+/// }
+/// ```
+///
+/// Form: `conform <TargetType> <ShapeName>[<TypeArgs>] { <func bodies> }` —
+/// the target type first, the shape name second (maintainer decision, PLAN
+/// §0.4). The body holds ordinary function declarations; whether each one
+/// matches a shape method is S-T03's (typeck) business, so the parser keeps
+/// them as plain [`FuncDecl`]s and the resolver registers them as ordinary
+/// functions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConformDecl {
+    /// The implementing type, as written (`int`, `[string]`, `Pair<T>`, …).
+    pub target: Type,
+    /// The shape being implemented, as written (`Show`, `Eq`).
+    pub shape: String,
+    /// The shape's type arguments (`Eq[string]` → one `string`); empty when
+    /// the shape is applied monomorphically.
+    pub shape_args: Vec<Type>,
+    /// The implementation functions, in source order.
+    pub methods: Vec<FuncDecl>,
+    pub span: Span,
+    pub is_pub: bool,
 }
 
 /// `enum` declaration (0.0.6 T02, extended 0.0.7 T01 D1): ordered variants,

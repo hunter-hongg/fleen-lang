@@ -308,6 +308,11 @@ impl Parser {
             // 0.1.0 D-T03 (PLAN D29): `select` joins the same path (0.1.0's
             // source breaking set).
             crate::lexer::TokenKind::Select => "select",
+            // 0.1.2 S-T01 (PLAN D1/D2): `shape` / `conform` join the same
+            // path (0.1.2's source breaking set) — `shape = 1` names the
+            // keyword, same staging as `enum` / `map`.
+            crate::lexer::TokenKind::Shape => "shape",
+            crate::lexer::TokenKind::Conform => "conform",
             _ => return Ok(()),
         };
         let next_starts_binding = matches!(
@@ -565,6 +570,25 @@ impl Parser {
             return Ok(ast::Item::Decl(ast::Decl::Enum(decl)));
         }
 
+        // 0.1.2 S-T01 (PLAN D1): `shape Name[T] { func m(self): T; … }` —
+        // the bounded-polymorphism interface. Top-level only (the `struct` /
+        // `enum` posture); a shape inside a block body is rejected by the
+        // block-statement parser with `ShapeConformInsideBlock`.
+        if self.check(&crate::lexer::TokenKind::Shape) {
+            let mut decl = self.parse_shape_decl()?;
+            decl.is_pub = is_pub;
+            return Ok(ast::Item::Decl(ast::Decl::Shape(decl)));
+        }
+
+        // 0.1.2 S-T01 (PLAN D2): `conform <TargetType> <Shape>[<Args>] { … }`
+        // — one shape implemented for one concrete type. Same top-level-only
+        // posture as `shape`.
+        if self.check(&crate::lexer::TokenKind::Conform) {
+            let mut decl = self.parse_conform_decl()?;
+            decl.is_pub = is_pub;
+            return Ok(ast::Item::Decl(ast::Decl::Conform(decl)));
+        }
+
         // Check for variable binding: ident followed by : or =
         if self.check(&crate::lexer::TokenKind::Ident(String::new())) {
             let next_kind = self.peek_kind(1);
@@ -755,6 +779,367 @@ impl Parser {
         })
     }
 
+    /// Parse a `shape` declaration (0.1.2 S-T01, PLAN D1):
+    ///
+    /// ```fleen
+    /// shape Show {
+    ///     func show(self): string;
+    /// }
+    ///
+    /// shape Eq[T] {
+    ///     func eq(self, other: T): bool;
+    /// }
+    /// ```
+    ///
+    /// The body holds signature-only `func` heads, each terminated by `;`
+    /// (a method body would make the shape a definition, not an interface).
+    /// Every rejection here is a plain `ParseError` at the offending token:
+    /// the shape grammar has no "clean but wrong" middle ground, so a stray
+    /// `=` / `{` after a method head reports the missing `;` in words.
+    fn parse_shape_decl(&mut self) -> Result<ast::ShapeDecl, ParseError> {
+        let start = self.current().span.start;
+        self.expect(&crate::lexer::TokenKind::Shape, "`shape`")?;
+        let name = self.parse_ident()?;
+        let type_params = self.parse_shape_type_params()?;
+        self.expect(&crate::lexer::TokenKind::LBrace, "`{` after shape name")?;
+
+        let mut methods = Vec::new();
+        loop {
+            if self.check(&crate::lexer::TokenKind::RBrace) {
+                break;
+            }
+            if self.check(&crate::lexer::TokenKind::Eof) {
+                return Err(ParseError {
+                    kind: ParseErrorKind::UnexpectedEof,
+                    span: self.current().span,
+                });
+            }
+            methods.push(self.parse_shape_method()?);
+        }
+        if methods.is_empty() {
+            // A shape with no methods constrains nothing; requiring at least
+            // one keeps `shape Empty { }` from silently passing typeck.
+            return Err(ParseError {
+                kind: ParseErrorKind::Expected {
+                    expected:
+                        "shape method (`func name(params): type;` — a shape needs at least one)"
+                            .to_string(),
+                    found: self.current().kind.clone(),
+                },
+                span: self.current().span,
+            });
+        }
+        self.expect(&crate::lexer::TokenKind::RBrace, "`}` after shape methods")?;
+        let _ = self.matches(&crate::lexer::TokenKind::Semi);
+
+        let end = self.prev_span_end();
+        Ok(ast::ShapeDecl {
+            name,
+            type_params,
+            methods,
+            span: self.span(start, end),
+            is_pub: false,
+        })
+    }
+
+    /// One `func name(params): type;` signature line inside a `shape` body
+    /// (0.1.2 S-T01). Modifiers are not allowed on a shape method: `async` /
+    /// `unsafe` / `trusted` describe an implementation, and a shape says
+    /// nothing about how the method is implemented.
+    fn parse_shape_method(&mut self) -> Result<ast::ShapeMethod, ParseError> {
+        let start = self.current().span.start;
+        self.expect(&crate::lexer::TokenKind::Func, "`func` in shape method")?;
+        let name = self.parse_ident()?;
+        if self.check(&crate::lexer::TokenKind::Lt) {
+            // A shape method may not declare its own type parameters: the
+            // shape's parameters (`shape Eq[T]`) are the only ones in scope.
+            return Err(ParseError {
+                kind: ParseErrorKind::Expected {
+                    expected: "`(` after shape method name (shape methods take no type parameters of their own)"
+                        .to_string(),
+                    found: self.current().kind.clone(),
+                },
+                span: self.current().span,
+            });
+        }
+        self.expect(
+            &crate::lexer::TokenKind::LParen,
+            "`(` after shape method name",
+        )?;
+        let mut params: Vec<ast::ShapeParam> = Vec::new();
+        if !self.check(&crate::lexer::TokenKind::RParen) {
+            loop {
+                let pstart = self.current().span.start;
+                let pname = self.parse_ident()?;
+                // `self` is the receiver and carries no type (PLAN D1/D4);
+                // it must be first, and only first.
+                let is_self = pname == "self";
+                if is_self && !params.is_empty() {
+                    return Err(ParseError {
+                        kind: ParseErrorKind::Expected {
+                            expected: "parameter (`self` must be the first parameter)".to_string(),
+                            found: crate::lexer::TokenKind::Ident(pname),
+                        },
+                        span: self.span(pstart, self.prev_span_end()),
+                    });
+                }
+                let ty = if is_self {
+                    if self.check(&crate::lexer::TokenKind::Colon) {
+                        // A shape says nothing about the receiver's type —
+                        // the `conform` site supplies it.
+                        return Err(ParseError {
+                            kind: ParseErrorKind::Expected {
+                                expected: "`,` or `)` after `self` (a shape method's \
+                                           `self` takes no type — `conform` supplies it)"
+                                    .to_string(),
+                                found: self.current().kind.clone(),
+                            },
+                            span: self.current().span,
+                        });
+                    }
+                    None
+                } else {
+                    self.expect(&crate::lexer::TokenKind::Colon, "`:` in parameter")?;
+                    Some(self.parse_type()?)
+                };
+                let pend = self.prev_span_end();
+                params.push(ast::ShapeParam {
+                    name: pname,
+                    ty,
+                    span: self.span(pstart, pend),
+                });
+                if !self.matches(&crate::lexer::TokenKind::Comma) {
+                    break;
+                }
+                if self.check(&crate::lexer::TokenKind::RParen) {
+                    break; // trailing comma
+                }
+            }
+        }
+        self.expect(&crate::lexer::TokenKind::RParen, "`)`")?;
+        let receiver = params.first().filter(|p| p.ty.is_none()).cloned();
+        let params = if receiver.is_some() {
+            params.split_off(1)
+        } else {
+            params
+        };
+        let ret_type = if self.matches(&crate::lexer::TokenKind::Colon) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+        if !self.matches(&crate::lexer::TokenKind::Semi) {
+            // The signature-only rule: a shape method ends at `;`, so an `=`
+            // or a `{` here is a body where an interface was expected.
+            return Err(ParseError {
+                kind: ParseErrorKind::Expected {
+                    expected: "`;` after shape method signature (a shape declares \
+                               signatures only — implementations belong in `conform`)"
+                        .to_string(),
+                    found: self.current().kind.clone(),
+                },
+                span: self.current().span,
+            });
+        }
+        let end = self.prev_span_end();
+        Ok(ast::ShapeMethod {
+            name,
+            receiver,
+            params,
+            ret_type,
+            span: self.span(start, end),
+        })
+    }
+
+    /// Whether the tokens ahead spell a conforming method whose receiver is
+    /// a bare `self` (0.1.2 S-T02): `[modifiers] func name [<…>] ( self )`
+    /// or `… ( self ,`. Read-only — the parser position does not move.
+    fn peek_bare_self_receiver(&self) -> bool {
+        use crate::lexer::TokenKind;
+        let mut i = 0;
+        // Modifiers, in any order (`async unsafe func`, `unsafe func`, …).
+        while matches!(
+            self.peek_kind(i),
+            Some(TokenKind::Async) | Some(TokenKind::Unsafe) | Some(TokenKind::Trusted)
+        ) {
+            i += 1;
+        }
+        if !matches!(self.peek_kind(i), Some(TokenKind::Func)) {
+            return false;
+        }
+        i += 1;
+        // The method name.
+        if !matches!(self.peek_kind(i), Some(TokenKind::Ident(_))) {
+            return false;
+        }
+        i += 1;
+        // Optional type parameters — a conforming method may not declare its
+        // own, but skipping them here keeps the sniff conservative.
+        if matches!(self.peek_kind(i), Some(TokenKind::Lt)) {
+            let mut depth = 0usize;
+            while let Some(kind) = self.peek_kind(i) {
+                match kind {
+                    TokenKind::Lt => depth += 1,
+                    TokenKind::Gt => {
+                        depth -= 1;
+                        if depth == 0 {
+                            i += 1;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+        }
+        if !matches!(self.peek_kind(i), Some(TokenKind::LParen)) {
+            return false;
+        }
+        i += 1;
+        matches!(self.peek_kind(i), Some(TokenKind::Ident(name)) if name == "self")
+            && matches!(
+                self.peek_kind(i + 1),
+                Some(TokenKind::RParen) | Some(TokenKind::Comma)
+            )
+    }
+
+    /// Parse one method of a `conform` body (0.1.2 S-T02).
+    ///
+    /// A conforming method spells its receiver bare — `func show(self): string`
+    /// — exactly as the shape signature does (PLAN D1/D4): the shape says
+    /// `self`, the `conform` says what `self` is. The ordinary
+    /// [`Parser::parse_func_decl`] requires `ident : type`, so this path
+    /// accepts the bare leading `self` and fills its type in from the
+    /// conform's target after the whole declaration has parsed (the target
+    /// may itself be a compound type — `conform [int] Show { func … (self): … }`).
+    fn parse_conform_method(&mut self, target: &ast::Type) -> Result<ast::FuncDecl, ParseError> {
+        // Only the receiver's `self : type` may be elided. Sniff for it
+        // without consuming: walk `[modifiers] func name [<…>] (` and check
+        // whether the first parameter is a bare `self` (`(` `self` `)` or
+        // `(` `self` `,`). Anything else is an ordinary method declaration.
+        let bare_receiver = self.peek_bare_self_receiver();
+        if !bare_receiver {
+            return self.parse_func_decl();
+        }
+
+        let start = self.current().span.start;
+        let mods = self.parse_modifiers();
+        self.expect(&crate::lexer::TokenKind::Func, "`func`")?;
+        let name = self.parse_ident()?;
+        let type_params = if self.check(&crate::lexer::TokenKind::Lt) {
+            self.parse_type_params()?
+        } else {
+            Vec::new()
+        };
+        self.expect(&crate::lexer::TokenKind::LParen, "`(` after method name")?;
+        let receiver_start = self.current().span.start;
+        let receiver_name = self.parse_ident()?;
+        let receiver = ast::Param {
+            name: receiver_name,
+            ty: target.clone(),
+            span: self.span(receiver_start, self.prev_span_end()),
+        };
+        let mut params = vec![receiver];
+        while self.matches(&crate::lexer::TokenKind::Comma) {
+            params.push(self.parse_param()?);
+        }
+        self.expect(&crate::lexer::TokenKind::RParen, "`)`")?;
+
+        let ret_type = if self.matches(&crate::lexer::TokenKind::Colon) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+        let body = if self.matches(&crate::lexer::TokenKind::Assign) {
+            let expr = self.parse_expr()?;
+            let _ = self.matches(&crate::lexer::TokenKind::Semi);
+            ast::FuncBody::SingleExpr(Box::new(expr))
+        } else {
+            ast::FuncBody::Block(self.parse_block()?)
+        };
+        let _ = self.matches(&crate::lexer::TokenKind::Semi);
+
+        let end = self.prev_span_end();
+        Ok(ast::FuncDecl {
+            name,
+            type_params,
+            params,
+            ret_type,
+            body,
+            span: self.span(start, end),
+            is_pub: false,
+            is_async: mods.is_async,
+            is_unsafe: mods.is_unsafe,
+            is_trusted: mods.is_trusted,
+        })
+    }
+
+    /// Parse a `conform` declaration (0.1.2 S-T01, PLAN D2):
+    ///
+    /// ```fleen
+    /// conform int Show {
+    ///     func show(self): string { ... }
+    /// }
+    /// ```
+    ///
+    /// Form: `conform <TargetType> <ShapeName>[<TypeArgs>] { <funcs> }` — the
+    /// target first, the shape second (PLAN §0.4). The body holds ordinary
+    /// function declarations; whether each matches a shape method, and
+    /// whether the shape exists, is S-T02/S-T03's business.
+    fn parse_conform_decl(&mut self) -> Result<ast::ConformDecl, ParseError> {
+        let start = self.current().span.start;
+        self.expect(&crate::lexer::TokenKind::Conform, "`conform`")?;
+        let target = self.parse_type()?;
+        // The shape name is a plain identifier. `self` is reserved for the
+        // receiver parameter, so it cannot name a shape.
+        let shape = self.parse_ident()?;
+        let shape_args = self.parse_optional_type_args()?;
+        self.expect(
+            &crate::lexer::TokenKind::LBrace,
+            "`{` after conform target and shape name",
+        )?;
+
+        let mut methods = Vec::new();
+        loop {
+            if self.check(&crate::lexer::TokenKind::RBrace) {
+                break;
+            }
+            if self.check(&crate::lexer::TokenKind::Eof) {
+                return Err(ParseError {
+                    kind: ParseErrorKind::UnexpectedEof,
+                    span: self.current().span,
+                });
+            }
+            methods.push(self.parse_conform_method(&target)?);
+        }
+        if methods.is_empty() {
+            return Err(ParseError {
+                kind: ParseErrorKind::Expected {
+                    expected: "method implementation (`func name(self, …): type { … }` \
+                               — a conform needs at least one)"
+                        .to_string(),
+                    found: self.current().kind.clone(),
+                },
+                span: self.current().span,
+            });
+        }
+        self.expect(
+            &crate::lexer::TokenKind::RBrace,
+            "`}` after conform methods",
+        )?;
+        let _ = self.matches(&crate::lexer::TokenKind::Semi);
+
+        let end = self.prev_span_end();
+        Ok(ast::ConformDecl {
+            target,
+            shape,
+            shape_args,
+            methods,
+            span: self.span(start, end),
+            is_pub: false,
+        })
+    }
+
     /// Parse an `enum` declaration (0.0.6 T02, extended 0.0.7 T01 D1):
     /// `enum Name [ "<" ident { "," ident } [ "," ] ">" ] "{" variant, ... "}"`
     /// — top-level only. `type_params` are declaration-local identifiers;
@@ -901,6 +1286,61 @@ impl Parser {
             }
         }
         self.expect(&crate::lexer::TokenKind::Gt, "`>` after type parameters")?;
+        Ok(params)
+    }
+
+    /// Parse a `shape` declaration's optional type-parameter list
+    /// (0.1.2 S-T01): `shape Eq[T]` and `shape Eq<T>` are both accepted, the
+    /// same two delimiters [`Parser::parse_optional_type_args`] accepts at a
+    /// use site (0.0.7 D1/D9). Returns an empty vec when neither follows.
+    fn parse_shape_type_params(&mut self) -> Result<Vec<ast::TypeParam>, ParseError> {
+        if !self.check(&crate::lexer::TokenKind::Lt)
+            && !self.check(&crate::lexer::TokenKind::LBracket)
+        {
+            return Ok(Vec::new());
+        }
+        let close = if self.check(&crate::lexer::TokenKind::Lt) {
+            crate::lexer::TokenKind::Gt
+        } else {
+            crate::lexer::TokenKind::RBracket
+        };
+        self.advance();
+        if self.check(&close) {
+            return Err(ParseError {
+                kind: ParseErrorKind::GenericParamsEmpty,
+                span: self.current().span,
+            });
+        }
+        let mut params = Vec::new();
+        loop {
+            let pstart = self.current().span.start;
+            let p = self.parse_ident()?;
+            let pend = self.prev_span_end();
+            if matches!(
+                p.as_str(),
+                "int" | "float" | "bool" | "string" | "unit" | "char"
+            ) {
+                return Err(ParseError {
+                    kind: ParseErrorKind::Expected {
+                        expected: "type parameter name (must not shadow a base type name)"
+                            .to_string(),
+                        found: crate::lexer::TokenKind::Ident(p.clone()),
+                    },
+                    span: self.current().span,
+                });
+            }
+            params.push(ast::TypeParam {
+                name: p,
+                span: self.span(pstart, pend),
+            });
+            if !self.matches(&crate::lexer::TokenKind::Comma) {
+                break;
+            }
+            if self.check(&close) {
+                break; // trailing comma
+            }
+        }
+        self.expect(&close, "closing delimiter after shape type parameters")?;
         Ok(params)
     }
 
@@ -1876,6 +2316,23 @@ impl Parser {
                     kind: ParseErrorKind::Expected {
                         expected: "statement (struct declarations are only \
                                    allowed at the top level)"
+                            .to_string(),
+                        found: self.current().kind.clone(),
+                    },
+                    span: self.current().span,
+                });
+            }
+            // 0.1.2 S-T01 (PLAN D1/D2): `shape` / `conform` declarations are
+            // top-level only, the `struct` / `enum` posture — the resolver's
+            // shape table is per module, so a block-level shape would have
+            // no scope to live in.
+            if self.check(&crate::lexer::TokenKind::Shape)
+                || self.check(&crate::lexer::TokenKind::Conform)
+            {
+                return Err(ParseError {
+                    kind: ParseErrorKind::Expected {
+                        expected: "statement (shape/conform declarations are \
+                                   only allowed at the top level)"
                             .to_string(),
                         found: self.current().kind.clone(),
                     },

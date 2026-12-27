@@ -38,6 +38,14 @@ pub(crate) fn can_start_stmt(kind: &TokenKind) -> bool {
             // statement-entry guard into `reject_keyword_binding_name`, which
             // reports the keyword instead of a statement-separator error.
             | TokenKind::Enum
+            // 0.1.2 S-T01 (PLAN D1/D2): `shape` / `conform` are declaration
+            // introducers (brace-block posture, like `struct`/`enum`).
+            // Statement-starting so `shape = 1` routes into
+            // `reject_keyword_binding_name` (naming the keyword) rather than
+            // the statement-separator error, and so a `conform` on the line
+            // after a `shape` body is a fresh statement.
+            | TokenKind::Shape
+            | TokenKind::Conform
             // 0.0.11 T01 (D1): `map` can begin a `map { … }` expression
             // statement (the same brace-block posture as `struct`/`enum`).
             // Statement-starting so `map = 1` routes into
@@ -392,6 +400,9 @@ mod tests {
             TokenKind::Struct,
             // 0.0.6 T01: `enum` opens an `enum` declaration (same shape).
             TokenKind::Enum,
+            // 0.1.2 S-T01: `shape` / `conform` open declarations.
+            TokenKind::Shape,
+            TokenKind::Conform,
             // 0.0.11 T01: `map` opens a `map { … }` expression statement
             // (same brace-block posture as `struct` / `enum`).
             TokenKind::Map,
@@ -518,6 +529,8 @@ mod tests {
         assert!(implies_stmt_end(&TokenKind::Struct));
         // 0.0.6 T01: `enum` starts a declaration (never a continuation).
         assert!(implies_stmt_end(&TokenKind::Enum));
+        assert!(implies_stmt_end(&TokenKind::Shape));
+        assert!(implies_stmt_end(&TokenKind::Conform));
         // 0.0.11 T01: `map` starts a `map { … }` expression statement, so it
         // implies an end (same brace-block posture as `struct` / `enum`).
         assert!(implies_stmt_end(&TokenKind::Map));

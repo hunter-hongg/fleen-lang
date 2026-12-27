@@ -443,16 +443,22 @@ fn typeck_pre_parsed(
     let mut items = Vec::new();
     let mut structs = Vec::new();
     let mut enums = Vec::new();
+    let mut shapes = Vec::new();
+    let mut conforms = Vec::new();
     let span = asts[root.0 as usize].span;
     for hir in hirs {
         items.extend(hir.items);
         structs.extend(hir.structs);
         enums.extend(hir.enums);
+        shapes.extend(hir.shapes);
+        conforms.extend(hir.conforms);
     }
     let merged = resolver::hir::Hir {
         items,
         structs,
         enums,
+        shapes,
+        conforms,
         span,
     };
     typeck::typeck_with_features(merged, &features).map_err(CompileError::Typeck)

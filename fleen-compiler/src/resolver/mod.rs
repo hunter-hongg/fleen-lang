@@ -34,6 +34,7 @@ use hir::{
     InterpPartHir, ParamHir, PatternHir, PatternSite, SelectArmHir, StmtHir, StructDeclHir,
     StructFieldHir, VarBindingHir,
 };
+use hir::{ConformDeclHir, ShapeDeclHir};
 pub use modules::{
     CrateDef, CrateId, ExportKind, ModuleDef, ModuleId, ModuleTable, ROOT_CRATE, STD_CRATE_NAME,
     STD_RESULT_MODULE_NAME,
@@ -525,6 +526,11 @@ impl Resolver {
         // so a constructor path resolves regardless of declaration order
         // (the same forward-reference rule global functions follow).
         let enums = self.collect_enums(&ast);
+        // 0.1.2 S-T02 (PLAN D1/D2): collect `shape` / `conform` declarations
+        // before expression resolution — a shape name is a declaration-level
+        // type input, and a `conform` names a shape that may be declared
+        // later in the file (the same forward-reference rule enums follow).
+        let (shapes, conforms) = self.collect_shapes_and_conforms(&ast, &global_funcs);
 
         let mut hir_items = Vec::new();
         let mut structs: Vec<StructDeclHir> = Vec::new();
@@ -615,6 +621,18 @@ impl Resolver {
             if let Item::Decl(Decl::Enum(_)) = &item {
                 continue;
             }
+            // 0.1.2 S-T02: `shape` declarations were collected by the
+            // `collect_shapes_and_conforms` pre-pass; they are a type-level
+            // input for typeck (S-T03), not executable code.
+            if let Item::Decl(Decl::Shape(_)) = &item {
+                continue;
+            }
+            // 0.1.2 S-T02: a `conform` was collected by the same pre-pass,
+            // implementation functions included — the shape table owns
+            // them, so the item pass contributes nothing.
+            if let Item::Decl(Decl::Conform(_)) = &item {
+                continue;
+            }
             // 0.0.8 T04 (D3): a signature half was registered by the
             // predeclare pass; it contributes no HIR item of its own — the
             // matched body below becomes the ordinary function declaration.
@@ -667,6 +685,8 @@ impl Resolver {
                 items: hir_items,
                 structs,
                 enums,
+                shapes,
+                conforms,
                 span: ast.span,
             },
             self.binding_id_counter,
@@ -717,9 +737,13 @@ impl Resolver {
                 if self.scopes.current_get(&qualified).is_some() {
                     continue;
                 }
-                // Structs and enums have no runtime binding; their names are
-                // resolved through the typeck struct/enum table.
-                if matches!(item.kind, ExportKind::Struct | ExportKind::Enum) {
+                // Structs, enums and shapes have no runtime binding; their
+                // names are resolved through the typeck struct/enum/shape
+                // tables.
+                if matches!(
+                    item.kind,
+                    ExportKind::Struct | ExportKind::Enum | ExportKind::Shape
+                ) {
                     continue;
                 }
                 let binding_id = self.next_binding_id();
@@ -727,7 +751,7 @@ impl Resolver {
                     ExportKind::Func => BindingKind::Function,
                     ExportKind::Const => BindingKind::Const,
                     ExportKind::Global => BindingKind::Variable,
-                    ExportKind::Struct | ExportKind::Enum => continue,
+                    ExportKind::Struct | ExportKind::Enum | ExportKind::Shape => continue,
                 };
                 let binding = Binding {
                     id: binding_id,
@@ -876,6 +900,12 @@ impl Resolver {
             // (they feed the typeck enum table, not `items`), and the parser
             // rejects enum declarations inside blocks, so this arm cannot run.
             Decl::Enum(_) => unreachable!("enum declarations never reach resolve_decl"),
+            // 0.1.2 S-T02: shape/conform declarations are intercepted by
+            // `resolve_program` (they feed the shape table, not `items`),
+            // and the parser rejects them inside blocks, so these arms
+            // cannot run.
+            Decl::Shape(_) => unreachable!("shape declarations never reach resolve_decl"),
+            Decl::Conform(_) => unreachable!("conform declarations never reach resolve_decl"),
             // 0.0.8 T04: curried halves are intercepted by `resolve_program`
             // (signature registration + body matching happen there), and the
             // parser accepts the two-part form at top level only, so these
@@ -2594,6 +2624,188 @@ impl Resolver {
             }
         }
         enums
+    }
+
+    /// Collect `shape` and `conform` declarations (0.1.2 S-T02, PLAN D1/D2).
+    ///
+    /// Runs once, before expression resolution, so a `conform` can name a
+    /// shape declared later in the file (the forward-reference rule enums
+    /// and global functions follow). Shape names live in one module-level
+    /// declaration scope; the checks are, in order:
+    ///
+    /// - `DuplicateShape` — the same shape name declared twice;
+    /// - `DuplicateShapeMethod` — the same method name twice in one shape;
+    /// - `UnknownShape` — a `conform` naming a shape nobody declares;
+    /// - `ShapeTypeArgMismatch` — `conform … Show[T]` against a shape whose
+    ///   parameter count disagrees;
+    /// - `DuplicateConform` — one shape implemented twice for one target.
+    ///
+    /// Each `conform` implementation becomes an ordinary resolved function
+    /// named `<Shape>.<method>` (0.1.2 D4: `x.show()` desugars to
+    /// `Show.show(x)`, so the shape-qualified name is the call target). The
+    /// `self` receiver is typed from the conforming target — that is the
+    /// whole point of a shape: the shape says `self`, the `conform` says
+    /// what `self` *is*.
+    fn collect_shapes_and_conforms(
+        &mut self,
+        ast: &Ast,
+        global_funcs: &HashMap<String, BindingId>,
+    ) -> (Vec<ShapeDeclHir>, Vec<ConformDeclHir>) {
+        let module = self.table.modules[self.cur_module].clone();
+        let mut shapes: Vec<ShapeDeclHir> = Vec::new();
+        let mut conforms: Vec<ConformDeclHir> = Vec::new();
+
+        for item in &ast.items {
+            let Item::Decl(Decl::Shape(shape)) = item else {
+                continue;
+            };
+            let mangled = module.mangled_name(&shape.name);
+            if let Some(first) = shapes.iter().find(|d| d.name == mangled) {
+                self.errors.push(ResolveError {
+                    kind: ResolveErrorKind::DuplicateShape {
+                        name: shape.name.clone(),
+                        first_span: first.span,
+                    },
+                    span: shape.span,
+                });
+                continue;
+            }
+            // 0.1.2 S-T02: a shape name lives in the same flat declaration
+            // namespace as structs, enums, functions and consts (the enum
+            // rule, 0.0.6 T03 D3). A struct/enum declared with the same name
+            // is caught from the raw AST in either order (the module item map
+            // is last-wins); a func/const clash is visible through the map.
+            let type_clash = ast.items.iter().find_map(|item| match item {
+                Item::Decl(Decl::Struct(st)) if st.name == shape.name => Some(st.span),
+                Item::Decl(Decl::Enum(en)) if en.name == shape.name => Some(en.span),
+                Item::Decl(Decl::Func(f)) if f.name == shape.name => Some(f.span),
+                Item::Decl(Decl::Const(c)) if c.name == shape.name => Some(c.span),
+                _ => None,
+            });
+            let item_clash = module
+                .items
+                .get(&shape.name)
+                .filter(|item| item.kind != crate::resolver::modules::ExportKind::Shape)
+                .map(|item| item.span);
+            if let Some(first_span) = type_clash.or(item_clash) {
+                self.errors.push(ResolveError {
+                    kind: ResolveErrorKind::DuplicateShape {
+                        name: shape.name.clone(),
+                        first_span,
+                    },
+                    span: shape.span,
+                });
+                continue;
+            }
+            let mut method_names: Vec<(String, Span)> = Vec::new();
+            let mut ok = true;
+            for method in &shape.methods {
+                if let Some((_, first_span)) = method_names.iter().find(|(n, _)| n == &method.name)
+                {
+                    self.errors.push(ResolveError {
+                        kind: ResolveErrorKind::DuplicateShapeMethod {
+                            shape: shape.name.clone(),
+                            method: method.name.clone(),
+                            first_span: *first_span,
+                        },
+                        span: method.span,
+                    });
+                    ok = false;
+                    continue;
+                }
+                method_names.push((method.name.clone(), method.span));
+            }
+            if !ok {
+                continue;
+            }
+            shapes.push(ShapeDeclHir {
+                name: mangled,
+                type_params: shape.type_params.iter().map(|p| p.name.clone()).collect(),
+                methods: shape.methods.clone(),
+                span: shape.span,
+            });
+        }
+
+        // The shape table lives in the resolver's declaration-local scope
+        // while conforms resolve, so `conform … Show[string]`'s type
+        // arguments see the shape's parameter names.
+        for item in &ast.items {
+            let Item::Decl(Decl::Conform(conform)) = item else {
+                continue;
+            };
+            let mangled = module.mangled_name(&conform.shape);
+            let Some(shape) = shapes.iter().find(|s| s.name == mangled).cloned() else {
+                self.errors.push(ResolveError {
+                    kind: ResolveErrorKind::UnknownShape {
+                        name: conform.shape.clone(),
+                    },
+                    span: conform.span,
+                });
+                continue;
+            };
+            if conform.shape_args.len() != shape.type_params.len() {
+                self.errors.push(ResolveError {
+                    kind: ResolveErrorKind::ShapeTypeArgMismatch {
+                        shape: conform.shape.clone(),
+                        declared: shape.type_params.len(),
+                        written: conform.shape_args.len(),
+                    },
+                    span: conform.span,
+                });
+                continue;
+            }
+            debug_assert!(
+                self.type_param_scope.is_empty(),
+                "type-parameter scope must be empty outside payload resolution"
+            );
+            self.type_param_scope = shape.type_params.clone();
+            let target = self.resolve_type(&conform.target, conform.span);
+            let shape_args = conform
+                .shape_args
+                .iter()
+                .map(|t| self.resolve_type(t, conform.span))
+                .collect::<Vec<_>>();
+            self.type_param_scope.clear();
+
+            let target_key = target.to_string();
+            if let Some(first) = conforms
+                .iter()
+                .find(|c| c.shape == mangled && c.target.to_string() == target_key)
+            {
+                self.errors.push(ResolveError {
+                    kind: ResolveErrorKind::DuplicateConform {
+                        shape: conform.shape.clone(),
+                        target: target_key,
+                        first_span: first.span,
+                    },
+                    span: conform.span,
+                });
+                continue;
+            }
+
+            let mut methods = Vec::new();
+            for method in &conform.methods {
+                // 0.1.2 D4: `x.show()` desugars to `Show.show(x)`, so the
+                // implementation is an ordinary function under the
+                // shape-qualified name.
+                let decl = FuncDecl {
+                    name: format!("{}.{}", conform.shape, method.name),
+                    ..method.clone()
+                };
+                if let Ok(hir) = self.resolve_func_decl(decl, global_funcs) {
+                    methods.push(hir);
+                }
+            }
+            conforms.push(ConformDeclHir {
+                target,
+                shape: mangled,
+                shape_args,
+                methods,
+                span: conform.span,
+            });
+        }
+
+        (shapes, conforms)
     }
 
     /// Try to resolve a dotted path whose final segment is an enum variant

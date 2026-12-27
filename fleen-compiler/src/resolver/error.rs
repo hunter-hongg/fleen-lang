@@ -180,6 +180,48 @@ pub enum ResolveErrorKind {
     ReservedBuiltinName {
         name: String,
     },
+    /// 0.1.2 S-T02 (PLAN D1): two `shape` declarations in one module share
+    /// a name. Shape names live in one module-level declaration scope, so
+    /// the collision rule mirrors `DuplicateTypeParam` (0.1.1 G-T06): the
+    /// first declaration wins, the error points at the repeat.
+    DuplicateShape {
+        name: String,
+        /// The span of the first (winning) declaration.
+        first_span: Span,
+    },
+    /// 0.1.2 S-T02 (PLAN D1): two signature lines in one `shape` body share
+    /// a method name (`shape Show { func show(self): string; func show(self):
+    /// int; }`). One name per method, the same flat-namespace rule.
+    DuplicateShapeMethod {
+        shape: String,
+        method: String,
+        /// The span of the first (winning) signature line.
+        first_span: Span,
+    },
+    /// 0.1.2 S-T02 (PLAN D2): a `conform` names a shape that no `shape`
+    /// declaration in the current module provides.
+    UnknownShape {
+        name: String,
+    },
+    /// 0.1.2 S-T02 (PLAN D2): the same shape is implemented twice for the
+    /// same target type (`conform int Show` twice). Two implementations
+    /// would make a method call ambiguous.
+    DuplicateConform {
+        shape: String,
+        target: String,
+        /// The span of the first (winning) declaration.
+        first_span: Span,
+    },
+    /// 0.1.2 S-T02 (PLAN D2): a `conform` applies a shape that takes no type
+    /// parameters (`conform int Show[string]`) or applies it with the wrong
+    /// argument count.
+    ShapeTypeArgMismatch {
+        shape: String,
+        /// Type parameters the shape declares.
+        declared: usize,
+        /// Type arguments written at the `conform` site.
+        written: usize,
+    },
 }
 
 impl fmt::Display for ResolveErrorKind {
@@ -377,6 +419,50 @@ impl fmt::Display for ResolveErrorKind {
                     f,
                     "`{name}` is a builtin name (declared in `std.result`) and \
                      cannot be shadowed — choose a different name"
+                )
+            }
+            ResolveErrorKind::DuplicateShape { name, .. } => {
+                // The kind name leads, the same way `MonomorphizationLimit`
+                // does (typeck/error.rs): the e2e invalid fixtures pin the
+                // error kind by name, and a resolver error is the only place
+                // it can appear.
+                write!(
+                    f,
+                    "DuplicateShape: shape `{name}` is declared more than once \
+                     in this module — one declaration per shape name"
+                )
+            }
+            ResolveErrorKind::DuplicateShapeMethod { shape, method, .. } => {
+                write!(
+                    f,
+                    "shape `{shape}` declares method `{method}` more than once — \
+                     one signature per method name"
+                )
+            }
+            ResolveErrorKind::UnknownShape { name } => {
+                write!(
+                    f,
+                    "`conform` names shape `{name}`, which is not declared in \
+                     this module — declare it with `shape {name} {{ … }}`"
+                )
+            }
+            ResolveErrorKind::DuplicateConform { shape, target, .. } => {
+                write!(
+                    f,
+                    "shape `{shape}` is already implemented for `{target}` — \
+                     one `conform` per shape and target type"
+                )
+            }
+            ResolveErrorKind::ShapeTypeArgMismatch {
+                shape,
+                declared,
+                written,
+            } => {
+                write!(
+                    f,
+                    "shape `{shape}` takes {declared} type parameter{plural} but \
+                     `conform` applies {written}",
+                    plural = if *declared == 1 { "" } else { "s" }
                 )
             }
         }

@@ -3109,3 +3109,236 @@ func main() {
         "expected UndeclaredVariable(y), got {errs:?}"
     );
 }
+
+// ========== 0.1.2 S-T02: shape / conform declarations ==========
+
+fn resolve_shape_src(
+    src: &str,
+) -> Result<fleen_compiler::resolver::hir::Hir, Vec<fleen_compiler::resolver::error::ResolveError>>
+{
+    let tokens = tokenize(src).expect("lexer should succeed");
+    let ast = parse(tokens).expect("parser should succeed");
+    resolve(ast)
+}
+
+/// 0.1.2 S-T02 (PLAN D1): a `shape` declaration lands in the HIR's shape
+/// table with its name, type parameters and signature lines, and contributes
+/// nothing to the executable item list (a shape has no runtime binding).
+#[test]
+fn resolve_shape_decl_collects_into_shape_table() {
+    let hir = resolve_shape_src(
+        r#"shape Show {
+    func show(self): string;
+}"#,
+    )
+    .expect("should resolve");
+    assert_eq!(hir.shapes.len(), 1);
+    let shape = &hir.shapes[0];
+    assert_eq!(shape.name, "Show");
+    assert!(shape.type_params.is_empty());
+    assert_eq!(shape.methods.len(), 1);
+    assert_eq!(shape.methods[0].name, "show");
+    assert!(hir.items.is_empty(), "a shape is not an executable item");
+}
+
+/// 0.1.2 S-T02 (PLAN D1): a parameterized shape records its type-parameter
+/// names in declaration order.
+#[test]
+fn resolve_parameterized_shape_records_type_params() {
+    let hir = resolve_shape_src(
+        r#"shape Eq[T] {
+    func eq(self, other: T): bool;
+}"#,
+    )
+    .expect("should resolve");
+    assert_eq!(hir.shapes[0].type_params, vec!["T".to_string()]);
+}
+
+/// 0.1.2 S-T02 (PLAN D1): two `shape` declarations with the same name in one
+/// module are rejected with `DuplicateShape`, pointing at the repeat.
+#[test]
+fn resolve_duplicate_shape_is_rejected() {
+    let errs = resolve_shape_src(
+        r#"shape Show {
+    func show(self): string;
+}
+shape Show {
+    func show(self): string;
+}"#,
+    )
+    .expect_err("duplicate shape names must be rejected");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, ResolveErrorKind::DuplicateShape { .. })),
+        "expected DuplicateShape, got {errs:?}"
+    );
+    let dup = errs
+        .iter()
+        .find(|e| matches!(e.kind, ResolveErrorKind::DuplicateShape { .. }))
+        .expect("a DuplicateShape error");
+    assert_eq!(
+        format!("{}", dup.kind),
+        "DuplicateShape: shape `Show` is declared more than once in this module — one declaration per shape name"
+    );
+}
+
+/// 0.1.2 S-T02 (PLAN D1): two signature lines with the same method name in
+/// one shape body are rejected with `DuplicateShapeMethod`.
+#[test]
+fn resolve_duplicate_shape_method_is_rejected() {
+    let errs = resolve_shape_src(
+        r#"shape Show {
+    func show(self): string;
+    func show(self): int;
+}"#,
+    )
+    .expect_err("duplicate shape method names must be rejected");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, ResolveErrorKind::DuplicateShapeMethod { .. })),
+        "expected DuplicateShapeMethod, got {errs:?}"
+    );
+}
+
+/// 0.1.2 S-T02 (PLAN D2): a `conform` names its shape in the resolved table
+/// and its target type, and its methods become the shape-qualified functions
+/// (`Show.show`), not top-level items.
+#[test]
+fn resolve_conform_binds_shape_and_target() {
+    let hir = resolve_shape_src(
+        r#"shape Show {
+    func show(self): string;
+}
+conform int Show {
+    func show(self): string = "x";
+}"#,
+    )
+    .expect("should resolve");
+    assert_eq!(hir.conforms.len(), 1);
+    let conform = &hir.conforms[0];
+    assert_eq!(conform.shape, "Show");
+    assert_eq!(conform.target.to_string(), "int");
+    assert_eq!(conform.methods.len(), 1);
+    assert_eq!(conform.methods[0].name, "Show.show");
+    assert!(
+        hir.items.is_empty(),
+        "a conform contributes no top-level item"
+    );
+}
+
+/// 0.1.2 S-T02 (PLAN D2): a conform may be declared before the shape it
+/// implements (the same forward-reference rule enums follow).
+#[test]
+fn resolve_conform_before_shape_is_allowed() {
+    let hir = resolve_shape_src(
+        r#"conform int Show {
+    func show(self): string = "x";
+}
+shape Show {
+    func show(self): string;
+}"#,
+    )
+    .expect("a forward shape reference should resolve");
+    assert_eq!(hir.shapes.len(), 1);
+    assert_eq!(hir.conforms.len(), 1);
+}
+
+/// 0.1.2 S-T02 (PLAN D2): a `conform` naming a shape that does not exist is
+/// `UnknownShape`.
+#[test]
+fn resolve_conform_unknown_shape_is_rejected() {
+    let errs = resolve_shape_src(
+        r#"conform int Missing {
+    func show(self): string = "x";
+}"#,
+    )
+    .expect_err("an unknown shape must be rejected");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, ResolveErrorKind::UnknownShape { .. })),
+        "expected UnknownShape, got {errs:?}"
+    );
+}
+
+/// 0.1.2 S-T02 (PLAN D2): the same shape implemented twice for the same
+/// target is `DuplicateConform` — two implementations would make a call
+/// ambiguous.
+#[test]
+fn resolve_duplicate_conform_is_rejected() {
+    let errs = resolve_shape_src(
+        r#"shape Show {
+    func show(self): string;
+}
+conform int Show {
+    func show(self): string = "a";
+}
+conform int Show {
+    func show(self): string = "b";
+}"#,
+    )
+    .expect_err("duplicate conforms must be rejected");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, ResolveErrorKind::DuplicateConform { .. })),
+        "expected DuplicateConform, got {errs:?}"
+    );
+}
+
+/// 0.1.2 S-T02 (PLAN D2): a parameterized shape applied with the wrong number
+/// of type arguments is `ShapeTypeArgMismatch` — `Eq[T]` needs one argument,
+/// `conform int Eq` writes none.
+#[test]
+fn resolve_conform_shape_arg_count_is_checked() {
+    let errs = resolve_shape_src(
+        r#"shape Eq[T] {
+    func eq(self, other: T): bool;
+}
+conform int Eq {
+    func eq(self, other: int): bool = self == other;
+}"#,
+    )
+    .expect_err("a wrong shape argument count must be rejected");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, ResolveErrorKind::ShapeTypeArgMismatch { .. })),
+        "expected ShapeTypeArgMismatch, got {errs:?}"
+    );
+}
+
+/// 0.1.2 S-T02 (PLAN D2): a parameterized shape applied with the right
+/// argument count resolves, and the shape's type parameter is in scope while
+/// the conform's types are resolved.
+#[test]
+fn resolve_parameterized_conform_is_accepted() {
+    let hir = resolve_shape_src(
+        r#"shape Eq[T] {
+    func eq(self, other: T): bool;
+}
+conform int Eq[int] {
+    func eq(self, other: int): bool = self == other;
+}"#,
+    )
+    .expect("a matching shape argument count should resolve");
+    assert_eq!(hir.conforms[0].shape_args.len(), 1);
+    assert_eq!(hir.conforms[0].shape_args[0].to_string(), "int");
+}
+
+/// 0.1.2 S-T02: a shape name shares the flat declaration namespace with
+/// structs, enums, functions and consts (the enum rule), in either
+/// declaration order.
+#[test]
+fn resolve_shape_name_clashes_with_other_declarations() {
+    for src in [
+        "struct Show { a: int }\nshape Show {\n    func show(self): string;\n}\n",
+        "shape Show {\n    func show(self): string;\n}\nstruct Show { a: int }\n",
+        "enum Show { A }\nshape Show {\n    func show(self): string;\n}\n",
+        "func Show(): int = 1;\nshape Show {\n    func show(self): string;\n}\n",
+    ] {
+        let errs = resolve_shape_src(src).expect_err("a name clash must be rejected");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e.kind, ResolveErrorKind::DuplicateShape { .. })),
+            "expected DuplicateShape for {src:?}, got {errs:?}"
+        );
+    }
+}

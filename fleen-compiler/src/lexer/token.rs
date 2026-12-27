@@ -258,6 +258,19 @@ pub enum TokenKind {
     /// `select` keyword (0.1.0 board D: multi-channel readiness expression)
     Select,
 
+    // 0.1.2 S-T01 (PLAN §1 D1): `shape` / `conform` are reserved words — the
+    // bounded-polymorphism pair. `shape Name { func m(self): T; … }` declares
+    // the interface, `conform int Name { … }` its implementation. Both are
+    // top-level-only declaration introducers (the `struct` / `enum` posture),
+    // so they join `can_start_stmt` immediately: the binding-name rejection
+    // (`Parser::reject_keyword_binding_name`) sits behind the statement-entry
+    // guard, which is what makes `shape = 1` name the keyword instead of
+    // reporting a statement-separator error.
+    /// `shape` keyword (0.1.2: bounded-polymorphism interface declaration)
+    Shape,
+    /// `conform` keyword (0.1.2: shape implementation for a concrete type)
+    Conform,
+
     // Literals
     /// Integer literal (e.g., `42`)
     IntLit(i64),
@@ -413,6 +426,8 @@ impl TokenKind {
                 | TokenKind::Enum
                 | TokenKind::Map
                 | TokenKind::Select
+                | TokenKind::Shape
+                | TokenKind::Conform
         )
     }
 
@@ -463,6 +478,8 @@ impl TokenKind {
             TokenKind::Enum => "enum",
             TokenKind::Map => "map",
             TokenKind::Select => "select",
+            TokenKind::Shape => "shape",
+            TokenKind::Conform => "conform",
             _ => return None,
         })
     }
