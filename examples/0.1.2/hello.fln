@@ -1,0 +1,6 @@
+// 0.1.2 S-T05: minimal hello-world example for the one-step fleen-run driver.
+import std.io;
+
+func main() {
+    std.io.println("Hello, world!");
+}

@@ -6,13 +6,13 @@
 
 ## 19.1 `fleen-run`
 
-The `fleen-run` workspace crate depends on `fleen-compiler` and `fleen-vm`. It compiles a `.fln` source and executes it in one step:
+The `fleen-run` workspace crate depends on `fleen-compiler`, `fleen-vm` and `fleen-verify`. It compiles, verifies and executes a `.fln` source in one step:
 
 ```bash
 cargo run -p fleen-run -- path/to/program.fln
 ```
 
-The command compiles the source, loads the resulting bytecode, and runs it through the Fleen VM.
+The command compiles the source, statically verifies the resulting bytecode, and runs it through the Fleen VM. The CLI mirrors the `fleen-vm` `.fln` driver: `--quiet`, `--no-color`, `-- <program_args>`, `.fln`-only input, and the 0/1/2 exit-code contract plus `std.os.exit` pass-through.
 
 ## 19.2 Embedded-bytecode mode
 

@@ -18,7 +18,7 @@
 - E2e fixtures for valid/invalid shape cases (S-T04).
 
 #### S-T05 – S-T08: standalone executable
-- `fleen-run` crate: compile + execute in one step (S-T05).
+- `fleen-run` crate: compile + verify + execute in one step (S-T05); `examples/0.1.2/hello.fln` pins the hello-world acceptance.
 - Embedded-bytecode packaging via `include_bytes!` (S-T06).
 - Runtime unpack/execute with temp-dir cleanup (S-T07).
 - Standalone e2e coverage and docs (S-T08).

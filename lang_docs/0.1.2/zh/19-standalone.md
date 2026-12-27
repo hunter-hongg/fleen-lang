@@ -6,13 +6,13 @@
 
 ## 19.1 `fleen-run`
 
-工作区新增 `fleen-run` crate，依赖 `fleen-compiler` 与 `fleen-vm`。它可以一步编译并执行 `.fln` 源码：
+工作区新增 `fleen-run` crate，依赖 `fleen-compiler`、`fleen-vm` 与 `fleen-verify`。它可以一步编译、校验并执行 `.fln` 源码：
 
 ```bash
 cargo run -p fleen-run -- path/to/program.fln
 ```
 
-该命令会编译源码，加载生成的字节码，并通过 Fleen VM 执行。
+该命令会编译源码，对生成的字节码做静态校验，并通过 Fleen VM 执行。CLI 与 `fleen-vm` 的 `.fln` 驱动保持一致：`--quiet`、`--no-color`、`-- <program_args>`、仅接受 `.fln` 输入，以及 0/1/2 退出码约定与 `std.os.exit` 透传。
 
 ## 19.2 嵌入字节码模式
 

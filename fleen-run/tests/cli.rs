@@ -35,19 +35,14 @@ fn temp_fln(name: &str, source: &str) -> PathBuf {
 }
 
 #[test]
-fn hello_world_source_prints_hello_world() {
-    let input = temp_fln(
-        "hello",
-        "import std.io;\nfunc main() { std.io.println(\"Hello, world!\"); }\n",
-    );
-    let input_str = input.to_string_lossy().into_owned();
+fn hello_world_example_prints_hello_world() {
+    let path = repo_path("examples/0.1.2/hello.fln");
+    let path_str = path.to_string_lossy().into_owned();
 
-    let (code, stdout, stderr) = run_cli(&[&input_str]);
+    let (code, stdout, stderr) = run_cli(&[&path_str]);
     assert_eq!(code, 0, "expected exit 0, stderr: {stderr}");
     assert_eq!(stdout, "Hello, world!\n");
     assert_eq!(stderr, "");
-
-    let _ = fs::remove_file(&input);
 }
 
 #[test]
@@ -64,14 +59,30 @@ fn repo_hello_example_runs_cleanly() {
 
 #[test]
 fn nontrivial_loop_and_shape_program_executes() {
-    let path = repo_path("tests/e2e/valid/standalone_run.fln");
-    let expected = fs::read_to_string(repo_path("tests/e2e/valid/standalone_run.expected"))
-        .expect("read standalone_run.expected");
-    let path_str = path.to_string_lossy().into_owned();
+    // Self-contained (S-T05 does not depend on the S-T08 e2e fixture).
+    let input = temp_fln(
+        "loop_shape",
+        "import std.io;\n\
+         import std.str;\n\
+         shape Show { func show(self): string; }\n\
+         conform int Show { func show(self): string = std.str.from_int(self); }\n\
+         func main() {\n\
+             i = 1;\n\
+             sum = 0;\n\
+             while i <= 5 {\n\
+                 sum = sum + i;\n\
+                 i = i + 1;\n\
+             }\n\
+             std.io.println(sum.show());\n\
+         }\n",
+    );
+    let input_str = input.to_string_lossy().into_owned();
 
-    let (code, stdout, stderr) = run_cli(&[&path_str]);
-    assert_eq!(code, 0, "expected standalone_run to exit 0: {stderr}");
-    assert_eq!(stdout, expected);
+    let (code, stdout, stderr) = run_cli(&[&input_str]);
+    assert_eq!(code, 0, "expected loop+shape program to exit 0: {stderr}");
+    assert_eq!(stdout, "15\n");
+
+    let _ = fs::remove_file(&input);
 }
 
 #[test]
@@ -159,13 +170,16 @@ fn runtime_error_exits_1_and_reports() {
 }
 
 #[test]
-fn missing_file_exits_2_and_non_fln_usage_exits_2() {
+fn missing_file_exits_2() {
     let missing = temp_fln("does_not_exist_12345", "");
     let _ = fs::remove_file(&missing);
     let missing_str = missing.to_string_lossy().into_owned();
     let (code, _stdout, _stderr) = run_cli(&[&missing_str]);
     assert_eq!(code, 2, "missing input file should exit 2");
+}
 
+#[test]
+fn non_fln_input_exits_2() {
     let txt = std::env::temp_dir().join(format!("fleen-run-{}.txt", std::process::id()));
     fs::write(&txt, "func main() {}").unwrap();
     let txt_str = txt.to_string_lossy().into_owned();

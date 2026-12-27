@@ -49,6 +49,12 @@ fleen/
 │       ├── value.rs
 │       ├── vm.rs
 │       └── tests.rs
+├── fleen-run/              # standalone runner crate (0.1.2 S-T05): one-step compile → verify → execute
+│   ├── Cargo.toml
+│   ├── src/
+│   │   └── main.rs         # CLI: fleen-run <file.fln>
+│   └── tests/
+│       └── cli.rs          # binary-driven CLI integration tests
 ├── fleen-verify/           # verification/tooling crate
 │   ├── Cargo.toml
 │   └── src/
@@ -113,6 +119,7 @@ fleen/
 |-------|----------------|
 | `fleen-compiler` | lexing → parsing → semantics → bytecode |
 | `fleen-vm` | executes bytecode; its CLI doubles as the one-stop driver (`.fln`: compile → verify → execute) |
+| `fleen-run` | standalone runner (0.1.2): compile a `.fln` source, verify the bytecode, and execute it on the VM in one step |
 | `fleen-verify` | static analysis / verification tooling |
 | `flint-cli` | package manager: `flint.toml`/`Flint.lock`, git dependencies, `new`/`build`/`run`/`test`/`check` |
 | `fleenup` | toolchain manager: installs/switches/pins/updates Fleen toolchains; ships the `fleenup-shim` binary that selects a version per invocation (D3/D4); shares `$FLINT_HOME` with `flint` but owns only `toolchains/` and `std/` (D2) |

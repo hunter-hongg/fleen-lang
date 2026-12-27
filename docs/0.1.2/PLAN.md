@@ -124,6 +124,8 @@ No changes to `fleen-compiler`, `fleen-vm`, or `fleen-verify`. No new opcodes. N
 
 **Locks**: bytecode stays v10; the standalone binary is a packaging/deployment concern, not a language change.
 
+**As built (S-T05)**: `fleen-run` additionally depends on `fleen-verify` and verifies the compiled module before execution, matching the `fleen-vm` driver. Its CLI surface mirrors `fleen-vm`'s `.fln` path: `--quiet`, `--no-color`, `-- <program_args>`, `.fln`-only input, and the 0/1/2 exit-code contract plus `std.os.exit` pass-through. The S-T05 skeleton deliberately duplicates the `.fln` driver code from `fleen-vm/src/main.rs`; extraction is re-evaluated when S-T06/S-T07 add the diverging embed/unpack behavior.
+
 ---
 
 ## 2. Work items (planned, not started)
@@ -131,6 +133,6 @@ No changes to `fleen-compiler`, `fleen-vm`, or `fleen-verify`. No new opcodes. N
 - Shape parser (`shape`/`conform` keywords, declaration grammar)
 - Shape resolver (scope, duplicate checks, conform lookup)
 - Shape typeck (bounds checking `[T: Show]`, method-call resolution, `self` binding)
-- Standalone crate skeleton (`fleen-run`, `include_bytes!` embed, temp-dir unpack, VM execute)
+- Standalone crate skeleton (`fleen-run` CLI one-step compile → verify → execute; `include_bytes!` embed and temp-dir unpack land in S-T06/S-T07)
 - Unit tests + e2e fixtures for shape + standalone
 - PLAN/TICKETS landing (this file), CHANGELOG + lang_docs updates

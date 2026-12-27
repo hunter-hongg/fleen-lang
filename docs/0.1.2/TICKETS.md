@@ -56,9 +56,9 @@ Add valid e2e fixtures (`shape_eq.fln`, `shape_show.fln`, `generic_bound.fln`) a
 ## Standalone executable (S-T05–S-T08)
 
 ### S-T05 — `fleen-run` crate skeleton (done, 2026-12-27)
-New workspace member `fleen-run` depending on `fleen-compiler` + `fleen-vm`. CLI: `fleen-run <file.fln>` compiles and executes in one step.
+New workspace member `fleen-run` depending on `fleen-compiler`, `fleen-vm` and `fleen-verify` (static verification before execution). CLI: `fleen-run <file.fln>` compiles, verifies and executes in one step; `--quiet`, `--no-color`, `-- <program_args>`, `.fln`-only input and the `fleen-vm` exit-code contract (0 / 1 / 2 + `std.os.exit` pass-through).
 
-**Acceptance**: `cargo build -p fleen-run` compiles; `fleen-run examples/0.0.1/hello.fln` prints `Hello, world!` *(see closure note below on `hello.fln`'s actual behavior)*.
+**Acceptance**: `cargo build -p fleen-run` compiles; `fleen-run examples/0.1.2/hello.fln` prints `Hello, world!`.
 
 > **Closure record (2026-12-27)**: workspace member `fleen-run` added with package
 > and binary name `fleen-run`, depending on `fleen-compiler` + `fleen-vm` (+ `fleen-verify`
@@ -70,12 +70,21 @@ New workspace member `fleen-run` depending on `fleen-compiler` + `fleen-vm`. CLI
 > `examples/0.0.1/hello.fln` computes and returns 0 without printing, so the `Hello, world!`
 > output expectation is pinned by a dedicated CLI test and a direct run of a
 > `std.io.println("Hello, world!")` source file (printing `Hello, world!`, exit 0).
-> `tests/cli.rs` (10 tests) covers hello-world stdout, `examples/0.0.1/hello.fln`,
-> `standalone_run.fln` (loop + shape call, `15`), `--quiet`, `--no-color` (ANSI absence),
-> `-- <program_args>` pass-through (`std.os.args()`), `std.os.exit(3)` code pass-through,
-> compile/runtime exit 1, and missing/non-`.fln` exit 2. `cargo test --workspace`,
+> `tests/cli.rs` (11 tests) covers `examples/0.1.2/hello.fln` (`Hello, world!`),
+> `examples/0.0.1/hello.fln`, a self-contained loop + shape-call source (`15`),
+> `--quiet`, `--no-color` (ANSI absence), `-- <program_args>` pass-through
+> (`std.os.args()`), `std.os.exit(3)` code pass-through, compile/runtime exit 1,
+> and missing-file / non-`.fln` exit 2 as separate tests. `cargo test --workspace`,
 > `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt` green.
 > Zero changes to `fleen-compiler`, `fleen-vm`, `fleen-verify` or bytecode.
+>
+> **Review follow-up (2026-12-27)**: `examples/0.1.2/hello.fln` added so the
+> acceptance command prints `Hello, world!` literally; S-T05 tests no longer
+> depend on the S-T08 fixture `standalone_run.fln`; the combined missing/non-`.fln`
+> test was split into two behavior-named tests; `SPEC.md` §1 now lists `fleen-run`;
+> PLAN D5 records the `fleen-verify` + CLI-flag as-built addendum. The duplicated
+> `.fln` driver code and test helpers shared with `fleen-vm` are a deliberate
+> skeleton decision, re-evaluated at S-T06/S-T07.
 
 ### S-T06 — Bytecode embed
 Embed compiled `.fln` bytecode into the `fleen-run` binary via `include_bytes!` (build script or `build.rs`). Verify the embedded bytecode matches a direct `fleen-compiler` output.
