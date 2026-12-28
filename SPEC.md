@@ -49,12 +49,12 @@ fleen/
 │       ├── value.rs
 │       ├── vm.rs
 │       └── tests.rs
-├── fleen-run/              # standalone runner crate (0.1.2 S-T05/S-T06): one-step compile → verify → execute; build-time embedded `.flnc` payload
+├── fleen-run/              # standalone runner crate (0.1.2 S-T05–S-T07): embedded `.flnc` unpack+execute or one-step `.fln` compile → verify → execute
 │   ├── Cargo.toml
 │   ├── build.rs            # compiles the embedded `.fln` source to `$OUT_DIR/embedded.flnc`
 │   ├── src/
-│   │   ├── lib.rs          # `EMBEDDED_FLNC` (`include_bytes!` payload)
-│   │   └── main.rs         # CLI: fleen-run <file.fln>
+│   │   ├── lib.rs          # `EMBEDDED_FLNC` (`include_bytes!` payload), `unpack_embedded_to` + cleanup guard
+│   │   └── main.rs         # CLI: fleen-run [--temp-dir DIR] [<file.fln>]
 │   └── tests/
 │       └── cli.rs          # binary-driven CLI integration tests
 ├── fleen-verify/           # verification/tooling crate
@@ -121,7 +121,7 @@ fleen/
 |-------|----------------|
 | `fleen-compiler` | lexing → parsing → semantics → bytecode |
 | `fleen-vm` | executes bytecode; its CLI doubles as the one-stop driver (`.fln`: compile → verify → execute) |
-| `fleen-run` | standalone runner (0.1.2): compile a `.fln` source, verify the bytecode, and execute it on the VM in one step |
+| `fleen-run` | standalone runner (0.1.2): unpacks and executes its build-time embedded `.flnc` payload (default), or compiles, verifies and executes a `.fln` source in one step |
 | `fleen-verify` | static analysis / verification tooling |
 | `flint-cli` | package manager: `flint.toml`/`Flint.lock`, git dependencies, `new`/`build`/`run`/`test`/`check` |
 | `fleenup` | toolchain manager: installs/switches/pins/updates Fleen toolchains; ships the `fleenup-shim` binary that selects a version per invocation (D3/D4); shares `$FLINT_HOME` with `flint` but owns only `toolchains/` and `std/` (D2) |

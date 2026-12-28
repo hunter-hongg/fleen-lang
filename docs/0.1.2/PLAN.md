@@ -128,6 +128,8 @@ No changes to `fleen-compiler`, `fleen-vm`, or `fleen-verify`. No new opcodes. N
 
 **As built (S-T06)**: `fleen-run/build.rs` (a `build-dependencies` consumer of `fleen-compiler`) compiles `tests/e2e/valid/standalone_run.fln` to `$OUT_DIR/embedded.flnc`; `fleen-run/src/lib.rs` exposes the `include_bytes!` payload as `EMBEDDED_FLNC` and the binary references it. Unit tests compare the embedded bytes with both a direct `fleen-compiler` serialization and the on-disk `.flnc` output, and confirm decode + `fleen-verify` pass. The runtime unpack/execute mode remains S-T07.
 
+**As built (S-T07)**: `fleen-run/src/lib.rs` adds `unpack_embedded_to(base_dir)` returning an RAII `UnpackedBytecode` guard (`dir_path` / `file_path` / `cleanup`, `Drop` removes the unpack subdirectory only, never `base_dir`). CLI `<file.fln>` is now optional and `--temp-dir <DIR>` selects the base directory for the embedded unpack subdirectory (default `std::env::temp_dir()`; ignored with `<file.fln>`). Running `fleen-run` with no `<file.fln>` unpacks `EMBEDDED_FLNC` to `<base>/fleen-run-<pid>-<seq>/program.flnc`, reads it back, decodes via `from_bytes`, runs `fleen-verify` and `Vm::with_args(...).run()`, and explicitly cleans up before exiting (0 / 1 / 2 + `std.os.exit` pass-through, same verify/run path shared with `.fln` mode; cleanup IO failure after an otherwise successful run reports a diagnostic and exits 2). S-T05 `.fln` CLI flags and exit-code contract are unchanged.
+
 ---
 
 ## 2. Work items (planned, not started)

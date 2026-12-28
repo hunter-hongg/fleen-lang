@@ -187,3 +187,96 @@ fn non_fln_input_exits_2() {
     assert_eq!(code, 2, "non-.fln input should exit 2");
     let _ = fs::remove_file(&txt);
 }
+
+fn unique_dir(tag: &str) -> PathBuf {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("fleen-run-cli-{tag}-{}-{n}", std::process::id()))
+}
+
+#[test]
+fn embedded_default_temp_unpack_runs_without_source_on_disk() {
+    // Empty working directory: no `.fln` source (or any other) file on disk.
+    let root = unique_dir("bare-cwd");
+    let cwd = root.join("cwd");
+    let tmp = root.join("tmp");
+    fs::create_dir_all(&cwd).unwrap();
+    fs::create_dir_all(&tmp).unwrap();
+
+    let output = Command::new(RUN)
+        .current_dir(&cwd)
+        .env("TMPDIR", &tmp)
+        .env_remove("NO_COLOR")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn {RUN}: {e}"));
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "15\n");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(
+        fs::read_dir(&tmp).unwrap().count(),
+        0,
+        "default temp unpack must clean up under TMPDIR"
+    );
+
+    fs::remove_dir_all(&root).unwrap();
+}
+
+// Together with the lib unpack test (payload written under `base`) and
+// `embedded_temp_dir_creation_failure_exits_2` (unpack fails when `--temp-dir`
+// is unusable), this pins that `--temp-dir` is both consulted and cleaned.
+#[test]
+fn embedded_temp_dir_override_is_used_and_cleaned_up() {
+    let base = unique_dir("override");
+    fs::create_dir_all(&base).unwrap();
+    let base_str = base.to_string_lossy().into_owned();
+
+    let (code, stdout, stderr) = run_cli(&["--temp-dir", &base_str]);
+    assert_eq!(code, 0, "embedded --temp-dir run failed: {stderr}");
+    assert_eq!(stdout, "15\n");
+    assert_eq!(stderr, "");
+
+    let entries: Vec<_> = fs::read_dir(&base)
+        .expect("base dir must still exist after cleanup")
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert!(
+        entries.is_empty(),
+        "unpack dir must clean up after execution, leftover: {entries:?}"
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn embedded_temp_dir_override_works_with_quiet() {
+    let base = unique_dir("quiet");
+    fs::create_dir_all(&base).unwrap();
+    let base_str = base.to_string_lossy().into_owned();
+
+    let (code, stdout, stderr) = run_cli(&["--quiet", "--temp-dir", &base_str]);
+    assert_eq!(code, 0, "embedded quiet run failed: {stderr}");
+    assert_eq!(stdout, "", "--quiet must suppress embedded program stdout");
+    assert_eq!(
+        fs::read_dir(&base).unwrap().count(),
+        0,
+        "no temp leftovers after quiet run"
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn embedded_temp_dir_creation_failure_exits_2() {
+    // A regular file cannot serve as the parent of the unpack subdirectory.
+    let blocker = unique_dir("blocker").with_extension("file");
+    fs::write(&blocker, b"not a directory").unwrap();
+    let blocker_str = blocker.to_string_lossy().into_owned();
+
+    let (code, _stdout, stderr) = run_cli(&["--no-color", "--temp-dir", &blocker_str]);
+    assert_eq!(code, 2, "unwritable temp dir must exit 2, stderr: {stderr}");
+    assert!(!stderr.is_empty(), "expected IO error diagnostic on stderr");
+    assert_eq!(fs::read(&blocker).unwrap(), b"not a directory");
+
+    let _ = fs::remove_file(&blocker);
+}
