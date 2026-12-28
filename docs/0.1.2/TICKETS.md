@@ -7,7 +7,8 @@
 >
 > **Status**: S-T01–S-T03 implemented and green (commits `a8a2f3b`, `d24530e`); **S-T04**
 > fixtures verified on master (2026-12-27, `cargo test --workspace` green); **S-T05**
-> implemented (2026-12-27); S-T06–S-T08 open (standalone executable).
+> implemented (2026-12-27); **S-T06** implemented (2026-12-27); S-T07–S-T08 open
+> (standalone executable).
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
 > table changes, zero `fleen-verify` / `fleen-vm` changes; bytecode stays
@@ -91,6 +92,17 @@ Embed compiled `.fln` bytecode into the `fleen-run` binary via `include_bytes!` 
 
 **Acceptance**: unit test compares embedded bytes to on-disk `.flnc` output.
 
+> **Closure record (2026-12-27)**: `fleen-run/build.rs` compiles
+> `tests/e2e/valid/standalone_run.fln` (non-trivial loop + shape program) with the
+> workspace `fleen-compiler` and writes the `.flnc` bytes to `$OUT_DIR/embedded.flnc`;
+> `fleen-run/src/lib.rs` embeds them via `include_bytes!` as `EMBEDDED_FLNC` (referenced
+> by the binary so the payload is linked). Unit tests in `lib.rs` assert (1) the
+> embedded bytes equal a direct `fleen_compiler::compile` + `to_bytes` output, (2) they
+> equal the on-disk `$OUT_DIR/embedded.flnc` build output, and (3) the embedded bytes
+> decode via `from_bytes` and pass `fleen_verify::verify`. `tests/cli.rs` remains green;
+> zero changes to compiler, VM, verifier or bytecode. `cargo test -p fleen-run`, `cargo
+> clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check` green.
+
 ### S-T07 — Runtime unpack + execute
 At runtime, unpack embedded bytecode to a temporary directory (or load in memory) and execute via `fleen-vm`. Support `--temp-dir` override and cleanup.
 
@@ -103,4 +115,4 @@ Add e2e fixtures for standalone execution; update `CHANGELOG.md [0.1.2]` and `la
 
 ---
 
-**2 cards open** (release/CI: tag, six archives, version bump — deferred to the 0.1.2 release board).
+**1 card open** (release/CI: tag, six archives, version bump — deferred to the 0.1.2 release board).

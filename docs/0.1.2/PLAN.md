@@ -126,6 +126,8 @@ No changes to `fleen-compiler`, `fleen-vm`, or `fleen-verify`. No new opcodes. N
 
 **As built (S-T05)**: `fleen-run` additionally depends on `fleen-verify` and verifies the compiled module before execution, matching the `fleen-vm` driver. Its CLI surface mirrors `fleen-vm`'s `.fln` path: `--quiet`, `--no-color`, `-- <program_args>`, `.fln`-only input, and the 0/1/2 exit-code contract plus `std.os.exit` pass-through. The S-T05 skeleton deliberately duplicates the `.fln` driver code from `fleen-vm/src/main.rs`; extraction is re-evaluated when S-T06/S-T07 add the diverging embed/unpack behavior.
 
+**As built (S-T06)**: `fleen-run/build.rs` (a `build-dependencies` consumer of `fleen-compiler`) compiles `tests/e2e/valid/standalone_run.fln` to `$OUT_DIR/embedded.flnc`; `fleen-run/src/lib.rs` exposes the `include_bytes!` payload as `EMBEDDED_FLNC` and the binary references it. Unit tests compare the embedded bytes with both a direct `fleen-compiler` serialization and the on-disk `.flnc` output, and confirm decode + `fleen-verify` pass. The runtime unpack/execute mode remains S-T07.
+
 ---
 
 ## 2. Work items (planned, not started)

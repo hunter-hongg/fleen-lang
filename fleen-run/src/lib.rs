@@ -1,0 +1,60 @@
+//! Library surface of the `fleen-run` standalone runner (0.1.2 S-T06).
+//!
+//! `build.rs` compiles the embedded `.fln` source to `.flnc` bytecode at build
+//! time; the bytes are linked into the crate (and therefore the `fleen-run`
+//! binary) through `include_bytes!`.
+
+/// Compiled `.flnc` bytecode embedded into `fleen-run` at build time.
+///
+/// The payload is produced by `fleen-run/build.rs` from the repo-relative
+/// source named by [`EMBEDDED_SOURCE`].
+pub const EMBEDDED_FLNC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embedded.flnc"));
+
+/// Repo-relative path (from the `fleen-run` crate root) of the `.fln` source
+/// compiled into [`EMBEDDED_FLNC`].
+pub const EMBEDDED_SOURCE: &str = env!("FLEEN_RUN_EMBEDDED_SOURCE");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fleen_compiler::codegen::{from_bytes, to_bytes};
+    use std::fs;
+    use std::path::Path;
+
+    fn embedded_source_text() -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(EMBEDDED_SOURCE);
+        fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read embedded source {}: {e}", path.display()))
+    }
+
+    #[test]
+    fn embedded_bytes_match_direct_compiler_output() {
+        let source = embedded_source_text();
+        let module = fleen_compiler::compile(&source).unwrap_or_else(|e| panic!("compile: {e}"));
+        let expected = to_bytes(&module);
+        assert_eq!(
+            EMBEDDED_FLNC,
+            expected.as_slice(),
+            "embedded bytecode must equal a direct fleen-compiler output"
+        );
+    }
+
+    #[test]
+    fn embedded_bytes_match_on_disk_flnc_output() {
+        let on_disk = Path::new(env!("OUT_DIR")).join("embedded.flnc");
+        let bytes = fs::read(&on_disk)
+            .unwrap_or_else(|e| panic!("read on-disk .flnc {}: {e}", on_disk.display()));
+        assert_eq!(
+            EMBEDDED_FLNC,
+            bytes.as_slice(),
+            "embedded bytes must equal the on-disk .flnc build output"
+        );
+    }
+
+    #[test]
+    fn embedded_bytes_decode_and_verify() {
+        let module =
+            from_bytes(EMBEDDED_FLNC).unwrap_or_else(|e| panic!("decode embedded .flnc: {e}"));
+        fleen_verify::verify(&module).unwrap_or_else(|e| panic!("verify embedded .flnc: {e}"));
+    }
+}

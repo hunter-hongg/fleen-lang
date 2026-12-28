@@ -49,9 +49,11 @@ fleen/
 │       ├── value.rs
 │       ├── vm.rs
 │       └── tests.rs
-├── fleen-run/              # standalone runner crate (0.1.2 S-T05): one-step compile → verify → execute
+├── fleen-run/              # standalone runner crate (0.1.2 S-T05/S-T06): one-step compile → verify → execute; build-time embedded `.flnc` payload
 │   ├── Cargo.toml
+│   ├── build.rs            # compiles the embedded `.fln` source to `$OUT_DIR/embedded.flnc`
 │   ├── src/
+│   │   ├── lib.rs          # `EMBEDDED_FLNC` (`include_bytes!` payload)
 │   │   └── main.rs         # CLI: fleen-run <file.fln>
 │   └── tests/
 │       └── cli.rs          # binary-driven CLI integration tests
