@@ -49,7 +49,7 @@ fleen/
 │       ├── value.rs
 │       ├── vm.rs
 │       └── tests.rs
-├── fleen-run/              # standalone runner crate (0.1.2 S-T05–S-T07): embedded `.flnc` unpack+execute or one-step `.fln` compile → verify → execute
+├── fleen-run/              # standalone runner crate (0.1.2 S-T05–S-T08): embedded `.flnc` unpack+execute or one-step `.fln` compile → verify → execute
 │   ├── Cargo.toml
 │   ├── build.rs            # compiles the embedded `.fln` source to `$OUT_DIR/embedded.flnc`
 │   ├── src/
@@ -57,7 +57,8 @@ fleen/
 │   │   ├── main.rs         # CLI: fleen-run (--embedded [--temp-dir DIR] | <file.fln>)
 │   │   └── unpack.rs       # internal temp-dir unpack + RAII cleanup guard
 │   └── tests/
-│       └── cli.rs          # binary-driven CLI integration tests
+│       ├── cli.rs          # binary-driven CLI integration tests
+│       └── standalone_e2e.rs # standalone e2e fixture matrix + embedded `.expected` parity
 ├── fleen-verify/           # verification/tooling crate
 │   ├── Cargo.toml
 │   └── src/

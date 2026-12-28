@@ -1,0 +1,47 @@
+// 0.1.2 S-T08: standalone execution of bounded generics + parameterized shape.
+import std.io;
+import std.str;
+
+shape Show {
+    func show(self): string;
+}
+
+shape Eq[T] {
+    func eq(self, other: T): bool;
+}
+
+shape Double {
+    func double(self): int;
+}
+
+conform int Show {
+    func show(self): string = std.str.from_int(self);
+}
+
+conform int Eq[int] {
+    func eq(self, other: int): bool = self == other;
+}
+
+conform int Double {
+    func double(self): int = self * 2;
+}
+
+func render[T: Show](x: T): string = x.show()
+
+func twice[T: Double](x: T): int = x.double() + x.double()
+
+func main() {
+    n = 21;
+    std.io.println(render(n));
+    std.io.println(twice(n).show());
+    a = 7;
+    b = 9;
+    std.io.println(a.eq(a) as string);
+    std.io.println(a.eq(b) as string);
+
+    sum = 0;
+    for i in range_from(1, 5) {
+        sum = sum + i;
+    }
+    std.io.println(sum.show());
+}

@@ -1,8 +1,8 @@
-# 18 · Shapes (0.1.2, planned)
+# 18 · Shapes (0.1.2)
 
 0.1.2 adds a **shape system** for bounded polymorphism. A shape names a set of function signatures; a `conform` declaration implements a shape for a concrete type; generic functions may require shape bounds on type parameters. There is no `impl` keyword, no where-clause, and no operator overloading in this cut.
 
-> **Status: in progress.** The syntax below is settled at planning level (PLAN D1–D4) but the implementation is landing card by card.
+> **Status: implemented on master (S-T01–S-T04).** Syntax settled in PLAN D1–D4. 0.1.x is not a semver stability promise — 1.0.0 is.
 
 ## 18.1 Shape declaration
 
@@ -46,11 +46,13 @@ Generic declarations may constrain type parameters with shape bounds using `:` a
 func render[T: Show](x: T): string = x.show()
 ```
 
-Multiple bounds are comma-separated:
+Multiple bounded type parameters are comma-separated (each type parameter takes at most one bound after `:`; there is no `+` multi-bound syntax in this cut):
 
 ```fleen
 func both[T: Show, U: Double](a: T, b: U): string = a.show();
 ```
+
+Function type-parameter lists and shape type-parameter lists accept both `[...]` and `<...>` delimiters (`func f[T: Show]` and `func f<T: Show>` both parse, as do `shape Eq[T]` and `shape Eq<T>`). Call-site type arguments in expression position use `[...]` (`is_same[int](a, b)`); `<...>` there is rejected (`GenericCallAngleRejected`).
 
 `[T: Show]` means `T` must have a `conform` for `Show` in scope. A call or instantiation that supplies a type without the required conform is a `ShapeBoundNotSatisfied` error.
 
@@ -70,3 +72,4 @@ print(x.show());
 - No new opcodes, `FieldTypeTag` values, table changes, or bytecode version bump.
 - `shape` and `conform` are reserved keywords in 0.1.2.
 - No `impl` keyword, no where-clauses, and no operator overloading in this cut.
+- Conforming methods are registered under `<Shape>.<method>` names in scope, so two `conform` declarations for the same shape in the same scope collide (`duplicate declaration of ... in same scope`) rather than overload by target type. Declare one `conform` per shape per scope.

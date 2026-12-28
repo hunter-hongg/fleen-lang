@@ -1,8 +1,8 @@
-# 18 · Shape（0.1.2，规划中）
+# 18 · Shape（0.1.2）
 
 0.1.2 新增 **shape 系统**，用于有界多态。shape 命名一组函数签名；`conform` 为具体类型实现某个 shape；泛型函数可以对类型参数声明 shape 约束。本次不包含 `impl` 关键字、where 子句或运算符重载。
 
-> **状态：开发中。** 以下语法已在规划层面定稿（PLAN D1–D4），实现按卡片逐步落地。
+> **状态：已在 master 实现（S-T01–S-T04）。** 语法在 PLAN D1–D4 定稿。0.1.x 不是 semver 稳定性承诺，1.0.0 才是。
 
 ## 18.1 Shape 声明
 
@@ -46,11 +46,13 @@ conform int Show {
 func render[T: Show](x: T): string = x.show()
 ```
 
-多个约束用逗号分隔：
+多个带约束的类型参数用逗号分隔（每个类型参数在 `:` 后最多写一个约束；本阶段没有 `+` 多约束语法）：
 
 ```fleen
 func both[T: Show, U: Double](a: T, b: U): string = a.show();
 ```
+
+函数与 shape 的类型参数列表同时接受 `[...]` 和 `<...>` 分隔符（`func f[T: Show]` 与 `func f<T: Show>`、`shape Eq[T]` 与 `shape Eq<T>` 都能解析）。表达式位置的显式调用类型实参使用 `[...]`（如 `is_same[int](a, b)`）；在那里写 `<...>` 会被拒绝（`GenericCallAngleRejected`）。
 
 `[T: Show]` 表示 `T` 必须在作用域内存在对 `Show` 的 `conform`。如果调用或实例化时提供的类型没有满足要求的 conform，报 `ShapeBoundNotSatisfied`。
 
@@ -70,3 +72,4 @@ print(x.show());
 - 不新增操作码、`FieldTypeTag` 值、表结构，也不提升字节码版本。
 - `shape` 与 `conform` 是 0.1.2 的保留字。
 - 本次不包含 `impl` 关键字、where 子句或运算符重载。
+- conform 方法在作用域内以 `<Shape>.<method>` 名称注册，因此对同一个 shape 在同一作用域写两个 `conform` 会因重复声明报错（`duplicate declaration of ... in same scope`），而不会按目标类型重载。每个 shape 在同一作用域声明一个 `conform`。

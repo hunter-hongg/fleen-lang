@@ -1,27 +1,52 @@
 ## [0.1.2] - in progress (Shape & Standalone board)
 
-> 0.1.2 plans two independent capabilities: a **shape system** for bounded
+> 0.1.2 lands two independent capabilities: a **shape system** for bounded
 > polymorphism (`shape` / `conform` / `[T: Show]` bounds / `x.show()` method
 > calls) and a **standalone executable** path (`fleen-run`) that embeds and
 > runs compiled bytecode via the Fleen VM. Bytecode stays at the
 > content-driven **v10** baseline with zero new opcodes, `FieldTypeTag`
-> changes, or table changes. **0.1.x is not a semver stability promise;
-> 1.0.0 is.** No breaking set beyond reserving `shape` and `conform`.
-> Language reference for the additions: `lang_docs/0.1.2/{en,zh}/`.
+> changes, or table changes, and zero `fleen-verify` / `fleen-vm` changes.
+> **0.1.x is not a semver stability promise; 1.0.0 is.** No breaking set
+> beyond reserving `shape` and `conform`. Language reference for the
+> additions: `lang_docs/0.1.2/{en,zh}/`. S-T01–S-T08 are implemented and
+> green; release/CI packaging (tag, version bump, archives) is deferred to
+> the 0.1.2 release board.
 
-### Planned
+### Implemented so far
 
 #### S-T01 – S-T04: shape system
-- `shape` declarations and `conform` implementations (D1/D2).
-- Type-parameter bounds `[T: Show]` and dot method-call resolution
-  `x.show()` (D3/D4).
-- E2e fixtures for valid/invalid shape cases (S-T04).
+- `shape` declarations and `conform <Target> <Shape>[<Args>]` implementations
+  (D1/D2); `shape` and `conform` are reserved keywords; EBNF updated in
+  `docs/SYNTAX.ebnf`.
+- Type-parameter bounds (`[T: Show]` and `<T: Show>` delimiters both accepted;
+  one bound per type parameter, multiple bounded type parameters comma-separated),
+  dot method-call resolution `x.show()`, and errors `DuplicateShape` /
+  `ShapeBoundNotSatisfied` / `ShapeMethodNotFound` (D3/D4, S-T02/S-T03).
+- E2e fixtures for valid/invalid shape cases (S-T04): `shape_eq`, `shape_show`,
+  `generic_bound` and `shape_dup`, `shape_missing_conform`, `shape_unknown_method`.
 
 #### S-T05 – S-T08: standalone executable
-- `fleen-run` crate: compile + verify + execute in one step (S-T05); `examples/0.1.2/hello.fln` pins the hello-world acceptance.
-- Embedded-bytecode packaging via `include_bytes!` (S-T06).
-- Runtime unpack/execute with temp-dir cleanup (S-T07).
-- Standalone e2e coverage and docs (S-T08).
+- `fleen-run` crate (S-T05): one-step compile → `fleen-verify` → `Vm::with_args`
+  execute for `<file.fln>` with `--quiet`, `--no-color`, `-- <program_args>`,
+  `.fln`-only input, and the `fleen-vm` 0/1/2 exit-code contract plus
+  `std.os.exit` pass-through; `examples/0.1.2/hello.fln` pins `Hello, world!`.
+- Embedded-bytecode packaging via `build.rs` + `include_bytes!` (S-T06):
+  `EMBEDDED_FLNC` and `EMBEDDED_SOURCE` compiled from
+  `tests/e2e/valid/standalone_run.fln`, pinned equal to direct compiler output
+  and verified on disk and via decode + `fleen-verify`.
+- Runtime unpack/execute (S-T07): explicit `fleen-run --embedded [--temp-dir DIR]`
+  unpacks to a private `0700` per-run subdirectory, reads back, decodes,
+  verifies and runs, then cleans up before exit via an RAII guard (`symlink_metadata`
+  removal of only that subdirectory, never the base dir). Cleanup IO failure
+  warns on stderr without overriding the program exit code. Bare `fleen-run`,
+  `--temp-dir` without `--embedded`, or `--embedded` with `<file.fln>` exit 2.
+- Standalone e2e fixtures and docs (S-T08): new `standalone_shape_bounds.fln` and
+  `standalone_os_args.fln` (+ `.expected`) alongside `standalone_run.fln` in
+  `tests/e2e/valid/`, run by both the `fleen-vm` e2e matrix and
+  `fleen-run/tests/standalone_e2e.rs` (also covers `--embedded` `.expected` parity,
+  program args, `shape_*` invalid fixtures, and `--temp-dir` pre-existing entry
+  preservation). `lang_docs/0.1.2/{en,zh}/` updated to as-built CLI/packaging behavior.
+
 
 ## [0.1.1] - in progress (Generics board)
 

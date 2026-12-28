@@ -1,0 +1,17 @@
+// 0.1.2 S-T08: std.os.args() pass-through (`-- <program_args>`).
+// With no program args it prints `argc=0`, matching `.expected` in the shared
+// tests/e2e/valid matrix (which runs fixtures without trailing args).
+import std.io;
+import std.os;
+
+func main() {
+    args = std.os.args();
+    count = 0;
+    for a in args {
+        count = count + 1;
+    }
+    std.io.println("argc=${count}");
+    for a in std.os.args() {
+        std.io.println(a);
+    }
+}

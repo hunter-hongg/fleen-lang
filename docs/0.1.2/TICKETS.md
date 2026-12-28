@@ -8,7 +8,8 @@
 > **Status**: S-T01–S-T03 implemented and green (commits `a8a2f3b`, `d24530e`); **S-T04**
 > fixtures verified on master (2026-12-27, `cargo test --workspace` green); **S-T05**
 > implemented (2026-12-27); **S-T06** implemented (2026-12-27); **S-T07** implemented
-> (2026-12-28); S-T08 open (standalone e2e + docs).
+> (2026-12-28); **S-T08** implemented (2026-12-28, standalone e2e + docs). All
+> S-T01–S-T08 cards are closed.
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
 > table changes, zero `fleen-verify` / `fleen-vm` changes; bytecode stays
@@ -150,10 +151,33 @@ At runtime, unpack embedded bytecode to a temporary directory (or load in memory
 >   reverted early `lang_docs` edits (owned by S-T08), and synced `Cargo.toml` /
 >   `tests/cli.rs` descriptions with the two-mode CLI.
 
-### S-T08 — Standalone e2e + docs
+### S-T08 — Standalone e2e + docs (done, 2026-12-28)
 Add e2e fixtures for standalone execution; update `CHANGELOG.md [0.1.2]` and `lang_docs/0.1.2/{en,zh}/`.
 
 **Acceptance**: e2e standalone fixtures pass; docs and changelog in place; `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check` all green.
+
+> **Closure record (2026-12-28)**: added `standalone_shape_bounds.fln` and
+> `standalone_os_args.fln` with `.expected` pins under `tests/e2e/valid/` (joining
+> the existing embedded `standalone_run.fln`), so the shared `fleen-vm` e2e
+> matrix and the new `fleen-run/tests/standalone_e2e.rs` both execute them.
+> `standalone_e2e.rs` (5 binary-driven integration tests) checks all
+> `standalone_*.fln` fixtures against `.expected` via `fleen-run`, runs a copied
+> binary with `--embedded` in an isolated env/cwd and compares stdout to the
+> `.expected` pin of `EMBEDDED_SOURCE` (no hardcoded stdout), checks
+> `standalone_os_args.fln` with `-- alpha beta gamma`, runs the three `shape_*`
+> invalid fixtures expecting `.exit` codes and `.stderr` needles, and verifies
+> `--temp-dir` cleanup leaves pre-existing files/subdirectories and the base
+> directory untouched. Updated `CHANGELOG.md [0.1.2]` to `Implemented so far`
+> covering S-T01–S-T08 as built; rewrote `lang_docs/0.1.2/{en,zh}/19-standalone.md`
+> for the as-built two-mode CLI (`<file.fln>` and `--embedded [--temp-dir DIR]`),
+> `EMBEDDED_SOURCE` build-time embedding, `0700` per-run unpack + `symlink_metadata`
+> cleanup semantics, exit-code table and cleanup-failure behavior; refreshed
+> `README.md` and `18-shapes.md` status/planned markers and documented as-built
+> bound delimiter/one-bound-per-param rules and same-scope conform symbol
+> collision. Synced PLAN D5 (`As built (S-T08)`) and SPEC §1 tree. Zero changes
+> to `fleen-compiler`, `fleen-vm`, `fleen-verify`, `fleen-run` runtime code or
+> bytecode. `cargo test --workspace`, `cargo clippy --workspace --all-targets
+> -- -D warnings` and `cargo fmt --all -- --check` green.
 
 ---
 
