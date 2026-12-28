@@ -113,25 +113,42 @@ At runtime, unpack embedded bytecode to a temporary directory (or load in memory
 
 **Acceptance**: `fleen-run` executes a non-trivial `.fln` (loops, shape calls) from a temp directory without source files on disk.
 
-> **Closure record (2026-12-28)**: `fleen-run/src/lib.rs` adds `unpack_embedded_to(base_dir)`
-> which writes `EMBEDDED_FLNC` to `<base>/fleen-run-<pid>-<seq>/program.flnc` and returns an
-> `UnpackedBytecode` RAII guard (`Drop` removes only that subdirectory; `cleanup(self)`
-> removes it immediately). CLI `<file.fln>` is now optional and `--temp-dir <DIR>` overrides
-> the unpack base directory (default `std::env::temp_dir()`). No-arg `fleen-run` unpacks,
-> reads back, decodes (`from_bytes`), verifies (`fleen-verify`) and executes via
-> `Vm::with_args`, then explicitly cleans up before `process::exit` (instead of exiting
-> inside the VM match, so cleanup also runs on error / `std.os.exit` codes; cleanup IO
-> failure reports an actionable diagnostic and maps a 0 result to exit 2). Passing
-> `<file.fln>` keeps the S-T05 compile → verify → execute path unchanged (`--temp-dir`
-> is documented via `--help` as applying only to embedded unpacking). Embedded mode
-> runs the non-trivial loop + shape fixture (`standalone_run.fln`, stdout `15\n`) with
-> no `.fln` source on disk (verified from an empty cwd). Tests: 2 new lib unit tests +
-> 4 new CLI integration tests covering empty-cwd execution + `TMPDIR` cleanup,
-> `--temp-dir` override + post-run cleanliness, `--temp-dir` + `--quiet`, and unusable
-> `--temp-dir` (a regular file) exiting 2 — the latter together with the lib unpack
-> test proves `--temp-dir` is genuinely consulted. PLAN D5 as-built note, SPEC §1 and
-> `lang_docs/0.1.2/{en,zh}/19-standalone.md` §19.2–19.3 synced. Zero changes to
-> compiler, VM, verifier or bytecode.
+> **Closure record (2026-12-28, updated after S-T07 review)**: binary-internal
+> `fleen-run/src/unpack.rs` adds `unpack_embedded_to(base_dir)` writing `EMBEDDED_FLNC`
+> to `<base>/fleen-run-<pid>-<nanos>-<seq>/program.flnc` inside a `0700` subdirectory and
+> returning a `pub(crate)` `UnpackedBytecode` RAII guard (`Drop` removes only that
+> subdirectory via `symlink_metadata`-guarded removal; never `base_dir`). Embedded
+> mode is invoked explicitly via `fleen-run --embedded [--temp-dir <DIR>]`; bare
+> `fleen-run` (no `<file.fln>`) still exits 2 per S-T05, and `--temp-dir` without
+> `--embedded` or together with `<file.fln>` exits 2. Embedded mode unpacks, reads
+> back, decodes (`from_bytes`), verifies (`fleen-verify`) and executes via the shared
+> crate-internal `verify_and_run` (`Vm::with_args`), then explicitly cleans up before
+> `process::exit`. Exit codes (`0` / `1` / `2` + `std.os.exit` pass-through) are
+> preserved on success, runtime error and `std.os.exit` paths; cleanup IO failure
+> prints an actionable stderr warning (with manual-removal path) and retries once via
+> `Drop` (`cleaned` set only on success) without overriding the program exit code.
+> Embedded mode runs the non-trivial loop + shape fixture (`standalone_run.fln`,
+> stdout `15\n`). Tests cover: unpack bytes / `0700` mode / drop + explicit cleanup /
+> symlink-safe removal / cleanup-failure `Drop` retry (unit); executing from the
+> unpacked file under a custom base, exit-code preservation `[0, 1, 3, 42]` on
+> cleanup, cleanup-failure exit-code preservation, and bad `.flnc` read/decode exit
+> codes, and disk-backed `run_unpacked` + cleanup on real VM runtime error (exit 1)
+> and `std.os.exit(3)` modules (unit); isolated copied binary with cleared env in an empty cwd + `TMPDIR`
+> cleanup, `--temp-dir` override + cleanliness, `--temp-dir` + `--quiet`, unusable
+> `--temp-dir` exiting 2, and invalid/missing CLI mode combinations exiting 2 (CLI
+> integration). PLAN D5 as-built note and SPEC §1 synced; `lang_docs/0.1.2` chapter
+> updates deferred to S-T08. Zero changes to compiler, VM, verifier or bytecode.
+>
+> **Review follow-up (2026-12-28)**:
+> - S-T05 "re-evaluate duplicated driver code at S-T06/S-T07": re-evaluated and
+>   **deliberately kept in `fleen-run`**. The `verify` + `Vm::run` block inside
+>   `fleen-run` is factored into one crate-internal `verify_and_run` used by both
+>   `.fln` and `--embedded` paths; cross-crate extraction with `fleen-vm` is not done
+>   here because 0.1.2's posture lock forbids changes to `fleen-vm`. Revisit only if a
+>   future board lifts that lock and adds a shared driver crate.
+> - Removed premature public library unpack API (`lib.rs` exports unchanged from S-T06),
+>   reverted early `lang_docs` edits (owned by S-T08), and synced `Cargo.toml` /
+>   `tests/cli.rs` descriptions with the two-mode CLI.
 
 ### S-T08 — Standalone e2e + docs
 Add e2e fixtures for standalone execution; update `CHANGELOG.md [0.1.2]` and `lang_docs/0.1.2/{en,zh}/`.

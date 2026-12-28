@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Fleen standalone runner: compile a .fln source file and execute it on the Fleen VM in one step"
+description = "Fleen standalone runner: execute embedded bytecode or compile and run a .fln file on the Fleen VM"
 
 [dependencies]
 fleen-compiler = { path = "../fleen-compiler" }

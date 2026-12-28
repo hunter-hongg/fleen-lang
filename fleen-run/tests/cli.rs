@@ -1,7 +1,8 @@
-//! CLI integration tests for `fleen-run` (0.1.2 S-T05).
+//! CLI integration tests for `fleen-run` (0.1.2 S-T05/S-T07).
 //!
-//! Drives the real binary to lock the one-step compile → verify → execute
-//! contract and the exit-code convention shared with `fleen-vm`:
+//! Drives the real binary to lock both the `.fln` one-step compile → verify →
+//! execute contract and `--embedded` unpack → verify → execute cleanup, plus
+//! the exit-code convention shared with `fleen-vm`:
 //! 0 success, 1 compile/verify/runtime failure, 2 usage/IO error.
 
 use std::fs;
@@ -195,22 +196,34 @@ fn unique_dir(tag: &str) -> PathBuf {
 }
 
 #[test]
-fn embedded_default_temp_unpack_runs_without_source_on_disk() {
-    // Empty working directory: no `.fln` source (or any other) file on disk.
-    let root = unique_dir("bare-cwd");
+fn embedded_copied_binary_runs_in_isolated_dir_without_source_files() {
+    // Copy only the binary into an isolated tree: cwd and the binary's own
+    // directory contain no `.fln` source, and env is cleared except TMPDIR.
+    let root = unique_dir("isolated");
     let cwd = root.join("cwd");
     let tmp = root.join("tmp");
+    let bin_dir = root.join("bin");
     fs::create_dir_all(&cwd).unwrap();
     fs::create_dir_all(&tmp).unwrap();
+    fs::create_dir_all(&bin_dir).unwrap();
 
-    let output = Command::new(RUN)
+    let copied_bin = bin_dir.join("fleen-run");
+    fs::copy(RUN, &copied_bin).expect("copy fleen-run binary");
+
+    let output = Command::new(&copied_bin)
+        .arg("--embedded")
         .current_dir(&cwd)
+        .env_clear()
         .env("TMPDIR", &tmp)
-        .env_remove("NO_COLOR")
         .output()
-        .unwrap_or_else(|e| panic!("spawn {RUN}: {e}"));
+        .unwrap_or_else(|e| panic!("spawn {}: {e}", copied_bin.display()));
 
-    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "15\n");
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
     assert_eq!(
@@ -218,20 +231,25 @@ fn embedded_default_temp_unpack_runs_without_source_on_disk() {
         0,
         "default temp unpack must clean up under TMPDIR"
     );
+    assert_eq!(
+        fs::read_dir(&cwd).unwrap().count(),
+        0,
+        "cwd must stay empty"
+    );
 
     fs::remove_dir_all(&root).unwrap();
 }
 
-// Together with the lib unpack test (payload written under `base`) and
-// `embedded_temp_dir_creation_failure_exits_2` (unpack fails when `--temp-dir`
-// is unusable), this pins that `--temp-dir` is both consulted and cleaned.
+// Together with the binary unit tests (payload written and executed from
+// `base`) and `embedded_temp_dir_creation_failure_exits_2` (unpack fails when
+// `--temp-dir` is unusable), this pins `--temp-dir` usage and cleanup.
 #[test]
 fn embedded_temp_dir_override_is_used_and_cleaned_up() {
     let base = unique_dir("override");
     fs::create_dir_all(&base).unwrap();
     let base_str = base.to_string_lossy().into_owned();
 
-    let (code, stdout, stderr) = run_cli(&["--temp-dir", &base_str]);
+    let (code, stdout, stderr) = run_cli(&["--embedded", "--temp-dir", &base_str]);
     assert_eq!(code, 0, "embedded --temp-dir run failed: {stderr}");
     assert_eq!(stdout, "15\n");
     assert_eq!(stderr, "");
@@ -254,7 +272,7 @@ fn embedded_temp_dir_override_works_with_quiet() {
     fs::create_dir_all(&base).unwrap();
     let base_str = base.to_string_lossy().into_owned();
 
-    let (code, stdout, stderr) = run_cli(&["--quiet", "--temp-dir", &base_str]);
+    let (code, stdout, stderr) = run_cli(&["--embedded", "--quiet", "--temp-dir", &base_str]);
     assert_eq!(code, 0, "embedded quiet run failed: {stderr}");
     assert_eq!(stdout, "", "--quiet must suppress embedded program stdout");
     assert_eq!(
@@ -273,10 +291,36 @@ fn embedded_temp_dir_creation_failure_exits_2() {
     fs::write(&blocker, b"not a directory").unwrap();
     let blocker_str = blocker.to_string_lossy().into_owned();
 
-    let (code, _stdout, stderr) = run_cli(&["--no-color", "--temp-dir", &blocker_str]);
+    let (code, _stdout, stderr) =
+        run_cli(&["--embedded", "--no-color", "--temp-dir", &blocker_str]);
     assert_eq!(code, 2, "unwritable temp dir must exit 2, stderr: {stderr}");
     assert!(!stderr.is_empty(), "expected IO error diagnostic on stderr");
     assert_eq!(fs::read(&blocker).unwrap(), b"not a directory");
 
     let _ = fs::remove_file(&blocker);
+}
+
+#[test]
+fn embedded_cli_rejects_ambiguous_or_missing_mode() {
+    // S-T05 contract: bare `fleen-run` without <file.fln> still exits 2.
+    let (code, _stdout, _stderr) = run_cli(&[]);
+    assert_eq!(code, 2, "no args without --embedded must exit 2");
+
+    let base = unique_dir("cli-guard");
+    let base_str = base.to_string_lossy().into_owned();
+    let path = repo_path("examples/0.1.2/hello.fln");
+    let path_str = path.to_string_lossy().into_owned();
+
+    for args in [
+        &["--embedded", path_str.as_str()][..],
+        &["--temp-dir", base_str.as_str()][..],
+        &["--temp-dir", base_str.as_str(), path_str.as_str()][..],
+    ] {
+        let (code, _stdout, _stderr) = run_cli(args);
+        assert_eq!(code, 2, "expected usage exit 2 for {args:?}");
+    }
+    assert!(
+        !base.exists(),
+        "rejected --temp-dir must not create the base directory"
+    );
 }
