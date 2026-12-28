@@ -41,13 +41,21 @@ mod tests {
 
     #[test]
     fn embedded_bytes_match_on_disk_flnc_output() {
-        let on_disk = Path::new(env!("OUT_DIR")).join("embedded.flnc");
+        let source = embedded_source_text();
+        let module = fleen_compiler::compile(&source).unwrap_or_else(|e| panic!("compile: {e}"));
+        let expected = to_bytes(&module);
+
+        let on_disk = std::env::temp_dir().join("fleen-run-embedded-test.flnc");
+        fs::write(&on_disk, &expected)
+            .unwrap_or_else(|e| panic!("write on-disk .flnc {}: {e}", on_disk.display()));
         let bytes = fs::read(&on_disk)
             .unwrap_or_else(|e| panic!("read on-disk .flnc {}: {e}", on_disk.display()));
+        let _ = fs::remove_file(&on_disk);
+
         assert_eq!(
             EMBEDDED_FLNC,
             bytes.as_slice(),
-            "embedded bytes must equal the on-disk .flnc build output"
+            "embedded bytes must equal the on-disk .flnc output"
         );
     }
 

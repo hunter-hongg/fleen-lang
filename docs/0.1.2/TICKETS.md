@@ -98,10 +98,15 @@ Embed compiled `.fln` bytecode into the `fleen-run` binary via `include_bytes!` 
 > `fleen-run/src/lib.rs` embeds them via `include_bytes!` as `EMBEDDED_FLNC` (referenced
 > by the binary so the payload is linked). Unit tests in `lib.rs` assert (1) the
 > embedded bytes equal a direct `fleen_compiler::compile` + `to_bytes` output, (2) they
-> equal the on-disk `$OUT_DIR/embedded.flnc` build output, and (3) the embedded bytes
+> equal an independently produced on-disk `.flnc` output, and (3) the embedded bytes
 > decode via `from_bytes` and pass `fleen_verify::verify`. `tests/cli.rs` remains green;
 > zero changes to compiler, VM, verifier or bytecode. `cargo test -p fleen-run`, `cargo
 > clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check` green.
+>
+> **Review follow-up**: removed the premature S-T07 runtime FLNC-header guard from
+> `main.rs` (kept a link-only reference to the embedded payload) and made the on-disk
+> `.flnc` comparison test compile/write/read an independent `.flnc` file instead of
+> comparing the build artifact to itself.
 
 ### S-T07 — Runtime unpack + execute
 At runtime, unpack embedded bytecode to a temporary directory (or load in memory) and execute via `fleen-vm`. Support `--temp-dir` override and cleanup.

@@ -42,12 +42,9 @@ fn main() {
     } = Cli::parse();
     let color = diag::color_enabled(no_color);
 
-    // S-T06: the build script's compiled payload is linked into this binary;
-    // the runtime unpack/execute path for it lands in S-T07.
-    if !fleen_run::EMBEDDED_FLNC.starts_with(b"FLNC") {
-        eprintln!("fleen-run: embedded bytecode is missing or corrupted");
-        process::exit(1);
-    }
+    // S-T06: force-link the build-script payload into this binary.
+    // S-T07 will unpack/execute it at runtime.
+    let _ = fleen_run::EMBEDDED_FLNC;
 
     if file.extension().and_then(|ext| ext.to_str()) != Some("fln") {
         eprintln!(
