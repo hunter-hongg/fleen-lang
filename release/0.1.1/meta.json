@@ -1,0 +1,11 @@
+{
+  "version": "0.1.1",
+  "codename": "Scaffold Sparrow",
+  "emoji": "🐦",
+  "date": "2026-12-26",
+  "status": "released",
+  "bytecode_version": 10,
+  "artifact_count": 6,
+  "summary": "The generics board: unconstrained function-level generics and parameterized structs, compiled by monomorphization with zero bytecode change.",
+  "breaking_changes": []
+}
