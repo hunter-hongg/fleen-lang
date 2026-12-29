@@ -72,4 +72,4 @@ print(x.show());
 - No new opcodes, `FieldTypeTag` values, table changes, or bytecode version bump.
 - `shape` and `conform` are reserved keywords in 0.1.2.
 - No `impl` keyword, no where-clauses, and no operator overloading in this cut.
-- Conforming methods are registered under `<Shape>.<method>` names in scope, so two `conform` declarations for the same shape in the same scope collide (`duplicate declaration of ... in same scope`) rather than overload by target type. Declare one `conform` per shape per scope.
+- `conform` declarations never overload by target type in the same scope: repeating the same shape and target type is rejected with `DuplicateConform` (``shape `Show` is already implemented for `int` — one `conform` per shape and target type``), while implementing the same shape for different target types in the same scope registers both method bodies under `<Shape>.<method>` and is rejected with `DuplicateBinding` (``duplicate declaration of `Show.show` in same scope``). Declare one `conform` per shape per scope.

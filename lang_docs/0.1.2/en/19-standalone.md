@@ -2,7 +2,7 @@
 
 0.1.2 adds a standalone execution path through the `fleen-run` crate. It has two modes: a one-step source runner (`fleen-run <file.fln>`) and an embedded-bytecode mode (`fleen-run --embedded`) that runs bytecode compiled and embedded at build time via a Fleen VM linked into the binary.
 
-This is a packaging/deployment layer over the existing compiler, verifier and VM, not a language change: no new opcodes, no `FieldTypeTag` changes, no table changes, and bytecode stays at the content-driven **v10** baseline. `fleen-compiler`, `fleen-vm` and `fleen-verify` are unchanged.
+This is a packaging/deployment layer over the existing compiler, verifier and VM, not a language change: no new opcodes, no `FieldTypeTag` changes, no table changes, and bytecode stays at the content-driven **v10** baseline. The standalone work (S-T05–S-T08) leaves `fleen-compiler`, `fleen-vm` and `fleen-verify` unchanged (the shape work in S-T01–S-T04 extended `fleen-compiler`).
 
 > **Status: implemented on master (S-T05–S-T08).** Release packaging (version bump, tag, archives) is handled separately by the 0.1.2 release board. 0.1.x is not a semver stability promise — 1.0.0 is.
 
@@ -29,7 +29,7 @@ Source mode only accepts files with the `.fln` extension; it does not take `.fln
 ### Build-time embedding (as built in S-T06)
 
 - `fleen-run/build.rs` compiles the source file named by `EMBEDDED_SOURCE` with `fleen_compiler::compile` and writes `codegen::to_bytes` output to `$OUT_DIR/embedded.flnc`. In this repo `EMBEDDED_SOURCE` is `../tests/e2e/valid/standalone_run.fln` (a non-trivial loop + shape program), so `cargo build` emits `cargo:rerun-if-changed` for that source.
-- `fleen-run/src/lib.rs` embeds the serialized bytecode into the crate and binary via `include_bytes!` as `pub const EMBEDDED_FLNC: &[u8]`, and exposes `EMBEDDED_SOURCE` (its repo-relative source path). Unpacking is internal to the binary (`src/unpack.rs`); there is no public unpack library API.
+- `fleen-run/src/lib.rs` embeds the serialized bytecode into the crate and binary via `include_bytes!` as `pub const EMBEDDED_FLNC: &[u8]`, and exposes `EMBEDDED_SOURCE` (the source path relative to the `fleen-run` crate root / `CARGO_MANIFEST_DIR`, e.g. `../tests/e2e/valid/standalone_run.fln` — not relative to the repository root). Unpacking is internal to the binary (`src/unpack.rs`); there is no public unpack library API.
 
 To package a different program with the stock crate today, point `EMBEDDED_SOURCE` in `fleen-run/build.rs` at your `.fln` file and run `cargo build --release -p fleen-run`. The resulting `target/release/fleen-run` binary carries your compiled bytecode and the Fleen VM, and can be copied to another machine and run without a Fleen source file or toolchain. `--embedded` never reads a source path from the command line. (A general `fleen-run build app.fln -o app` packager CLI is not part of this cut.)
 

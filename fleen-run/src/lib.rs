@@ -7,12 +7,12 @@
 
 /// Compiled `.flnc` bytecode embedded into `fleen-run` at build time.
 ///
-/// The payload is produced by `fleen-run/build.rs` from the repo-relative
-/// source named by [`EMBEDDED_SOURCE`].
+/// The payload is produced by `fleen-run/build.rs` from the source file named
+/// by [`EMBEDDED_SOURCE`].
 pub const EMBEDDED_FLNC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embedded.flnc"));
 
-/// Repo-relative path (from the `fleen-run` crate root) of the `.fln` source
-/// compiled into [`EMBEDDED_FLNC`].
+/// Path relative to the `fleen-run` crate root (`CARGO_MANIFEST_DIR`) of the
+/// `.fln` source compiled into [`EMBEDDED_FLNC`].
 pub const EMBEDDED_SOURCE: &str = env!("FLEEN_RUN_EMBEDDED_SOURCE");
 
 #[cfg(test)]

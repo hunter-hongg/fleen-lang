@@ -13,7 +13,7 @@
 >
 > **Posture reminder**: zero new opcodes, zero `FieldTypeTag` changes, zero
 > table changes, zero `fleen-verify` / `fleen-vm` changes; bytecode stays
-> content-driven v10 (PLAN §4). Standalone is a new `fleen-run` crate that
+> content-driven v10 (PLAN D5 **Locks**). Standalone is a new `fleen-run` crate that
 > packages existing compiler + VM output.
 
 ---
@@ -178,7 +178,29 @@ Add e2e fixtures for standalone execution; update `CHANGELOG.md [0.1.2]` and `la
 > to `fleen-compiler`, `fleen-vm`, `fleen-verify`, `fleen-run` runtime code or
 > bytecode. `cargo test --workspace`, `cargo clippy --workspace --all-targets
 > -- -D warnings` and `cargo fmt --all -- --check` green.
+>
+> **Review follow-up (2026-12-29)**:
+> - Fixed `EMBEDDED_SOURCE` path description: it is relative to the `fleen-run`
+>   crate root (`CARGO_MANIFEST_DIR`), not the repo root — corrected in
+>   `19-standalone.md` (`en`/`zh`), `fleen-run/src/lib.rs` and `fleen-run/build.rs`
+>   doc comments (doc comments only; runtime code unchanged).
+> - Corrected `18-shapes.md` (`en`/`zh`) conform-collision note: same shape +
+>   same target type hits `DuplicateConform` (``shape `Show` is already
+>   implemented for `int` — one `conform` per shape and target type``); same
+>   shape + different target types in one scope hits `DuplicateBinding`
+>   (``duplicate declaration of `Show.show` in same scope``). Both verified
+>   against the resolver and empirically.
+> - Scoped `19-standalone.md` / PLAN D5 "compiler unchanged" claims to the
+>   standalone work S-T05–S-T08 (`fleen-compiler` was extended by shape S-T01–S-T04).
+> - Extracted shared `fleen-run` test helpers into `fleen-run/tests/common/mod.rs`
+>   (`run_cli`, `repo_path`, `unique_dir`, `run_embedded_isolated`), removing the
+>   duplicated harness between `cli.rs` and `standalone_e2e.rs` (and the
+>   `run_run` name); unified `.expected` reading via `read_expected`; fixed
+>   `standalone_e2e.rs` header to call `cli.rs` integration-level tests.
+> - Fixed stale status/cross-reference rot: `PLAN §4` → `PLAN D5 Locks`, PLAN §2
+>   heading `(planned, not started)` updated, and footer changed to `0 cards
+>   open in this file` (the release-board card is not in this file).
 
 ---
 
-**1 card open** (release/CI: tag, six archives, version bump — deferred to the 0.1.2 release board).
+**0 cards open in this file** (release/CI: tag, six archives, version bump — deferred to the 0.1.2 release board and tracked there, not as a card in this file).

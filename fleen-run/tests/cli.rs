@@ -5,28 +5,11 @@
 //! the exit-code convention shared with `fleen-vm`:
 //! 0 success, 1 compile/verify/runtime failure, 2 usage/IO error.
 
+mod common;
+
+use common::{repo_path, run_cli, unique_dir};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-const RUN: &str = env!("CARGO_BIN_EXE_fleen-run");
-
-fn run_cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(RUN)
-        .args(args)
-        .env_remove("NO_COLOR")
-        .output()
-        .unwrap_or_else(|e| panic!("spawn {RUN}: {e}"));
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
-fn repo_path(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(rel)
-}
+use std::path::PathBuf;
 
 fn temp_fln(name: &str, source: &str) -> PathBuf {
     let path =
@@ -189,55 +172,9 @@ fn non_fln_input_exits_2() {
     let _ = fs::remove_file(&txt);
 }
 
-fn unique_dir(tag: &str) -> PathBuf {
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("fleen-run-cli-{tag}-{}-{n}", std::process::id()))
-}
-
 #[test]
 fn embedded_copied_binary_runs_in_isolated_dir_without_source_files() {
-    // Copy only the binary into an isolated tree: cwd and the binary's own
-    // directory contain no `.fln` source, and env is cleared except TMPDIR.
-    let root = unique_dir("isolated");
-    let cwd = root.join("cwd");
-    let tmp = root.join("tmp");
-    let bin_dir = root.join("bin");
-    fs::create_dir_all(&cwd).unwrap();
-    fs::create_dir_all(&tmp).unwrap();
-    fs::create_dir_all(&bin_dir).unwrap();
-
-    let copied_bin = bin_dir.join("fleen-run");
-    fs::copy(RUN, &copied_bin).expect("copy fleen-run binary");
-
-    let output = Command::new(&copied_bin)
-        .arg("--embedded")
-        .current_dir(&cwd)
-        .env_clear()
-        .env("TMPDIR", &tmp)
-        .output()
-        .unwrap_or_else(|e| panic!("spawn {}: {e}", copied_bin.display()));
-
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "15\n");
-    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
-    assert_eq!(
-        fs::read_dir(&tmp).unwrap().count(),
-        0,
-        "default temp unpack must clean up under TMPDIR"
-    );
-    assert_eq!(
-        fs::read_dir(&cwd).unwrap().count(),
-        0,
-        "cwd must stay empty"
-    );
-
-    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(common::run_embedded_isolated("isolated"), "15\n");
 }
 
 // Together with the binary unit tests (payload written and executed from

@@ -2,7 +2,7 @@
 
 0.1.2 通过 `fleen-run` crate 提供独立执行路径，包含两种模式：一步源码执行（`fleen-run <file.fln>`）和嵌入字节码模式（`fleen-run --embedded`），后者把构建期编译并嵌入的字节码交给链接进同一二进制的 Fleen VM 执行。
 
-这是建立在现有编译器、校验器与 VM 之上的打包/部署层，不是语言变更：不新增操作码、不修改 `FieldTypeTag`、不改表结构，字节码保持内容驱动的 **v10** 基线。`fleen-compiler`、`fleen-vm` 与 `fleen-verify` 均零改动。
+这是建立在现有编译器、校验器与 VM 之上的打包/部署层，不是语言变更：不新增操作码、不修改 `FieldTypeTag`、不改表结构，字节码保持内容驱动的 **v10** 基线。独立执行部分（S-T05–S-T08）对 `fleen-compiler`、`fleen-vm` 与 `fleen-verify` 零改动（S-T01–S-T04 的 shape 功能扩展了 `fleen-compiler`）。
 
 > **状态：已在 master 实现（S-T05–S-T08）。** 版本号提升、tag 与发布归档由独立的 0.1.2 发布看板处理。0.1.x 不是 semver 稳定性承诺，1.0.0 才是。
 
@@ -29,7 +29,7 @@ CLI 标志与参数：
 ### 构建期嵌入（S-T06 实际实现）
 
 - `fleen-run/build.rs` 用 `fleen_compiler::compile` 编译 `EMBEDDED_SOURCE` 指定的源文件，并把 `codegen::to_bytes` 序列化结果写入 `$OUT_DIR/embedded.flnc`。在本仓库中 `EMBEDDED_SOURCE` 为 `../tests/e2e/valid/standalone_run.fln`（含循环与 shape 调用的非平凡程序），build script 同时为其输出 `cargo:rerun-if-changed`。
-- `fleen-run/src/lib.rs` 通过 `include_bytes!` 把序列化后的字节码嵌入 crate 与二进制，暴露为 `pub const EMBEDDED_FLNC: &[u8]`，并暴露 `EMBEDDED_SOURCE`（其仓库相对源码路径）。解包逻辑是二进制内部实现（`src/unpack.rs`），不提供公开的解包库 API。
+- `fleen-run/src/lib.rs` 通过 `include_bytes!` 把序列化后的字节码嵌入 crate 与二进制，暴露为 `pub const EMBEDDED_FLNC: &[u8]`，并暴露 `EMBEDDED_SOURCE`（相对于 `fleen-run` crate 根目录即 `CARGO_MANIFEST_DIR` 的源文件路径，例如 `../tests/e2e/valid/standalone_run.fln`，并非仓库根目录相对路径）。解包逻辑是二进制内部实现（`src/unpack.rs`），不提供公开的解包库 API。
 
 若要用当前 crate 打包其他程序，把 `fleen-run/build.rs` 中的 `EMBEDDED_SOURCE` 改为你的 `.fln` 路径，再执行 `cargo build --release -p fleen-run`。生成的 `target/release/fleen-run` 二进制即携带你的编译后字节码和 Fleen VM，可复制到其他机器上独立运行，无需磁盘上的 `.fln` 源文件或工具链。`--embedded` 在运行时从不从命令行读取源码路径。（本阶段尚未提供通用的 `fleen-run build app.fln -o app` 打包命令。）
 

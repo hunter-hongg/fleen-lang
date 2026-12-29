@@ -8,7 +8,8 @@
 
 use std::{env, fs, path::PathBuf};
 
-/// Repo-relative path of the source compiled into the embedded payload.
+/// Path relative to `CARGO_MANIFEST_DIR` of the source compiled into the
+/// embedded payload.
 const EMBEDDED_SOURCE: &str = "../tests/e2e/valid/standalone_run.fln";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

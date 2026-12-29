@@ -72,4 +72,4 @@ print(x.show());
 - 不新增操作码、`FieldTypeTag` 值、表结构，也不提升字节码版本。
 - `shape` 与 `conform` 是 0.1.2 的保留字。
 - 本次不包含 `impl` 关键字、where 子句或运算符重载。
-- conform 方法在作用域内以 `<Shape>.<method>` 名称注册，因此对同一个 shape 在同一作用域写两个 `conform` 会因重复声明报错（`duplicate declaration of ... in same scope`），而不会按目标类型重载。每个 shape 在同一作用域声明一个 `conform`。
+- `conform` 不会在同一作用域按目标类型重载：同一 shape 加同一目标类型重复实现会报 `DuplicateConform`（``shape `Show` is already implemented for `int` — one `conform` per shape and target type``）；在同一作用域为不同目标类型实现同一 shape，则两个方法体都会注册为 `<Shape>.<method>`，报 `DuplicateBinding`（``duplicate declaration of `Show.show` in same scope``）。每个 shape 在同一作用域只声明一个 `conform`。
