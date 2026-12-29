@@ -1,4 +1,4 @@
-## [0.1.2] - in progress (Shape & Standalone board)
+## [0.1.2] - 2026-12-29 (Kiln Kestrel 🪶 · shape & standalone board)
 
 > 0.1.2 lands two independent capabilities: a **shape system** for bounded
 > polymorphism (`shape` / `conform` / `[T: Show]` bounds / `x.show()` method
@@ -9,8 +9,8 @@
 > **0.1.x is not a semver stability promise; 1.0.0 is.** No breaking set
 > beyond reserving `shape` and `conform`. Language reference for the
 > additions: `lang_docs/0.1.2/{en,zh}/`. S-T01–S-T08 are implemented and
-> green; release/CI packaging (tag, version bump, archives) is deferred to
-> the 0.1.2 release board.
+> green; the `v0.1.2` tag and the six target archives are cut, and
+> `release/0.1.2/` mirrors the 0.1.1 layout.
 
 ### Implemented so far
 
@@ -48,7 +48,7 @@
   preservation). `lang_docs/0.1.2/{en,zh}/` updated to as-built CLI/packaging behavior.
 
 
-## [0.1.1] - in progress (Generics board)
+## [0.1.1] - 2026-12-26 (Scaffold Sparrow 🐦 · generics board)
 
 > 0.1.1 lands Fleen's first abstraction machinery: generic functions and
 > generic structs (declaration `func f<T>(…)` / `struct S<…>` / call
@@ -329,7 +329,10 @@
   (D5 wording), and stale in-code comments; documented the single
   `close_drain.expected` refresh in the `[0.1.1]` header.
 - Gate: fmt, clippy, rustdoc, 1855 tests, 15/15 e2e, and empty
-  `fleen-vm` / `fleen-verify` diff since 0.1.0. Push still pending.
+  `fleen-vm` / `fleen-verify` diff since 0.1.0.
+- **Release published** (2026-12-26): the `v0.1.1` tag and the six target
+  archives are cut (`release/0.1.1/` mirrors the 0.1.0 layout: archives +
+  `meta.json` + `RELEASE_NOTES.md`).
 
 ## [0.1.0] - 2026-12-26 (Capstone Crane 🏗️ · feature-completion release)
 

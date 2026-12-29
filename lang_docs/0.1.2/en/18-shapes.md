@@ -2,7 +2,7 @@
 
 0.1.2 adds a **shape system** for bounded polymorphism. A shape names a set of function signatures; a `conform` declaration implements a shape for a concrete type; generic functions may require shape bounds on type parameters. There is no `impl` keyword, no where-clause, and no operator overloading in this cut.
 
-> **Status: implemented on master (S-T01–S-T04).** Syntax settled in PLAN D1–D4. 0.1.x is not a semver stability promise — 1.0.0 is.
+> **Status: released in 0.1.2 (the `v0.1.2` tag).** Syntax settled in PLAN D1–D4. 0.1.x is not a semver stability promise — 1.0.0 is.
 
 ## 18.1 Shape declaration
 

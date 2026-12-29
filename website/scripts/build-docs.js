@@ -35,9 +35,12 @@ import { readRepoUrl as readRepoUrlShared } from './lib/repo.js';
 
 const QUICKSTART_HEADING = { en: 'Running a Fleen program', zh: '运行 Fleen 程序' };
 const CHAPTER_COUNT = 16;
-// 0.1.1 adds chapter 17 (Generics); earlier versions keep the 01..16 contract.
+// 0.1.1 adds chapter 17 (Generics); 0.1.2 adds chapters 18 (Shapes) and 19
+// (Standalone); earlier versions keep the 01..16 contract.
 function chapterCountFor(version) {
-  return semverDesc(version, '0.1.1') <= 0 ? CHAPTER_COUNT + 1 : CHAPTER_COUNT;
+  if (semverDesc(version, '0.1.2') <= 0) return CHAPTER_COUNT + 3;
+  if (semverDesc(version, '0.1.1') <= 0) return CHAPTER_COUNT + 1;
+  return CHAPTER_COUNT;
 }
 
 function versionsIn(langDocsDir) {

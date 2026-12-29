@@ -954,12 +954,13 @@
 - [x] Run `npm test` and `npm run build` in `website/`; update any
       hard-coded version facts in `website/tests/std.mjs` / `std.js` to read
       from the repo instead of pinning `0.1.0`.
-- [ ] Cut `release/0.1.1/` with the proven 0.1.0 sequence: push annotated
+- [x] Cut `release/0.1.1/` with the proven 0.1.0 sequence: push annotated
       tag `v0.1.1` alone first, wait for `release.yml` to publish the six
       archives, then push the master version bump with the six committed
       `.sha256` sidecars and `meta.json` (`status: released`,
-      `artifact_count: 6`). **Pending explicit authorization to push the tag
-      and run the release pipeline.**
+      `artifact_count: 6`). **Cut (2026-12-29): the `v0.1.1` tag and
+      release exist; the six archives, `.sha256` sidecars, `meta.json` and
+      `RELEASE_NOTES.md` are now in `release/0.1.1/` in the repo.**
 
 > **As-built (R-T01 local, 2026-12-26)**: `fleen-grammar.js` now highlights
 > optional `<T, U>` heads on `func` / `struct` / `enum` and `[Type, ...]`
@@ -980,9 +981,10 @@
 
 ### R-T02 — Version-consistency gate + known CI smoke gaps
 
-- [ ] `bash scripts/check-versions.sh` and `bash scripts/validate-meta.sh`
+- [x] `bash scripts/check-versions.sh` and `bash scripts/validate-meta.sh`
       agree across `Cargo.toml`, `std/VERSION`, `CHANGELOG.md`, `release/`,
-      `lang_docs/`. **Blocked on R-T01's tag-first version bump.**
+      `lang_docs/`. **Green as of 0.1.1 (the `v0.1.1` tag-first bump); re-run
+      at every release cut.**
 - [x] Audit the two pre-existing `fleenup-smoke` failures (aarch64-linux qemu
       `ld-linux-aarch64.so.1` sysroot; x86_64-windows `.ps1 -Encoding`) and
       decide whether to fix them in this release or record them as

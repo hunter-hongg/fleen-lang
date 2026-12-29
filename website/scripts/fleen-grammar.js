@@ -101,6 +101,7 @@ const CONTROL_FLOW = new Set([
 ]);
 const DECLARATION = new Set([
   'func', 'const', 'import', 'struct', 'pub', 'async', 'unsafe', 'trusted', 'enum',
+  'shape', 'conform',
 ]);
 const OPERATOR_WORD = new Set([
   'or', 'and', 'not', 'as', 'move', 'clone', 'deref', 'await', 'addr', 'deref_ptr',

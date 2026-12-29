@@ -4,7 +4,8 @@
 
 This is a packaging/deployment layer over the existing compiler, verifier and VM, not a language change: no new opcodes, no `FieldTypeTag` changes, no table changes, and bytecode stays at the content-driven **v10** baseline. The standalone work (S-T05–S-T08) leaves `fleen-compiler`, `fleen-vm` and `fleen-verify` unchanged (the shape work in S-T01–S-T04 extended `fleen-compiler`).
 
-> **Status: implemented on master (S-T05–S-T08).** Release packaging (version bump, tag, archives) is handled separately by the 0.1.2 release board. 0.1.x is not a semver stability promise — 1.0.0 is.
+> **Status: released in 0.1.2 (the `v0.1.2` tag).** 0.1.x is not a semver
+> stability promise — 1.0.0 is.
 
 ## 19.1 `fleen-run` CLI and source mode
 

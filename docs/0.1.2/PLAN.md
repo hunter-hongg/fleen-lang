@@ -1,6 +1,11 @@
 # 0.1.2 — The Shape & Standalone Release
 
-> **Codename**: TBD (settled at the release gate).
+> **Codename**: **Kiln Kestrel** 🪶 — settled at the 0.1.2 release gate
+> (2026-12-29): the shape system is kiln-work (a shape is the mold a type
+> is cast against; `conform` is the casting itself), and the standalone
+> executable is the finished vessel — a single self-contained binary that
+> carries its own runtime. A kestrel holds still while it hunts: the shape
+> system holds the signature still while any conforming type is cast to it.
 >
 > **Goal**: two independent capabilities — a **shape system** for bounded
 > polymorphism (`shape Show { ... }`, `conform int Show`, `func f[T: Show]`)

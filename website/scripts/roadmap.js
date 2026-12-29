@@ -112,10 +112,9 @@ export function readRoadmap(opts = {}) {
   return nodes.sort((a, b) => semverDesc(b.version, a.version));
 }
 
-// 诚实现状（0.1.1 待发布）：Generics 的实现已完成（见 docs/0.1.1/PLAN.md），
-// Operator overloading 与 FFI 仍排在 0.1.1 之后。
-// 0.1.0 本身是 feature-completion（tuples / map write / string escapes /
-// channel close+select）；后两项只标 "0.1.1 之后"，不给日期。
+// 诚实现状（0.1.2 已发布）：Generics 随 0.1.1 发布，shape 系统与独立可执行
+// 随 0.1.2 发布；Operator overloading 与 FFI 仍排在后续版本（FFI post-0.1.x）。
+// 后两项只标 "0.1.1 之后"，不给日期。
 export const POST_011 = [
   { name: 'Operator overloading', item: 'operator overloading for user-defined types' },
   { name: 'FFI', item: 'foreign function interface' },

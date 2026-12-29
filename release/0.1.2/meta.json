@@ -1,0 +1,20 @@
+{
+  "version": "0.1.2",
+  "codename": "Kiln Kestrel",
+  "emoji": "🪶",
+  "date": "2026-12-29",
+  "status": "released",
+  "bytecode_version": 10,
+  "artifact_count": 6,
+  "summary": "The shape & standalone release: shape declarations, conform implementations, type-parameter bounds and dot method calls, plus the fleen-run one-step runner and embedded-bytecode standalone executable.",
+  "breaking_changes": [
+    {
+      "item": "`shape` becomes a reserved word — a user identifier named `shape` (binding / type / function) no longer compiles.",
+      "decision_ref": "D1"
+    },
+    {
+      "item": "`conform` becomes a reserved word — a user identifier named `conform` (binding / type / function) no longer compiles.",
+      "decision_ref": "D2"
+    }
+  ]
+}

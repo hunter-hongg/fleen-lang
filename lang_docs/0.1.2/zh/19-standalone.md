@@ -4,7 +4,7 @@
 
 这是建立在现有编译器、校验器与 VM 之上的打包/部署层，不是语言变更：不新增操作码、不修改 `FieldTypeTag`、不改表结构，字节码保持内容驱动的 **v10** 基线。独立执行部分（S-T05–S-T08）对 `fleen-compiler`、`fleen-vm` 与 `fleen-verify` 零改动（S-T01–S-T04 的 shape 功能扩展了 `fleen-compiler`）。
 
-> **状态：已在 master 实现（S-T05–S-T08）。** 版本号提升、tag 与发布归档由独立的 0.1.2 发布看板处理。0.1.x 不是 semver 稳定性承诺，1.0.0 才是。
+> **状态：已随 0.1.2 发布（`v0.1.2` tag）。** 0.1.x 不是 semver 稳定性承诺，1.0.0 才是。
 
 ## 19.1 `fleen-run` CLI 与源码模式
 
