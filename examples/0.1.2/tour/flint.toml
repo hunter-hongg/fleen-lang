@@ -1,0 +1,6 @@
+# example project manifest (0.1.2 `flint`).
+[package]
+name = "tour"
+version = "0.1.2"
+
+[dependencies]

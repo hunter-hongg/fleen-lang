@@ -1,0 +1,22 @@
+// 0.1.2 feature tour — shapes + method calls.
+//
+// Run (project mode, one command):
+//     cargo fln --project examples/0.1.2/tour
+//   or flint:   cd examples/0.1.2/tour && cargo run -q -p flint-cli -- run
+
+import std.io;
+import std.str;
+
+shape Show {
+    func show(self): string;
+}
+
+conform int Show {
+    func show(self): string = std.str.from_int(self);
+}
+
+func main() {
+    x = 42;
+    std.io.println("int show: ", x.show());
+    std.io.println("tour done");
+}

@@ -1,0 +1,34 @@
+// 0.0.10 feature tour — Result declared in std + string interpolation.
+//
+// Run (project mode, one command):
+//     cargo fln --project examples/0.0.10/tour
+//   or flint:   cd examples/0.0.10/tour && cargo run -q -p flint-cli -- run
+
+import std.io;
+
+func half(n: int): Result<int, string> {
+    if n == 0 { Err("cannot halve 0") } else { Ok(n / 2) }
+}
+
+func main() {
+    std.io.println("== 1. Result in std (prelude) ==");
+    r = half(10);
+    choose move r {
+        when Ok(v) { std.io.println("half(10) = ${v}"); }
+        when Err(e) { std.io.println("err: ${e}"); }
+    };
+    bad = half(0);
+    choose move bad {
+        when Ok(v) { std.io.println("unexpected: ${v}"); }
+        when Err(e) { std.io.println("caught: ${e}"); }
+    };
+
+    std.io.println("== 2. string interpolation ==");
+    n = 42;
+    std.io.println("n=${n}!");
+    std.io.println("row ${1 + 2} of ${n}");
+    std.io.println("cost: $5");
+    std.io.println("nested: ${"bin=${n}"}");
+
+    std.io.println("tour done");
+}

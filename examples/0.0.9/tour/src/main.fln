@@ -1,0 +1,71 @@
+// 0.0.9 feature tour — zero-payload variant patterns, Result choose completion,
+// break/continue, and std.str batch.
+//
+// Run (project mode, one command):
+//     cargo fln --project examples/0.0.9/tour
+//   or flint:   cd examples/0.0.9/tour && cargo run -q -p flint-cli -- run
+
+import std.io;
+import std.str;
+
+enum Health {
+    Green,
+    Red,
+}
+
+enum Audit {
+    Row(Health, Health),
+}
+
+func classify(a: Audit): string {
+    choose a {
+        when Row(Green, Green) { "both green" }
+        when Row(Green, Red) { "green then red" }
+        when Row(Red, Green) { "red then green" }
+        when Row(Red, Red) { "both red" }
+    }
+}
+
+func parse_level(raw: string): int {
+    choose std.str.parse_int(raw) {
+        when Ok(v) if v >= 0 { v }
+        otherwise { 0 }
+    }
+}
+
+func scan(tokens: [string]): int {
+    total = 0;
+    for t in tokens {
+        if t == "skip" { continue; }
+        if t == "halt" { break; }
+        choose std.str.parse_int(t) {
+            when Ok(v) { total = total + v; }
+            otherwise { }
+        };
+    };
+    total
+}
+
+func main() {
+    std.io.println("== 1. zero-payload variant patterns ==");
+    std.io.println(classify(Audit.Row(Health.Green, Health.Green)));
+    std.io.println(classify(Audit.Row(Health.Green, Health.Red)));
+    std.io.println(classify(Audit.Row(Health.Red, Health.Green)));
+    std.io.println(classify(Audit.Row(Health.Red, Health.Red)));
+
+    std.io.println("== 2. Result choose completion ==");
+    std.io.println("parse_level(42) = ", parse_level("42") as string);
+    std.io.println("parse_level(-7) = ", parse_level("-7") as string);
+    std.io.println("parse_level(nope) = ", parse_level("nope") as string);
+
+    std.io.println("== 3. break / continue ==");
+    std.io.println("scan = ", scan(["4", "skip", "5", "halt", "9"]) as string);
+
+    std.io.println("== 4. std.str batch ==");
+    s = "  hello world  ";
+    std.io.println("trim = [", std.str.trim(s), "]");
+    std.io.println("contains ll = ", std.str.contains(s, "ll") as string);
+    std.io.println("starts hello = ", std.str.starts_with("hello", "he") as string);
+
+    std.io.println("tour done");
+}

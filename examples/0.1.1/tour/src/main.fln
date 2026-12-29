@@ -1,0 +1,45 @@
+// 0.1.1 feature tour — parameterized functions and structs (monomorphized).
+//
+// Run (project mode, one command):
+//     cargo fln --project examples/0.1.1/tour
+//   or flint:   cd examples/0.1.1/tour && cargo run -q -p flint-cli -- run
+//
+// Features loaded by this program:
+//   generic functions   `func id<T>(x: T): T`
+//   generic structs     `struct Pair<A, B>`
+//   explicit args       `id[int](7)`, `id[string](...)`
+//   inferred args       `id(42)` infers `T = int`
+//   per-instance Copy   `Pair[int, bool]` Copy, `Pair[string, int]` owned
+
+import std.io;
+
+func id<T>(x: T): T = x
+
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+func first<A, B>(p: Pair<A, B>): A = p.first
+
+func main() {
+    std.io.println("== 1. inferred generic call ==");
+    std.io.println(id(42) as string);
+
+    std.io.println("== 2. explicit type arguments ==");
+    std.io.println(id[int](7) as string);
+    s = "hi";
+    std.io.println(id[string](move s));
+
+    std.io.println("== 3. generic struct ==");
+    p: Pair[int, string] = Pair[int, string] { first: 7, second: "seven" };
+    std.io.println("first = ", first(move p) as string);
+
+    std.io.println("== 4. per-instance Copy ==");
+    q: Pair[int, int] = Pair[int, int] { first: 1, second: 2 };
+    q2 = q;          // Copy: q stays usable
+    std.io.println("q.first = ", q.first as string);
+    std.io.println("q2.first = ", q2.first as string);
+
+    std.io.println("tour done");
+}

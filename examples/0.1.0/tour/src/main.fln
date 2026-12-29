@@ -1,0 +1,115 @@
+// 0.1.0 feature tour — tuples, mutable map write, scalar escapes, channel close/select.
+//
+// Run (project mode, one command):
+//     cargo fln --project examples/0.1.0/tour
+//   or flint:   cd examples/0.1.0/tour && cargo run -q -p flint-cli -- run
+//
+// Features loaded by this program:
+//   tuples (A)              literals, positional read, destructuring binding
+//   mutable map write (B)   `m[k] = v` upsert on a local + `std.map.entries`
+//   scalar escapes (C)      `\0` / `\b` / `\f` / `\uXXXX`
+//   channel close/select (D) `std.concurrent.close`, EOF drain, `select`
+
+import std.async;
+import std.concurrent;
+import std.io;
+import std.map;
+
+func swap(p: (int, int)): (int, int) {
+    (p.1, p.0)
+}
+
+func ping() { }
+
+async func producer_unit(ch: channel<unit>) {
+    ch.send(ping());
+    ch.send(ping());
+    std.concurrent.close(ch);
+}
+
+async func consumer_unit(ch: channel<unit>) {
+    first: unit = ch.recv();
+    std.io.println("residual 1");
+    second: unit = ch.recv();
+    std.io.println("residual 2");
+    eof: unit = ch.recv();
+    std.io.println("eof received");
+}
+
+async func producer(ch: channel<int>, base: int) {
+    ch.send(base);
+    ch.send(base + 1);
+}
+
+async func selector(a: channel<int>, b: channel<int>) {
+    n = 0;
+    while n < 4 {
+        select {
+            when a {
+                v = a.recv();
+                std.io.println("a ", v as string);
+            }
+            when b {
+                v = b.recv();
+                std.io.println("b ", v as string);
+            }
+        };
+        n = n + 1;
+    };
+}
+
+func main() {
+    // ── 1. tuples: construct, read, destructure ──
+    std.io.println("== 1. tuples ==");
+    t: (int, int) = (1, 2);
+    std.io.println("t.0 = ", t.0 as string);
+    std.io.println("t.1 = ", t.1 as string);
+    (a, b) = t;
+    std.io.println("destructured: ", a as string, " ", b as string);
+    s = swap(t);
+    std.io.println("swapped: ", s.0 as string, " ", s.1 as string);
+
+    // ── 2. mutable map write (upsert) ──
+    std.io.println("== 2. mutable map write ==");
+    m = map { "a" -> 1, "b" -> 2 };
+    { m["a"] = 10 };
+    { m["c"] = 3 };
+    std.io.println("len = ", std.map.len(m) as string);
+    v = std.map.get(m, "a");
+    choose move v {
+        when Ok(x) { std.io.println("a = ", x as string); }
+        when Err(e) { std.io.println("err: ", e); }
+    };
+
+    // ── 3. for over entries (tuple destructuring loop head) ──
+    std.io.println("== 3. for over entries ==");
+    for (k, val) in std.map.entries(m) {
+        std.io.println(k, " -> ", val as string);
+    };
+
+    // ── 4. scalar escapes ──
+    std.io.println("== 4. scalar escapes ==");
+    std.io.println("unicode: \u00e9");
+    std.io.println("dollar: $5");
+
+    // ── 5. channel close (unit EOF) ──
+    std.io.println("== 5. close + drain ==");
+    c = channel<unit>(2);
+    peer = std.concurrent.split(c);
+    std.async.run([producer_unit(move c), consumer_unit(move peer)]);
+    std.io.println("close drain done");
+
+    // ── 6. select over two channels ──
+    std.io.println("== 6. select ==");
+    a_ch = channel<int>(2);
+    b_ch = channel<int>(2);
+    a_peer = std.concurrent.split(a_ch);
+    b_peer = std.concurrent.split(b_ch);
+    std.async.run([
+        producer(move a_ch, 10),
+        producer(move b_ch, 20),
+        selector(move a_peer, move b_peer)
+    ]);
+
+    std.io.println("tour done");
+}
