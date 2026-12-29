@@ -12,4 +12,5 @@ release/**/*.zip
 
 .pi/
 .qwen/
-graphify-out/cache/hook_sessions/
+graphify-out/
+archive/
