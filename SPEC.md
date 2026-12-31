@@ -738,6 +738,15 @@ expression form previously a parse error. Status: **release published — versio
 Kiln Kestrel 🪶, the `v0.1.2` tag and the six target archives are cut, and
 `release/0.1.2/` mirrors the 0.1.1 layout**.
 
+**0.1.3 goal (planned, not started): closures + standard-library completion — (A)
+closures with free-variable capture (by move for owned, by copy for Copy), recursive
+generic types (`enum List<T> { Cons(T, List<T>) }`), and std higher-order helpers
+consuming closures; (B) deep `==` on aggregates (tuple/struct/array/enum/`Result`/`map`)
+unlocking non-whitelist map keys, plus file I/O (`std.io.read_file`/`write_file`/
+`append_file`). Shape remains the interface mechanism — no separate trait layer. Bytecode
+may bump to v11 only if closure machinery requires new opcodes (D1); deep `==` and file
+I/O are zero-opcode work. Plan in `docs/0.1.3/PLAN.md` (D1–D7 drafted; tickets TBD).**
+
 ---
 
 ## 14. Fleen Language Quick Reference

@@ -4694,4 +4694,86 @@ func main() {
         let err = parse_err("func f() { shape Show { func show(self): string; } }");
         assert!(!format!("{err}").is_empty(), "expected a parse error");
     }
+
+    // ========== Closure expressions (0.1.3 C-T01) ==========
+
+    #[test]
+    fn parse_closure_one_param_expr_body() {
+        let ast = parse_str("x = |x| x + 1;");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!()
+        };
+        let Expr::Closure(c) = &*v.init else { panic!() };
+        assert_eq!(c.params, vec![("x".to_string(), None)]);
+        assert!(matches!(&*c.body, Expr::Add(_, _)));
+    }
+
+    #[test]
+    fn parse_closure_two_params_expr_body() {
+        let ast = parse_str("y = |a, b| a + b;");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!()
+        };
+        let Expr::Closure(c) = &*v.init else { panic!() };
+        assert_eq!(
+            c.params,
+            vec![("a".to_string(), None), ("b".to_string(), None)]
+        );
+        assert!(matches!(&*c.body, Expr::Add(_, _)));
+    }
+
+    #[test]
+    fn parse_closure_annotated_param() {
+        let ast = parse_str("z = |x: int| x;");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!()
+        };
+        let Expr::Closure(c) = &*v.init else { panic!() };
+        assert_eq!(
+            c.params,
+            vec![("x".to_string(), Some(Type::Base(BaseType::Int)))]
+        );
+    }
+
+    #[test]
+    fn parse_closure_block_body() {
+        let ast = parse_str("w = |x| { x };");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!()
+        };
+        let Expr::Closure(c) = &*v.init else { panic!() };
+        assert!(matches!(&*c.body, Expr::Block(_)));
+    }
+
+    #[test]
+    fn parse_closure_zero_params_expr_body() {
+        let ast = parse_str("x = || 42;");
+        let Item::Decl(Decl::Var(v)) = &ast.items[0] else {
+            panic!()
+        };
+        let Expr::Closure(c) = &*v.init else { panic!() };
+        assert!(c.params.is_empty());
+        assert!(matches!(&*c.body, Expr::Int(42, _)));
+    }
+
+    #[test]
+    fn parse_closure_zero_params_missing_body_is_error() {
+        let err = parse_err("||");
+        assert!(!format!("{err}").is_empty(), "expected a parse error");
+    }
+
+    #[test]
+    fn parse_closure_missing_body_is_error() {
+        let err = parse_err("x = |x|");
+        assert!(
+            format!("{err}").contains("expression"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn parse_closure_bad_param_annotation_is_error() {
+        let err = parse_err("x = |x: | x");
+        assert!(format!("{err}").contains("type"), "unexpected error: {err}");
+    }
 } // end tests module (A-T04 tuples)

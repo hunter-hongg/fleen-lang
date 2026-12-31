@@ -858,6 +858,10 @@ pub enum Expr {
     Ident(String, Span),
     /// Block expression `{ stmts... }`
     Block(Block),
+    /// Closure expression `|params| expr` or `|params| { ... }` (0.1.3 C-T01,
+    /// D2). `params` are (name, optional type annotation); `body` is a
+    /// single expression or block. Semantic lowering is added in later cards.
+    Closure(ExprClosure),
 }
 
 impl Expr {
@@ -912,6 +916,7 @@ impl Expr {
             Expr::Choose(e) => e.span,
             Expr::Select(e) => e.span,
             Expr::Block(b) => b.span,
+            Expr::Closure(c) => c.span,
         }
     }
 }
@@ -998,6 +1003,16 @@ impl InterpPart {
             InterpPart::Expr(_, span) => Some(span),
         }
     }
+}
+
+/// Closure expression (0.1.3 C-T01, D2): `|a, b| expr` or
+/// `|x: int| { ... }`. Parameters with no annotation carry `None` and rely
+/// on contextual inference.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExprClosure {
+    pub params: Vec<(String, Option<Type>)>,
+    pub body: Box<Expr>,
+    pub span: Span,
 }
 
 /// `if` expression.
@@ -1278,6 +1293,7 @@ impl fmt::Display for Expr {
                 write!(f, "select {{ {} arms ... }}", arms.len())
             }
             Expr::Block(_) => write!(f, "{{ ... }}"),
+            Expr::Closure(_) => write!(f, "|...| {{ ... }}"),
             Expr::Interp(l) => {
                 // Render parts inline; nested interpolation shows up as a
                 // plain string in the embedded expression's own Display.

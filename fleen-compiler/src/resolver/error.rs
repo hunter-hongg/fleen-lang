@@ -222,6 +222,10 @@ pub enum ResolveErrorKind {
         /// Type arguments written at the `conform` site.
         written: usize,
     },
+    /// 0.1.3 C-T01: closure syntax parses (AST shape only); semantic
+    /// lowering lands in later cards, so resolution rejects the expression
+    /// with a spanned diagnostic rather than silently dropping it.
+    ClosureNotYetSupported,
 }
 
 impl fmt::Display for ResolveErrorKind {
@@ -463,6 +467,13 @@ impl fmt::Display for ResolveErrorKind {
                     "shape `{shape}` takes {declared} type parameter{plural} but \
                      `conform` applies {written}",
                     plural = if *declared == 1 { "" } else { "s" }
+                )
+            }
+            ResolveErrorKind::ClosureNotYetSupported => {
+                write!(
+                    f,
+                    "closure expressions are not yet supported — \
+                     closure lowering lands in a later 0.1.3 card"
                 )
             }
         }

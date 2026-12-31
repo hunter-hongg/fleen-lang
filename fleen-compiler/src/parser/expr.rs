@@ -33,8 +33,8 @@ use crate::lexer::token::{StringPart, Token};
 use crate::lexer::{Span, TokenKind};
 use crate::parser::Parser;
 use crate::parser::ast::{
-    Expr, ExprChoose, ExprFor, ExprGenericArgs, ExprIf, ExprInterp, ExprSelect, ExprTupleLit,
-    ExprWhile, InterpPart, Pattern, SelectArm, Type,
+    Expr, ExprChoose, ExprClosure, ExprFor, ExprGenericArgs, ExprIf, ExprInterp, ExprSelect,
+    ExprTupleLit, ExprWhile, InterpPart, Pattern, SelectArm, Type,
 };
 use crate::parser::error::{ParseError, ParseErrorKind};
 
@@ -612,6 +612,7 @@ impl Parser {
                 let block = self.parse_block()?;
                 Ok(Expr::Block(block))
             }
+            TokenKind::Pipe => self.parse_closure(span),
             _ => Err(ParseError {
                 kind: ParseErrorKind::Expected {
                     expected: "expression".to_string(),
@@ -1177,5 +1178,44 @@ impl Parser {
         };
 
         Ok(pat)
+    }
+
+    /// Parse a closure expression: `|param, ...| body`. Each param is
+    /// `name` or `name: type`; body is an expression or block. The caller
+    /// has already checked for the opening `|`.
+    fn parse_closure(&mut self, start: Span) -> Result<Expr, ParseError> {
+        self.advance(); // consume opening `|`
+        let mut params: Vec<(String, Option<Type>)> = Vec::new();
+        if !matches!(self.current_kind(), TokenKind::Pipe) {
+            loop {
+                let name = self.parse_ident()?;
+                let ty = if self.matches(&TokenKind::Colon) {
+                    Some(self.parse_type()?)
+                } else {
+                    None
+                };
+                params.push((name, ty));
+                if self.matches(&TokenKind::Comma) {
+                    if matches!(self.current_kind(), TokenKind::Pipe) {
+                        break;
+                    }
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(&TokenKind::Pipe, "`|` after closure parameters")?;
+        let body = if matches!(self.current_kind(), TokenKind::LBrace) {
+            let block = self.parse_block()?;
+            Box::new(Expr::Block(block))
+        } else {
+            Box::new(self.parse_expr()?)
+        };
+        let end = self.prev_span_end();
+        Ok(Expr::Closure(ExprClosure {
+            params,
+            body,
+            span: self.span(start.start, end),
+        }))
     }
 }

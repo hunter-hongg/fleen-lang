@@ -1831,6 +1831,13 @@ impl Resolver {
                 }
             }
             Expr::Block(block) => ExprHir::Block(self.resolve_block(block)?),
+            // 0.1.3 C-T01: closure syntax accepted at parse level only; semantic
+            // lowering lands in later cards. Record a spanned diagnostic so the
+            // program fails cleanly instead of silently dropping the declaration.
+            Expr::Closure(closure) => {
+                self.add_error(ResolveErrorKind::ClosureNotYetSupported, closure.span);
+                return Err(());
+            }
             // 0.1.1 G-T06 (D2/D7): the `GenericArgs` node emitted by G-T05
             // carries a parsed type list. The D2 disambiguation (GenericArgs
             // vs Index) runs in typeck (G-T07), where the base's
