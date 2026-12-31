@@ -2573,6 +2573,7 @@ impl TypeChecker {
                     span: param.span,
                     hir_id,
                     global_name: None,
+                    ty: None,
                 },
             );
             // Store the parameter type
@@ -2752,6 +2753,7 @@ impl TypeChecker {
                 span: var.span,
                 hir_id,
                 global_name: None,
+                ty: None,
             },
         );
 
@@ -2802,6 +2804,7 @@ impl TypeChecker {
                 span: c.span,
                 hir_id,
                 global_name: None,
+                ty: None,
             },
         );
 
@@ -3407,6 +3410,15 @@ impl TypeChecker {
                 let typed_block = self.typeck_block(&block, expected)?;
                 Ok(TypedExprHir::Block(typed_block))
             }
+            ExprHir::Closure { span, .. } => {
+                self.add_error(
+                    TypeckErrorKind::InternalError {
+                        message: "closure type checking is not implemented yet (0.1.3 C-T03)".to_string(),
+                    },
+                    span,
+                );
+                Err(())
+            }
         }
     }
 
@@ -3800,6 +3812,7 @@ impl TypeChecker {
                         span: *span,
                         hir_id: new_hir_id,
                         global_name: None,
+                        ty: None,
                     },
                 );
                 // Record the pattern binding's type so `lookup_type` finds it.

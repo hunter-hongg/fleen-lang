@@ -32,7 +32,7 @@ use hir::{
     EnumVariantHir, ExprChooseHir, ExprForHir, ExprGenericArgsHir, ExprHir, ExprIfHir,
     ExprSelectHir, ExprWhileHir, FuncBodyHir, FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir,
     InterpPartHir, ParamHir, PatternHir, PatternSite, SelectArmHir, StmtHir, StructDeclHir,
-    StructFieldHir, TypeParamBoundHir, VarBindingHir,
+    StructFieldHir, TypeParamBoundHir, VarBindingHir, Capture,
 };
 use hir::{ConformDeclHir, ShapeDeclHir};
 pub use modules::{
@@ -718,6 +718,7 @@ impl Resolver {
                     span: Span::SYNTHETIC, // builtins have no source span
                     hir_id: HirId(0),
                     global_name: None,
+                    ty: None,
                 },
             );
         }
@@ -771,6 +772,7 @@ impl Resolver {
                     span: item.span,
                     hir_id: self.next_hir_id(),
                     global_name: Some(qualified.clone()),
+                    ty: None,
                 };
                 let _ = self.scopes.declare(qualified.clone(), binding);
             }
@@ -805,6 +807,7 @@ impl Resolver {
                     span: Span::SYNTHETIC, // intrinsics have no source span
                     hir_id: self.next_hir_id(),
                     global_name: Some(sig.name.to_string()),
+                    ty: None,
                 };
                 let _ = self.scopes.declare(sig.name.to_string(), binding);
             }
@@ -850,6 +853,7 @@ impl Resolver {
                 span,
                 hir_id: HirId(0), // placeholder, filled when the body resolves
                 global_name: Some(global_name),
+                ty: None,
             };
             match self.scopes.declare(name.clone(), binding) {
                 Ok(()) => {
@@ -1189,6 +1193,7 @@ impl Resolver {
                     span: func.span,
                     hir_id: HirId(0),
                     global_name: None,
+                    ty: None,
                 };
                 match self.scopes.declare(func.name.clone(), binding) {
                     Ok(()) => id,
@@ -1325,6 +1330,7 @@ impl Resolver {
                 span: param.span,
                 hir_id,
                 global_name: None,
+                ty: Some(param.ty.clone()),
             };
             match self.scopes.declare(param.name.clone(), binding) {
                 Ok(()) => {}
@@ -1487,6 +1493,7 @@ impl Resolver {
                 span: var.span,
                 hir_id,
                 global_name: global_name.clone(),
+                ty: var.ty.clone(),
             },
         ) {
             self.add_error(
@@ -1585,6 +1592,7 @@ impl Resolver {
                 span: c.span,
                 hir_id,
                 global_name: global_name.clone(),
+                ty: c.ty.clone(),
             },
         ) {
             self.add_error(
@@ -1835,8 +1843,84 @@ impl Resolver {
             // lowering lands in later cards. Record a spanned diagnostic so the
             // program fails cleanly instead of silently dropping the declaration.
             Expr::Closure(closure) => {
-                self.add_error(ResolveErrorKind::ClosureNotYetSupported, closure.span);
-                return Err(());
+                // Push a child scope for the closure's parameters.
+                self.scopes.enter_block_scope();
+                for (name, ty) in &closure.params {
+                    let binding_id = self.next_binding_id();
+                    let hir_id = self.next_hir_id();
+                    let binding = Binding {
+                        id: binding_id,
+                        kind: BindingKind::Parameter,
+                        mutable: false,
+                        builtin: false,
+                        ref_param: matches!(ty, Some(Type::Ref(_))),
+                        span: closure.span,
+                        hir_id,
+                        global_name: None,
+                        ty: ty.clone(),
+                    };
+                    let _ = self.scopes.declare(name.clone(), binding);
+                }
+
+                // Collect free variables referenced by the body, excluding
+                // the closure's own parameters and any binding introduced
+                // inside the body.
+                let mut bound: std::collections::HashSet<String> =
+                    closure.params.iter().map(|(n, _)| n.clone()).collect();
+                let mut free: Vec<(String, Span)> = Vec::new();
+                collect_free_vars_expr(&closure.body, &mut bound, &mut free);
+
+                // Resolve the body to HIR (identifiers resolve normally).
+                let body_hir = self.resolve_expr(*closure.body)?;
+                self.scopes.exit_scope();
+
+                // Classify captures; reject ref-param and unknown captures.
+                let mut captures: Vec<Capture> = Vec::new();
+                let mut seen: std::collections::HashSet<String> =
+                    std::collections::HashSet::new();
+                for (name, span) in free {
+                    if !seen.insert(name.clone()) {
+                        continue;
+                    }
+                    match self.scopes.get(&name) {
+                        None => {
+                            self.add_error(
+                                ResolveErrorKind::UnknownCapture { name: name.clone() },
+                                span,
+                            );
+                        }
+                        Some(b) if b.ref_param => {
+                            self.add_error(
+                                ResolveErrorKind::RefCapturedByClosure { name: name.clone() },
+                                span,
+                            );
+                        }
+                        Some(b) => {
+                            let copy = match b.kind {
+                                BindingKind::Function | BindingKind::Builtin => true,
+                                _ => match &b.ty {
+                                    Some(Type::Base(BaseType::Int))
+                                    | Some(Type::Base(BaseType::Float))
+                                    | Some(Type::Base(BaseType::Bool))
+                                    | Some(Type::Base(BaseType::Unit)) => true,
+                                    _ => false,
+                                },
+                            };
+                            captures.push(Capture {
+                                name: name.clone(),
+                                binding_id: b.id,
+                                copy,
+                            });
+                        }
+                    }
+                }
+
+                Ok(ExprHir::Closure {
+                    params: closure.params.clone(),
+                    captures,
+                    body: Box::new(body_hir),
+                    span: closure.span,
+                })?
             }
             // 0.1.1 G-T06 (D2/D7): the `GenericArgs` node emitted by G-T05
             // carries a parsed type list. The D2 disambiguation (GenericArgs
@@ -3616,6 +3700,7 @@ impl Resolver {
                 span,
                 hir_id,
                 global_name: None,
+                ty: None,
             },
         ) {
             self.add_error(
@@ -3724,5 +3809,136 @@ impl Resolver {
                 })
             }
         }
+    }
+}
+
+// ===========================================================================
+// 0.1.3 C-T02 — free-variable collection for closure expressions.
+// ===========================================================================
+
+use std::collections::HashSet;
+
+fn collect_pattern_bindings(pat: &Pattern, out: &mut Vec<String>) {
+    match pat {
+        Pattern::Ident(name, _) => { if name != "_" { out.push(name.clone()); } }
+        Pattern::Tuple(pats, _) => { for p in pats { collect_pattern_bindings(p, out); } }
+        Pattern::Enum { payloads, .. } => { for p in payloads { collect_pattern_bindings(p, out); } }
+        Pattern::Or(pats, _) => { for p in pats { collect_pattern_bindings(p, out); } }
+        Pattern::TypeGuard { pattern, .. } => collect_pattern_bindings(pattern, out),
+        Pattern::Literal(_) => {}
+    }
+}
+
+fn collect_free_vars_block(block: &Block, bound: &mut HashSet<String>, out: &mut Vec<(String, Span)>) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Decl(Decl::Var(v)) => {
+                collect_free_vars_expr(&v.init, bound, out);
+                bound.insert(v.name.clone());
+            }
+            Stmt::Decl(Decl::Const(c)) => {
+                collect_free_vars_expr(&c.init, bound, out);
+                bound.insert(c.name.clone());
+            }
+            Stmt::Decl(Decl::Func(_)) => {}
+            Stmt::Expr(e, _) => collect_free_vars_expr(e, bound, out),
+            Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Destructure(ds) => {
+                collect_free_vars_expr(&ds.value, bound, out);
+                let mut names = Vec::new();
+                collect_pattern_bindings(&ds.pattern, &mut names);
+                for n in names { bound.insert(n); }
+            }
+            _ => {}
+        }
+    }
+    if let Some(tail) = &block.tail_expr {
+        collect_free_vars_expr(tail, bound, out);
+    }
+}
+
+fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Vec<(String, Span)>) {
+    match expr {
+        Expr::Ident(name, span) => {
+            if !bound.contains(name) {
+                out.push((name.clone(), *span));
+            }
+        }
+        Expr::Assign(l, r) => {
+            collect_free_vars_expr(l, bound, out);
+            collect_free_vars_expr(r, bound, out);
+        }
+        Expr::Or(l, r) | Expr::And(l, r) | Expr::Eq(l, r) | Expr::Ne(l, r)
+        | Expr::Lt(l, r) | Expr::Gt(l, r) | Expr::Le(l, r) | Expr::Ge(l, r)
+        | Expr::Add(l, r) | Expr::Sub(l, r) | Expr::Mul(l, r) | Expr::Div(l, r)
+        | Expr::Mod(l, r) => {
+            collect_free_vars_expr(l, bound, out);
+            collect_free_vars_expr(r, bound, out);
+        }
+        Expr::Not(e) | Expr::Neg(e) | Expr::Move(e, _) | Expr::Clone(e, _)
+        | Expr::Box(e, _) | Expr::Deref(e, _) | Expr::DerefPtr(e, _) | Expr::Question(e, _) => {
+            collect_free_vars_expr(e, bound, out);
+        }
+        Expr::Cast(e, _, _) | Expr::Addr(e, _) => {
+            collect_free_vars_expr(e, bound, out);
+        }
+        Expr::Await(e, _) => collect_free_vars_expr(e, bound, out),
+        Expr::ChannelNew { capacity: e, .. } => collect_free_vars_expr(e, bound, out),
+        Expr::Call(f, args) => {
+            collect_free_vars_expr(f, bound, out);
+            for a in args { collect_free_vars_expr(a, bound, out); }
+        }
+        Expr::Index(r, i, _) => {
+            collect_free_vars_expr(r, bound, out);
+            collect_free_vars_expr(i, bound, out);
+        }
+        Expr::GenericArgs(g) => collect_free_vars_expr(&g.base, bound, out),
+        Expr::Field(o, _) => collect_free_vars_expr(o, bound, out),
+        Expr::ArrayLit(lit) => { for e in &lit.elems { collect_free_vars_expr(e, bound, out); } }
+        Expr::TupleLit(lit) => { for e in &lit.elems { collect_free_vars_expr(e, bound, out); } }
+        Expr::MapLit(lit) => { for (k, v) in &lit.pairs { collect_free_vars_expr(k, bound, out); collect_free_vars_expr(v, bound, out); } }
+        Expr::StructLit(lit) => { for (_, e) in &lit.inits { collect_free_vars_expr(e, bound, out); } }
+        Expr::Interp(interp) => {
+            for part in &interp.parts {
+                if let InterpPart::Expr(e, _) = part { collect_free_vars_expr(e, bound, out); }
+            }
+        }
+        Expr::If(e) => {
+            collect_free_vars_expr(&e.condition, bound, out);
+            collect_free_vars_block(&e.then_branch, bound, out);
+            for (cond, blk) in &e.elif_branches { collect_free_vars_expr(cond, bound, out); collect_free_vars_block(blk, bound, out); }
+            if let Some(blk) = &e.else_branch { collect_free_vars_block(blk, bound, out); }
+        }
+        Expr::While(e) => {
+            collect_free_vars_expr(&e.condition, bound, out);
+            collect_free_vars_block(&e.body, bound, out);
+        }
+        Expr::For(e) => {
+            collect_free_vars_expr(&e.iterable, bound, out);
+            let mut names = Vec::new();
+            collect_pattern_bindings(&e.binding, &mut names);
+            let mut body_bound = bound.clone();
+            for n in names { body_bound.insert(n); }
+            collect_free_vars_block(&e.body, &mut body_bound, out);
+        }
+        Expr::Choose(e) => {
+            collect_free_vars_expr(&e.scrutinee, bound, out);
+            for arm in &e.arms {
+                if let Some(g) = &arm.guard { collect_free_vars_expr(g, bound, out); }
+                let mut names = Vec::new();
+                collect_pattern_bindings(&arm.pattern, &mut names);
+                let mut arm_bound = bound.clone();
+                for n in names { arm_bound.insert(n); }
+                collect_free_vars_block(&arm.body, &mut arm_bound, out);
+            }
+        }
+        Expr::Block(b) => collect_free_vars_block(b, bound, out),
+        Expr::Closure(c) => {
+            let mut cb = bound.clone();
+            for (n, _) in &c.params { cb.insert(n.clone()); }
+            collect_free_vars_expr(&c.body, &mut cb, out);
+        }
+        Expr::Select(_) => { /* deferred */ }
+        Expr::Int(_, _) | Expr::Float(_, _) | Expr::Bool(_, _) | Expr::Str(_, _) => {}
     }
 }
