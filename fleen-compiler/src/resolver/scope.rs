@@ -18,6 +18,7 @@
 //! when resolved.
 
 use crate::lexer::Span;
+use crate::parser::ast::Type;
 use crate::resolver::hir::{BindingId, HirId};
 use std::collections::HashMap;
 
@@ -103,6 +104,10 @@ pub struct Binding {
     /// declaration names from this so modules can share a flat bytecode
     /// namespace without collisions (0.0.3 V05).
     pub global_name: Option<String>,
+    /// Declared type annotation of the binding, if any (0.1.3 C-T02: used
+    /// to classify closure captures as copy vs move). `None` for bindings
+    /// without an explicit annotation (inferred later by typeck).
+    pub ty: Option<Type>,
 }
 
 /// Kind of binding.

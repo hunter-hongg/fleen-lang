@@ -527,6 +527,18 @@ pub enum ExprHir {
     },
     /// Block expression
     Block(BlockHir),
+    /// Closure expression `|params| body` (0.1.3 C-T02, D2/D3). `params` are
+    /// the closure parameters; `captures` are the free variables the body
+    /// references, collected and classified by the resolver (0.1.3 C-T02:
+    /// copy vs move, with `ref_param` captures rejected). The body is a
+    /// fully resolved expression. Typeck (C-T03) and lowering (C-T04) consume
+    /// it; neither is implemented yet, so they reject it explicitly.
+    Closure {
+        params: Vec<(String, Option<Type>)>,
+        captures: Vec<Capture>,
+        body: Box<ExprHir>,
+        span: Span,
+    },
 }
 
 /// One part of an interpolated string after resolution (0.0.10 T05, D4):
@@ -596,8 +608,22 @@ impl ExprHir {
             ExprHir::Ident { span, .. } => *span,
             ExprHir::EnumCtor { span, .. } => *span,
             ExprHir::Block(b) => b.span,
+            ExprHir::Closure { span, .. } => *span,
         }
     }
+}
+
+/// A free variable captured by a closure, as recorded by the resolver
+/// (0.1.3 C-T02, D2/D3). `binding_id` is the capture of the binding; `copy`
+/// is true when the closure captures a snapshot (Copy type) and false when
+/// it moves the owned value out of the enclosing scope. A `ref_param`
+/// binding can never appear here (resolution rejects it with
+/// `RefCapturedByClosure`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Capture {
+    pub name: String,
+    pub binding_id: BindingId,
+    pub copy: bool,
 }
 
 /// If expression in HIR.
