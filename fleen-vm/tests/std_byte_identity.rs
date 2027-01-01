@@ -99,6 +99,6 @@ fn std_probe_dump_is_pinned() {
     let actual = hex;
     assert_eq!(
         actual, STD_PROBE_EXPECTED,
-        "std encoding diverged from the pinned 0.0.11 probe dump"
+        "std encoding diverged from the pinned 0.1.3 C-T07 probe dump"
     );
 }

@@ -2569,7 +2569,7 @@ impl<'a> FnBodyCx<'a> {
         let kind = InlineIterKind::of(sig.name).ok_or_else(|| {
             LowerError::new(
                 LowerErrorKind::UnsupportedFeature {
-                    feature: "unknown std.collection.iter inline helper",
+                    feature: "unknown std.arr / std.collection.iter inline helper",
                 },
                 span,
             )

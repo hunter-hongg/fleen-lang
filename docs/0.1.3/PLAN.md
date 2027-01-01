@@ -207,6 +207,21 @@ std.arr.foldl(arr, 0, |acc, x| acc + x);
   partial applications, and (once C-T03/C-T04 land) closure values all
   pass through it; D7's exact arity/parameter/return match is enforced by
   the existing schematic `collect_bindings` + `unify_arg_ref_aware` path.
+  Each helper's schema is built once by a shared closure in
+  `typeck::builtins::builtins()` and instantiated under both
+  `std.arr.*` and `std.collection.iter.*`, so the two name families cannot
+  drift; the table order is unchanged (constant-pool order is byte-pinned).
+- A function-typed argument caught by a schematic type-variable conflict
+  reports `ArgTypeMismatch` naming the substituted parameter type
+  (`std.arr.map([1, 2], shout)` → expected `(int) -> string`, found
+  `(string) -> string`); every other argument keeps the element-type
+  `ArrayTypeMismatch` (`std.arr.push(["a"], 1)`).
+- The builtin table is registered globally in `LowerCtx::new` for every
+  module (pre-existing design; 0.0.9 T05 and 0.0.11 T05 precedent), so the
+  four added builtins grow the pinned byte streams: the flag-off v7 pin
+  2203 → 2350 bytes, the std probe 51 → 55 builtins (+147 bytes), and
+  `tests/fixtures/v3/aggregate.flnc` 3648 → 3795. No new opcode is encoded
+  and every module version stays at its baseline.
 - `std/arr.fln` documents the four signatures, fold directions, and the
   ownership/copy contract. All four calls expand inline in `lower`, so no
   VM change is required; bytecode stays v10 (D1).

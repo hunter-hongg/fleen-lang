@@ -5,7 +5,8 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: C-T01 (syntax spike) and C-T02 (resolver captures) landed;
+> **Status**: C-T01 (syntax spike) landed; C-T02 code (closure AST + resolver
+> capture collection) landed with its resolver unit tests still outstanding;
 > C-T07 (std.arr higher-order helpers) landed ahead of C-T03–C-T06/C-T08.
 >
 > **Posture reminder**: shape (`shape`/`conform`) remains the interface
@@ -34,14 +35,24 @@
 `|x: int| x`, `|x| { x }`; non-closure parse fixtures unchanged.
 
 ### C-T02 — Closure AST + resolver capture collection
-- [ ] Add `Expr::Closure` (params, optional type anns, body, span) to AST/HIR.
-- [ ] Resolver: collect free variables referenced by the closure body;
+- [x] Add `Expr::Closure` (params, optional type anns, body, span) to AST/HIR.
+- [x] Resolver: collect free variables referenced by the closure body;
       classify each capture as `Copy`-capture or move-capture; reject
       capture of `ref` bindings across the closure boundary.
-- [ ] Error diagnostics: `UnknownCapture`, `RefCapturedByClosure` (name TBD).
+- [x] Error diagnostics: `UnknownCapture`, `RefCapturedByClosure` (name TBD).
 
 **Acceptance**: resolver unit tests pin free-variable set and capture kind;
-existing resolver tests green.
+existing resolver tests green. *(Outstanding: no resolver unit test yet pins
+the free-variable set or the capture kind — `resolver_integration.rs` and
+`tests/resolver/` carry no closure test.)*
+
+> **As built (C-T02)**: `Expr::Closure` / `ExprHir::Closure { params, captures,
+> body, span }` + `Capture { name, binding_id, copy }` landed; the resolver
+> collects free variables (`collect_free_vars_expr`), classifies `copy` by
+> binding kind (`Function`/`Builtin`, `Int`/`Float`/`Bool`/`Unit` are Copy),
+> and rejects `ref` captures with `RefCapturedByClosure` (unknown names with
+> `UnknownCapture`). The acceptance resolver unit tests are still to be
+> written.
 
 ### C-T03 — Typeck: closure typing + frozen-capture check
 - [ ] Infer closure param/return types from expected function type context;
@@ -86,7 +97,8 @@ with `RecursiveType`.
 
 ### C-T07 — std.arr higher-order helpers (D7)
 - [x] Add/adjust std.arr helpers to accept closure/function values (`map`,
-      `filter`, `foldl`/`foldr` as decided).
+      `filter`, `foldl`/`foldr` as decided). *(Function values only;
+      closure literals await C-T03/C-T04.)*
 - [x] Update `std/arr.fln` docs/signatures and compiler builtin/stdlib wiring.
 - [x] Pin behavior with e2e fixtures (numeric and string element cases).
 
@@ -95,11 +107,15 @@ with `RecursiveType`.
 
 > **As built (C-T07)**: added `std.arr.map/filter/foldl/foldr` as schematic
 > builtins sharing `std.collection.iter.*` signatures and `InlineIter`
-> lowering; `std.collection.iter.foldl/foldr` unchanged (D7 As built in
-> `PLAN.md`). Closure literals await C-T03/C-T04; the `Type::Func` slots
-> are already wired to receive them. Pinned by
-> `tests/e2e/valid/arr_helpers.fln`, `tests/e2e/invalid/arr_helpers_bad_fn.fln`,
-> and `typeck::tests::arr_helpers_*`.
+> lowering (one shared schema builder per helper in
+> `typeck::builtins::builtins()`); `std.collection.iter.foldl/foldr`
+> unchanged (D7 As built in `PLAN.md`). A mismatched function-typed argument
+> now reports `ArgTypeMismatch` naming the substituted parameter type
+> (non-function arguments keep `ArrayTypeMismatch`). Closure literals await
+> C-T03/C-T04; the `Type::Func` slots are already wired to receive them.
+> Pinned by `tests/e2e/valid/arr_helpers.fln`,
+> `tests/e2e/invalid/arr_helpers_bad_fn.fln`, and
+> `typeck::tests::arr_helpers_*`.
 
 ### C-T08 — Closure e2e fixtures + regression
 - [ ] Valid: capture copy, capture move, nested closure, closure as arg,

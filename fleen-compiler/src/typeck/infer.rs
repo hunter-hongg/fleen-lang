@@ -7,7 +7,9 @@ use crate::lexer::Span;
 use crate::parser::ast::{self, *};
 use crate::resolver::hir::*;
 use crate::resolver::scope::{Binding, BindingKind, ScopeStack};
-use crate::typeck::builtins::{BuiltinParam, collect_bindings, contains_unbound_var, find_builtin};
+use crate::typeck::builtins::{
+    BuiltinParam, VarConflict, collect_bindings, contains_unbound_var, find_builtin,
+};
 use crate::typeck::error::{TypeckError, TypeckErrorKind};
 use crate::typeck::typed_hir::{
     Access, EnumId, EnumInfo, StructId, StructInfo, Type, TypedBlockHir, TypedChooseArmHir,
@@ -1071,6 +1073,35 @@ impl TypeChecker {
     fn add_error(&mut self, kind: TypeckErrorKind, span: Span) {
         let curry = self.features.curry(span.file);
         self.errors.push(TypeckError::with_curry(kind, span, curry));
+    }
+
+    /// Report a schematic type-variable conflict against the offending
+    /// argument. A function-typed argument (`std.arr.map([1, 2], shout)`)
+    /// reports `ArgTypeMismatch` naming the substituted function parameter
+    /// type — the element-type wording (`ArrayTypeMismatch`) would be
+    /// misleading there. Every other argument keeps `ArrayTypeMismatch`
+    /// (`std.arr.push(["a"], 1)` is an element-type mismatch).
+    fn add_schematic_conflict(
+        &mut self,
+        conflict: &VarConflict,
+        expected_param: &Type,
+        typed_arg: &TypedExprHir,
+    ) {
+        let span = typed_arg.span();
+        let found = typed_arg.ty();
+        let kind = if matches!(found, Type::Func(..)) {
+            TypeckErrorKind::ArgTypeMismatch {
+                index: conflict.arg_index,
+                expected: expected_param.clone(),
+                found,
+            }
+        } else {
+            TypeckErrorKind::ArrayTypeMismatch {
+                expected: conflict.expected.clone(),
+                found: conflict.found.clone(),
+            }
+        };
+        self.add_error(kind, span);
     }
 
     /// Report `NonExhaustiveDestructure` against `ty` and bail — the shared
@@ -5318,15 +5349,9 @@ impl TypeChecker {
             let Some(partial) = partial else {
                 return self.arity_mismatch(expected_arity, arg_types.len(), func_span);
             };
-            if let Some(conflict) = partial.conflict {
-                let span = typed_args[conflict.arg_index].span();
-                self.add_error(
-                    TypeckErrorKind::ArrayTypeMismatch {
-                        expected: conflict.expected,
-                        found: conflict.found,
-                    },
-                    span,
-                );
+            if let Some(conflict) = &partial.conflict {
+                let expected = partial.applied_params[conflict.arg_index].clone();
+                self.add_schematic_conflict(conflict, &expected, &typed_args[conflict.arg_index]);
                 return Err(());
             }
             for (i, (typed_arg, expected_ty)) in typed_args
@@ -5388,16 +5413,10 @@ impl TypeChecker {
 
         // A type variable bound to two different types by two arguments
         // (`std.arr.push(["a"], 1)` binds `T0` to `string` and then to
-        // `int`) is an element-type mismatch.
-        if let Some(conflict) = resolved.conflict {
-            let span = typed_args[conflict.arg_index].span();
-            self.add_error(
-                TypeckErrorKind::ArrayTypeMismatch {
-                    expected: conflict.expected,
-                    found: conflict.found,
-                },
-                span,
-            );
+        // `int`) is a conflict against the offending argument.
+        if let Some(conflict) = &resolved.conflict {
+            let expected = resolved.param_types[conflict.arg_index].clone();
+            self.add_schematic_conflict(conflict, &expected, &typed_args[conflict.arg_index]);
             return Err(());
         }
 

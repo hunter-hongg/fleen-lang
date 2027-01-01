@@ -138,6 +138,48 @@ pub fn builtins() -> Vec<BuiltinSig> {
     let arr_t1 = || Type::Array(Box::new(t1()));
     let bool = || Type::Bool;
     let future_unit = || Type::Future(Box::new(Type::Unit));
+    // 0.1.3 C-T07 (D7): the higher-order array helpers (`std.arr.*`) and the
+    // schematic iterator helpers (`std.collection.iter.*`) share one schema
+    // per helper — built from one closure per helper, called once per name,
+    // so the two name families cannot drift. The `std.arr.*` entries stay
+    // ahead of `std.collection.iter.*` in the table (the constant pool order
+    // is byte-pinned).
+    let map = |name: &'static str| BuiltinSig {
+        name,
+        param: BuiltinParam::Schematic {
+            params: vec![arr_t0(), Type::Func(vec![t0()], Box::new(t1()))],
+            ret: arr_t1(),
+        },
+        ret: arr_t1(),
+        lowering: BuiltinLowering::InlineIter,
+    };
+    let filter = |name: &'static str| BuiltinSig {
+        name,
+        param: BuiltinParam::Schematic {
+            params: vec![arr_t0(), Type::Func(vec![t0()], Box::new(bool()))],
+            ret: arr_t0(),
+        },
+        ret: arr_t0(),
+        lowering: BuiltinLowering::InlineIter,
+    };
+    let foldl = |name: &'static str| BuiltinSig {
+        name,
+        param: BuiltinParam::Schematic {
+            params: vec![arr_t0(), t1(), Type::Func(vec![t1(), t0()], Box::new(t1()))],
+            ret: t1(),
+        },
+        ret: t1(),
+        lowering: BuiltinLowering::InlineIter,
+    };
+    let foldr = |name: &'static str| BuiltinSig {
+        name,
+        param: BuiltinParam::Schematic {
+            params: vec![arr_t0(), t1(), Type::Func(vec![t0(), t1()], Box::new(t1()))],
+            ret: t1(),
+        },
+        ret: t1(),
+        lowering: BuiltinLowering::InlineIter,
+    };
     vec![
         // The prelude (`print`): bare name, visible without any import.
         BuiltinSig {
@@ -402,46 +444,15 @@ pub fn builtins() -> Vec<BuiltinSig> {
         },
         // 0.1.3 C-T07 (D7): higher-order array helpers taking a function
         // value (named `func`, partial application, or closure once C-T03/
-        // C-T04 land). Their signatures mirror `std.collection.iter.*` and
-        // they expand inline through the same `InlineIter` lowering — no new
-        // opcode, bytecode stays v10 (D1). `std.collection.iter.foldl/foldr`
-        // keep their existing behavior unchanged.
-        BuiltinSig {
-            name: "std.arr.map",
-            param: BuiltinParam::Schematic {
-                params: vec![arr_t0(), Type::Func(vec![t0()], Box::new(t1()))],
-                ret: arr_t1(),
-            },
-            ret: arr_t1(),
-            lowering: BuiltinLowering::InlineIter,
-        },
-        BuiltinSig {
-            name: "std.arr.filter",
-            param: BuiltinParam::Schematic {
-                params: vec![arr_t0(), Type::Func(vec![t0()], Box::new(bool()))],
-                ret: arr_t0(),
-            },
-            ret: arr_t0(),
-            lowering: BuiltinLowering::InlineIter,
-        },
-        BuiltinSig {
-            name: "std.arr.foldl",
-            param: BuiltinParam::Schematic {
-                params: vec![arr_t0(), t1(), Type::Func(vec![t1(), t0()], Box::new(t1()))],
-                ret: t1(),
-            },
-            ret: t1(),
-            lowering: BuiltinLowering::InlineIter,
-        },
-        BuiltinSig {
-            name: "std.arr.foldr",
-            param: BuiltinParam::Schematic {
-                params: vec![arr_t0(), t1(), Type::Func(vec![t0(), t1()], Box::new(t1()))],
-                ret: t1(),
-            },
-            ret: t1(),
-            lowering: BuiltinLowering::InlineIter,
-        },
+        // C-T04 land). Each shares the schema builder of the matching
+        // `std.collection.iter.*` helper and expands inline through the same
+        // `InlineIter` lowering — no new opcode, bytecode stays v10 (D1).
+        // `std.collection.iter.foldl/foldr` keep their existing behavior
+        // unchanged.
+        map("std.arr.map"),
+        filter("std.arr.filter"),
+        foldl("std.arr.foldl"),
+        foldr("std.arr.foldr"),
         // std.collection.iter — schematic iterator helpers (0.0.3 V07,
         // F4). Each call is expanded inline by `lower` (`InlineIter`) into
         // the loop it compiles to; there are no iterator objects here. The
@@ -450,48 +461,16 @@ pub fn builtins() -> Vec<BuiltinSig> {
         // unification of `collect_bindings` already supports. `zip` is out
         // of 0.0.3 (no tuples: an eager pair has no representation) and is
         // documented as such in `std/collection/iter.fln`.
-        BuiltinSig {
-            name: "std.collection.iter.map",
-            param: BuiltinParam::Schematic {
-                params: vec![arr_t0(), Type::Func(vec![t0()], Box::new(t1()))],
-                ret: arr_t1(),
-            },
-            ret: arr_t1(),
-            lowering: BuiltinLowering::InlineIter,
-        },
-        BuiltinSig {
-            name: "std.collection.iter.filter",
-            param: BuiltinParam::Schematic {
-                params: vec![arr_t0(), Type::Func(vec![t0()], Box::new(bool()))],
-                ret: arr_t0(),
-            },
-            ret: arr_t0(),
-            lowering: BuiltinLowering::InlineIter,
-        },
-        BuiltinSig {
-            name: "std.collection.iter.foldl",
-            param: BuiltinParam::Schematic {
-                params: vec![arr_t0(), t1(), Type::Func(vec![t1(), t0()], Box::new(t1()))],
-                ret: t1(),
-            },
-            ret: t1(),
-            lowering: BuiltinLowering::InlineIter,
-        },
+        map("std.collection.iter.map"),
+        filter("std.collection.iter.filter"),
+        foldl("std.collection.iter.foldl"),
         // 0.0.6 T07 (D5): `foldr` — the right fold. The accumulator
         // function takes `(elem, acc)` (the T/A argument order is
         // reversed relative to `foldl`), and the lowering walks the
         // array **backward** by index (no reverse copy). Renaming the
         // direction-ambiguous `fold` to `foldl` and adding `foldr`
         // together is the D6 breaking set — no alias.
-        BuiltinSig {
-            name: "std.collection.iter.foldr",
-            param: BuiltinParam::Schematic {
-                params: vec![arr_t0(), t1(), Type::Func(vec![t0(), t1()], Box::new(t1()))],
-                ret: t1(),
-            },
-            ret: t1(),
-            lowering: BuiltinLowering::InlineIter,
-        },
+        foldr("std.collection.iter.foldr"),
         BuiltinSig {
             name: "std.collection.iter.take",
             param: BuiltinParam::Schematic {
