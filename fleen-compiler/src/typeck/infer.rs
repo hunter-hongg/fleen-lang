@@ -3427,6 +3427,26 @@ impl TypeChecker {
         matches!(ty, Type::Func(..)).then_some(ty)
     }
 
+    /// Assemble the closure-typing hint for the argument at call position
+    /// `i` (0.1.3 C-T03). A schematic parameter still carrying a
+    /// placeholder cannot name concrete parameter types yet (instantiation
+    /// happens after argument typing), so only placeholder-free `Func`
+    /// parameters flow in.
+    fn call_argument_closure_hint<'a>(
+        scheme: Option<&'a FuncScheme>,
+        param: Option<&'a Type>,
+        i: usize,
+    ) -> Option<&'a Type> {
+        let candidate = match scheme {
+            Some(s) => s
+                .params
+                .get(i)
+                .filter(|p| !crate::typeck::mono::contains_placeholder(p)),
+            None => param,
+        };
+        candidate.and_then(Self::closure_param_hint)
+    }
+
     /// Type check a closure expression `|params| body` (0.1.3 C-T03, D2).
     ///
     /// *Parameter types* come from the annotation when present, otherwise
@@ -3486,6 +3506,23 @@ impl TypeChecker {
                     }
                 }
                 None => {
+                    // 0.1.3 C-T03 (spec (c)): when an expected function type
+                    // exists but its arity differs from the closure's, the
+                    // real problem is the arity mismatch, not an unknown
+                    // parameter type. Report that instead of a misleading
+                    // `ClosureParamTypeUnknown`.
+                    if let Some((ps, _)) = expected_func.as_ref()
+                        && ps.len() != params.len()
+                    {
+                        self.add_error(
+                            TypeckErrorKind::ArityMismatch {
+                                expected: ps.len(),
+                                found: params.len(),
+                            },
+                            p.span,
+                        );
+                        return Err(());
+                    }
                     self.add_error(
                         TypeckErrorKind::ClosureParamTypeUnknown {
                             param: p.name.clone(),
@@ -3507,16 +3544,20 @@ impl TypeChecker {
             };
             // Owned globals are read as deep copies and can never be moved
             // out (the 0.0.2 D5 posture), so a captured global is a snapshot
-            // even when its type is not `Copy`.
+            // even when its type is not `Copy`. The resolver's tentative
+            // annotation-based flag is not consulted: typeck re-decides the
+            // verdict against the concrete inferred type via the shared
+            // `TypedCaptureHir::is_copy_capture` rule.
             let is_global = self.global_ids.contains(&cap.binding_id)
                 || self.global_types.contains_key(&cap.name);
-            let copy = ty.is_copy() || is_global;
-            typed_captures.push(TypedCaptureHir {
+            let mut cap = TypedCaptureHir {
                 name: cap.name,
                 binding_id: cap.binding_id,
                 ty,
-                copy,
-            });
+                copy: cap.copy,
+            };
+            cap.copy = cap.is_copy_capture(is_global);
+            typed_captures.push(cap);
         }
 
         // Enter the closure's parameter scope and bind each resolved
@@ -3557,6 +3598,19 @@ impl TypeChecker {
             }
         };
         self.scopes.exit_scope();
+
+        // 0.1.3 C-T03 (spec (a)): when the expected context names a
+        // function type, the closure's own return type must match it —
+        // unify the body type against the expected return here, so a
+        // mismatch is reported at the closure rather than surfacing as a
+        // possibly confusing outer diagnostic.
+        if let Some((_, expected_ret)) = expected_func.as_ref()
+            && let Err(e) =
+                Self::unify_arg_ref_aware(expected_ret, &typed_body.ty(), 0, typed_body.span())
+        {
+            self.add_error(e.kind, e.span);
+            return Err(());
+        }
 
         let func_ty = Type::Func(param_types, Box::new(typed_body.ty()));
         Ok(TypedExprHir::Closure {
@@ -5043,15 +5097,9 @@ impl TypeChecker {
             let mut typed_args = Vec::with_capacity(args.len());
             for (i, arg) in args.drain(..).enumerate() {
                 // 0.1.3 C-T03: a closure argument infers its parameter types
-                // from a concrete expected function type. A scheme parameter
-                // still carrying a `Param` placeholder cannot name those
-                // types yet (instantiation happens after argument typing),
-                // so only placeholder-free `Func` parameters flow in.
-                let hint = scheme
-                    .params
-                    .get(i)
-                    .filter(|p| !crate::typeck::mono::contains_placeholder(p))
-                    .and_then(Self::closure_param_hint);
+                // from a concrete expected function type (shared helper:
+                // placeholder-free `Func` parameters only).
+                let hint = Self::call_argument_closure_hint(Some(&scheme), None, i);
                 typed_args.push(self.typeck_expr(arg, hint)?);
             }
             // The resolver only permits a bare generic name in a direct call
@@ -5163,10 +5211,10 @@ impl TypeChecker {
                 let mut typed = Vec::with_capacity(args.len());
                 for (i, arg) in args.into_iter().enumerate() {
                     // 0.1.3 C-T03: flow the callee's expected parameter type
-                    // into a closure argument. Only a `Func` parameter is a
-                    // type-inference hint here; other expected types keep
-                    // the pre-existing argument-typing behavior.
-                    let hint = param_types.get(i).and_then(Self::closure_param_hint);
+                    // into a closure argument (shared helper: only a `Func`
+                    // parameter is a type-inference hint here; other expected
+                    // types keep the pre-existing argument-typing behavior).
+                    let hint = Self::call_argument_closure_hint(None, param_types.get(i), i);
                     typed.push(self.typeck_expr(arg, hint)?);
                 }
                 typed

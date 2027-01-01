@@ -4704,7 +4704,7 @@ func main() {
             panic!()
         };
         let Expr::Closure(c) = &*v.init else { panic!() };
-        assert_eq!(c.params, vec![("x".to_string(), None)]);
+        assert_eq!(c.params, vec![("x".to_string(), None, c.params[0].2)]);
         assert!(matches!(&*c.body, Expr::Add(_, _)));
     }
 
@@ -4717,7 +4717,10 @@ func main() {
         let Expr::Closure(c) = &*v.init else { panic!() };
         assert_eq!(
             c.params,
-            vec![("a".to_string(), None), ("b".to_string(), None)]
+            vec![
+                ("a".to_string(), None, c.params[0].2),
+                ("b".to_string(), None, c.params[1].2)
+            ]
         );
         assert!(matches!(&*c.body, Expr::Add(_, _)));
     }
@@ -4731,7 +4734,11 @@ func main() {
         let Expr::Closure(c) = &*v.init else { panic!() };
         assert_eq!(
             c.params,
-            vec![("x".to_string(), Some(Type::Base(BaseType::Int)))]
+            vec![(
+                "x".to_string(),
+                Some(Type::Base(BaseType::Int)),
+                c.params[0].2
+            )]
         );
     }
 

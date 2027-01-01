@@ -1042,10 +1042,11 @@ impl RewriteCtx<'_> {
                 for cap in captures {
                     cap.ty = self.ty(&cap.ty);
                     // 0.1.3 C-T03: the copy/move verdict is type-dependent and
-                    // is re-decided on the concrete instantiated type. A
-                    // capture already marked Copy (a concrete Copy type or
-                    // an owned global snapshotted by rule) stays Copy.
-                    cap.copy = cap.copy || cap.ty.is_copy();
+                    // is re-decided on the concrete instantiated type through
+                    // the shared `TypedCaptureHir::is_copy_capture` rule: a
+                    // capture already marked Copy stays Copy, and a concrete
+                    // Copy argument type makes it a snapshot.
+                    cap.copy = cap.copy || cap.is_copy_capture(false);
                 }
                 self.expr(body);
                 *ty = self.ty(ty);

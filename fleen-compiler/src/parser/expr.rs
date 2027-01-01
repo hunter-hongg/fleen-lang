@@ -1185,16 +1185,20 @@ impl Parser {
     /// has already checked for the opening `|`.
     fn parse_closure(&mut self, start: Span) -> Result<Expr, ParseError> {
         self.advance(); // consume opening `|`
-        let mut params: Vec<(String, Option<Type>)> = Vec::new();
+        let mut params: Vec<(String, Option<Type>, Span)> = Vec::new();
         if !matches!(self.current_kind(), TokenKind::Pipe) {
             loop {
+                // Record the name token's span before parsing the optional
+                // annotation so `ClosureParamTypeUnknown` can point at the
+                // offending parameter, not the whole closure (0.1.3 C-T03).
+                let name_span = self.current().span;
                 let name = self.parse_ident()?;
                 let ty = if self.matches(&TokenKind::Colon) {
                     Some(self.parse_type()?)
                 } else {
                     None
                 };
-                params.push((name, ty));
+                params.push((name, ty, name_span));
                 if self.matches(&TokenKind::Comma) {
                     if matches!(self.current_kind(), TokenKind::Pipe) {
                         break;

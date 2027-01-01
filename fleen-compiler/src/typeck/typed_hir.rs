@@ -1191,13 +1191,31 @@ pub struct TypedClosureParamHir {
 
 /// One captured free variable of a closure in typed HIR (0.1.3 C-T03, D2):
 /// `copy` is the concrete-type verdict — a `Copy` capture snapshots the
-/// value, a move capture transfers the owned value into the closure.
+/// value, a move capture transfers the owned value into the closure. Owned
+/// globals are read as deep copies and can never be moved out (the 0.0.2 D5
+/// posture), so an owned global is a snapshot even when its type is not
+/// `Copy`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedCaptureHir {
     pub name: String,
     pub binding_id: BindingId,
     pub ty: Type,
     pub copy: bool,
+}
+
+impl TypedCaptureHir {
+    /// The single copy/move rule shared by typeck, monomorphization and the
+    /// ownership walk (0.1.3 C-T03, D2): a capture snapshots when its
+    /// concrete type is `Copy` or the binding is an owned global (deep-copy
+    /// reads by rule); otherwise the owned value moves into the closure.
+    ///
+    /// This is the *pure* verdict from the concrete type — it does not read
+    /// the resolver's tentative `copy` flag, which saw only annotations
+    /// (typeck re-decides against the inferred type). Monomorphization ORs
+    /// the previously decided `copy` in conservatively.
+    pub fn is_copy_capture(&self, is_global: bool) -> bool {
+        self.ty.is_copy() || is_global
+    }
 }
 
 /// A generic call or value suffix in typed HIR (0.1.1 G-T04/D2, G-T07).

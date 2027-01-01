@@ -66,15 +66,27 @@ function parameter still mentions declaration type parameters
 (`func apply<A, B>(f: (A) -> B, x: A)`) is **not** a hint source yet, and
 the schematic `std.arr` higher-order helpers land with C-T07; both leave the
 closure parameter to an explicit annotation (`ClosureParamTypeUnknown`
-otherwise). Capture copy/move is re-decided in typeck from the concrete
-binding type (the resolver's annotation-based flag is tentative) and again
-after monomorphization; an owned local capture becomes moved in the enclosing
-scope (`UseAfterMove`). The frozen-capture rule lives in the ownership
-sub-pass as `MutationOfCaptured`: the frozen set is unioned at `if`,
-`choose`, and `select` joins (sibling branches do not leak freezes into each
-other), and a mutation of a captured `Copy` binding after closure creation is
-rejected. Lowering still rejects the typed closure node with
-`UnsupportedFeature` until C-T04.
+otherwise). When an expected function type exists but its arity differs
+from the closure's, the diagnostic is `ArityMismatch` (not a misleading
+`ClosureParamTypeUnknown`). Capture copy/move is re-decided in typeck from
+the concrete binding type (the resolver's annotation-based flag is
+tentative) and again after monomorphization, through the shared
+`TypedCaptureHir::is_copy_capture` rule; an owned local capture becomes
+moved in the enclosing scope (`UseAfterMove`). The frozen-capture rule
+lives in the ownership sub-pass as `MutationOfCaptured`: the frozen set is
+unioned at `if`, `choose`, and `select` joins (sibling branches do not
+leak freezes into each other) *and across the back edge of `while` / `for`*
+(a closure created in a loop body freezes its captures from the next
+iteration onward, so an in-body mutation of a capture that runs before the
+closure-creating statement is rejected), and a mutation of a captured
+`Copy` binding after closure creation is rejected. D2 freezes captures for
+the **enclosing scope only**: inside the closure body a capture is the
+closure's own local value (moved in or a copy snapshot), so re-binding it
+there is legal; nested closures re-freeze at their own level.
+`MutationOfCaptured` surfaces `captured_span` as a `note:` pointing at the
+closure that froze the binding. Lowering still rejects the typed closure
+node with `UnsupportedFeature` until C-T04 (no slot reservation is emitted
+yet — that lands with the C-T04 desugaring).
 
 ### C-T04 — Lower/codegen path (per D1)
 - [ ] If D1=desugar: lower closure to anonymous struct (capture fields) +

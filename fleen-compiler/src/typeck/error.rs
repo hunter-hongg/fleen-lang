@@ -1352,14 +1352,16 @@ impl TypeckErrorKind {
             }
             TypeckErrorKind::MutationOfCaptured {
                 name,
-                captured_span: _,
+                captured_span,
             } => {
                 write!(
                     f,
                     "cannot mutate `{name}` after it is captured by a closure \
                      — captured values are frozen for the closure's lifetime; \
                      help: mutate it before creating the closure, or pass the \
-                     new value some other way"
+                     new value some other way\n\
+                     note: captured by the closure at the span {}",
+                    captured_span.start
                 )
             }
         }

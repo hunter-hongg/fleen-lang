@@ -1848,7 +1848,7 @@ impl Resolver {
                 // Push a child scope for the closure's parameters.
                 self.scopes.enter_block_scope();
                 let mut params_hir: Vec<ClosureParamHir> = Vec::with_capacity(closure.params.len());
-                for (name, ty) in &closure.params {
+                for (name, ty, param_span) in &closure.params {
                     let binding_id = self.next_binding_id();
                     let hir_id = self.next_hir_id();
                     let binding = Binding {
@@ -1857,7 +1857,7 @@ impl Resolver {
                         mutable: false,
                         builtin: false,
                         ref_param: matches!(ty, Some(Type::Ref(_))),
-                        span: closure.span,
+                        span: *param_span,
                         hir_id,
                         global_name: None,
                         ty: ty.clone(),
@@ -1868,7 +1868,7 @@ impl Resolver {
                         ty: ty.clone(),
                         binding_id,
                         hir_id,
-                        span: closure.span,
+                        span: *param_span,
                     });
                 }
 
@@ -1876,7 +1876,7 @@ impl Resolver {
                 // the closure's own parameters and any binding introduced
                 // inside the body.
                 let mut bound: std::collections::HashSet<String> =
-                    closure.params.iter().map(|(n, _)| n.clone()).collect();
+                    closure.params.iter().map(|(n, _, _)| n.clone()).collect();
                 let mut free: Vec<(String, Span)> = Vec::new();
                 collect_free_vars_expr(&closure.body, &mut bound, &mut free);
 
@@ -4013,7 +4013,7 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
         Expr::Block(b) => collect_free_vars_block(b, bound, out),
         Expr::Closure(c) => {
             let mut cb = bound.clone();
-            for (n, _) in &c.params {
+            for (n, _, _) in &c.params {
                 cb.insert(n.clone());
             }
             collect_free_vars_expr(&c.body, &mut cb, out);

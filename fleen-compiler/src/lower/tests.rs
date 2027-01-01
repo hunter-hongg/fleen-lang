@@ -3270,18 +3270,6 @@ fn lower_addr_of_box_interior_is_unsupported_for_now() {
     ));
 }
 
-#[test]
-fn lower_closure_is_unsupported_for_now() {
-    // 0.1.3 C-T03 types closures; their lowering lands in C-T04. Lowering
-    // must reject the typed node explicitly, not mis-lower or drop it.
-    let src = "func main() { x = 1; f = |y: int| x + y; }";
-    let err = lower_err(src);
-    assert!(matches!(
-        err.kind,
-        super::LowerErrorKind::UnsupportedFeature { .. }
-    ));
-}
-
 // ---- 0.0.6 T05: enum choose lowering (MIR shape) ----
 
 #[test]

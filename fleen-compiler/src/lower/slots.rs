@@ -301,14 +301,10 @@ fn collect_expr(alloc: &mut SlotAlloc, expr: &TypedExprHir) {
         TypedExprHir::ChannelRecv { channel, .. } => collect_expr(alloc, channel),
         TypedExprHir::ChannelSplit { channel, .. } => collect_expr(alloc, channel),
         TypedExprHir::ChannelClose { channel, .. } => collect_expr(alloc, channel),
-        // 0.1.3 C-T03: reserve the closure's parameter slots and walk the
-        // body; the capture slots are the enclosing bindings' own slots.
-        TypedExprHir::Closure { params, body, .. } => {
-            for p in params {
-                alloc.slot_for(p.binding_id);
-            }
-            collect_expr(alloc, body);
-        }
+        // 0.1.3 C-T04: a typed closure is still rejected by lowering
+        // (`UnsupportedFeature`), so no slot reservation happens here yet —
+        // the reservation lands together with the desugaring in C-T04.
+        TypedExprHir::Closure { .. } => {}
         // 0.1.0 board D, D-T05/D-T06: select arm channels and bodies (plus
         // the optional otherwise block) reserve their locals like any other
         // sub-expression.

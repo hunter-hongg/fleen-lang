@@ -859,8 +859,9 @@ pub enum Expr {
     /// Block expression `{ stmts... }`
     Block(Block),
     /// Closure expression `|params| expr` or `|params| { ... }` (0.1.3 C-T01,
-    /// D2). `params` are (name, optional type annotation); `body` is a
-    /// single expression or block. Semantic lowering is added in later cards.
+    /// D2). `params` are (name, optional type annotation, span of the name
+    /// token); `body` is a single expression or block. Semantic lowering is
+    /// added in later cards.
     Closure(ExprClosure),
 }
 
@@ -1010,7 +1011,10 @@ impl InterpPart {
 /// on contextual inference.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprClosure {
-    pub params: Vec<(String, Option<Type>)>,
+    /// Closure parameters: (name, optional type annotation, span of the name
+    /// token). The per-parameter span lets diagnostics point at the offending
+    /// parameter rather than the whole closure (0.1.3 C-T03).
+    pub params: Vec<(String, Option<Type>, Span)>,
     pub body: Box<Expr>,
     pub span: Span,
 }

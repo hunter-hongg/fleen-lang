@@ -92,6 +92,10 @@ struct Cx<'a> {
     /// joins only need to union the sets — an over-approximation is safe
     /// and matches the "may not mutate after the closure is created" rule.
     frozen: HashMap<BindingId, Span>,
+    /// Frozen-capture mutation sites recorded while walking a loop body
+    /// (0.1.3 C-T03 back-edge check): `(binding id, name, mutation span)`.
+    /// Cleared after each loop.
+    mutation_sites: Vec<(BindingId, String, Span)>,
     errors: &'a mut Vec<TypeckError>,
 }
 
@@ -107,6 +111,7 @@ impl<'a> Cx<'a> {
             state: HashMap::new(),
             declared: HashSet::new(),
             frozen: HashMap::new(),
+            mutation_sites: Vec::new(),
             errors,
         }
     }
@@ -216,6 +221,13 @@ impl<'a> Cx<'a> {
         } else {
             None
         };
+        // Mutation sites belong to the enclosing scope's back-edge checks;
+        // a nested function body's sites never leak into them.
+        let saved_sites = if nested {
+            Some(std::mem::take(&mut self.mutation_sites))
+        } else {
+            None
+        };
 
         self.state.clear();
         self.declared.clear();
@@ -234,12 +246,20 @@ impl<'a> Cx<'a> {
         if let Some(frozen) = saved_frozen {
             self.frozen = frozen;
         }
+        if let Some(sites) = saved_sites {
+            self.mutation_sites = sites;
+        }
     }
 
     /// Report `MutationOfCaptured` when `id` was frozen by a closure capture
     /// on this path (0.1.3 C-T03, D2). Returns `true` when the mutation was
     /// rejected so the caller can keep the move-state bookkeeping coherent.
     fn reject_frozen_mutation(&mut self, id: &BindingId, name: &str, span: Span) -> bool {
+        // Record every mutation site of a binding on the current path so a
+        // loop back-edge can re-check it against the post-body frozen set
+        // (0.1.3 C-T03): a mutation that ran before the closure in
+        // iteration 1 runs after it from iteration 2 onward.
+        self.mutation_sites.push((*id, name.to_string(), span));
         if let Some(&captured_span) = self.frozen.get(id) {
             self.errors.push(TypeckError::new(
                 TypeckErrorKind::MutationOfCaptured {
@@ -483,8 +503,19 @@ impl<'a> Cx<'a> {
                 // The iterable is a read (never consumed — D4), and the body
                 // is walked as an ordinary block; loop-variable reads resolve
                 // through `walk_ident` like any other binding.
+                let entry_frozen = self.frozen.clone();
+                // Sites recorded before the loop belong to the enclosing
+                // scope (shared back-edge protocol, 0.1.3 C-T03).
+                let outer_sites = std::mem::take(&mut self.mutation_sites);
                 self.walk_expr(&mut e.iterable, false);
                 self.walk_block(&mut e.body, false);
+                let body_sites = std::mem::take(&mut self.mutation_sites);
+                // 0.1.3 C-T03 (D2): the `for` back edge carries the body's
+                // frozen set forward like the `while` back edge — a closure
+                // created in the body freezes its captures from the next
+                // iteration onward.
+                self.check_loop_back_edge_frozen(&entry_frozen, body_sites);
+                self.mutation_sites.extend(outer_sites);
             }
             TypedExprHir::Choose(e) => self.walk_choose(e),
             TypedExprHir::Select(e) => self.walk_select(e),
@@ -647,13 +678,16 @@ impl<'a> Cx<'a> {
                 self.walk_expr(channel, false);
             }
             // 0.1.3 C-T03 (D2): closure capture. Every captured binding is
-            // frozen for the rest of the enclosing scope (mutation after
+            // frozen for the rest of the *enclosing* scope (mutation after
             // creation is `MutationOfCaptured`); an owned local is moved into
             // the closure (unavailable afterwards — `UseAfterMove`), while a
             // Copy capture or an owned global (read as a deep copy) stays.
-            // The body runs in its own scope where the captures and the
-            // closure's parameters are alive, so moves inside the body never
-            // leak back to the enclosing function's move state.
+            // D2 freezes captures for the enclosing scope only: inside the
+            // body, a capture is the closure's own local value (moved in or
+            // a copy snapshot), so re-binding it there never touches the
+            // enclosing binding and must stay legal. Nested closures
+            // re-freeze a capture at their own level, when the nested
+            // closure is created.
             TypedExprHir::Closure {
                 params,
                 captures,
@@ -664,6 +698,9 @@ impl<'a> Cx<'a> {
                 for cap in captures.iter() {
                     let is_global = self.globals.contains(&cap.binding_id)
                         || self.global_names.contains(&cap.name);
+                    // `cap.copy` already carries typeck's concrete verdict
+                    // (`is_copy_capture`); ORing the global rule keeps it
+                    // sound even when the capture type is opaque.
                     if cap.copy || is_global {
                         self.check_use(&cap.name, &cap.binding_id, *span);
                     } else if self.check_use(&cap.name, &cap.binding_id, *span) {
@@ -675,9 +712,14 @@ impl<'a> Cx<'a> {
                 let saved_state = std::mem::take(&mut self.state);
                 let saved_declared = std::mem::take(&mut self.declared);
                 let saved_frozen = std::mem::take(&mut self.frozen);
+                // D2 freezes captures for the *enclosing* scope only: inside
+                // the body, a capture is the closure's own local value, so
+                // re-binding it there never touches the enclosing binding.
+                // Drop the outer freeze for the body view; nested closures
+                // re-freeze it at their own level.
                 for cap in captures.iter() {
                     self.declared.insert(cap.binding_id);
-                    self.frozen.insert(cap.binding_id, *span);
+                    self.frozen.remove(&cap.binding_id);
                 }
                 for p in params.iter() {
                     self.declared.insert(p.binding_id);
@@ -686,6 +728,10 @@ impl<'a> Cx<'a> {
                 self.state = saved_state;
                 self.declared = saved_declared;
                 self.frozen = saved_frozen;
+                // The body's own mutation sites belong to the body scope;
+                // they never leak into the enclosing scope's back-edge checks
+                // (an enclosing loop records its own sites around the call).
+                let _ = std::mem::take(&mut self.mutation_sites);
             }
             TypedExprHir::Block(b) => self.walk_block(b, true),
             // Field/index assignment (and the 0.1.0 B-T03 map marker) mirror
@@ -998,14 +1044,22 @@ impl<'a> Cx<'a> {
     ///   have run).
     fn walk_while(&mut self, e: &mut TypedExprWhileHir) {
         let entry = self.state.clone();
+        let entry_frozen = self.frozen.clone();
         let guard_uses =
             collect_owned_local_uses(&e.condition, self.globals, self.global_names, &entry);
+
+        // 0.1.3 C-T03 (D2): mutation sites recorded before this loop
+        // (in the enclosing scope) belong to the enclosing scope's checks,
+        // not to this loop's back edge — set them aside and restore them
+        // after the body walk.
+        let outer_sites = std::mem::take(&mut self.mutation_sites);
 
         self.walk_expr(&mut e.condition, false);
         // A while body's tail is discarded (the loop is unit): it is not a
         // producing position.
         self.walk_block(&mut e.body, false);
         let body_exit = self.state.clone();
+        let body_sites = std::mem::take(&mut self.mutation_sites);
 
         // Back-edge check on the guard.
         for (id, name, use_span) in &guard_uses {
@@ -1049,6 +1103,52 @@ impl<'a> Cx<'a> {
                 }
                 // Already decisive (`Moved` from before the loop): keep it.
                 Some(MoveState::Moved { .. }) | Some(MoveState::Alive) => {}
+            }
+        }
+
+        // 0.1.3 C-T03 (D2): frozen-capture back-edge merge. The loop's
+        // frozen set is monotone, so from iteration 2 onward the body runs
+        // under the union of the entry and body-exit frozen sets. A
+        // mutation in the body that ran *before* the closure-creating
+        // statement in iteration 1 therefore runs *after* the capture is
+        // frozen on every later iteration — report it once.
+        self.check_loop_back_edge_frozen(&entry_frozen, body_sites);
+
+        // Sites recorded before the loop keep awaiting their own scope's
+        // check (an enclosing loop's back edge, or the enclosing function's
+        // linear walk).
+        self.mutation_sites.extend(outer_sites);
+    }
+
+    /// Shared back-edge frozen check for loop bodies (0.1.3 C-T03, D2),
+    /// used by both `while` and `for`: every mutation site recorded while
+    /// the condition and body were walked is re-checked against the
+    /// post-body frozen set (which the in-place walk has already merged
+    /// monotonically into `self.frozen`). A binding frozen only *inside*
+    /// the body (a closure created there) is frozen from the next
+    /// iteration onward, so a mutation of it is reported once at the site
+    /// — unless the first walk already reported the same site (a closure
+    /// earlier in program order).
+    fn check_loop_back_edge_frozen(
+        &mut self,
+        entry_frozen: &HashMap<BindingId, Span>,
+        sites: Vec<(BindingId, String, Span)>,
+    ) {
+        for (id, name, span) in sites {
+            if self.frozen.contains_key(&id)
+                && !entry_frozen.contains_key(&id)
+                && !self.errors.iter().any(|e| {
+                    matches!(&e.kind, TypeckErrorKind::MutationOfCaptured { .. }) && e.span == span
+                })
+            {
+                let captured_span = self.frozen[&id];
+                self.errors.push(TypeckError::new(
+                    TypeckErrorKind::MutationOfCaptured {
+                        name,
+                        captured_span,
+                    },
+                    span,
+                ));
             }
         }
     }

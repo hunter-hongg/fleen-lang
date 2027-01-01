@@ -6327,11 +6327,9 @@ fn closure_param_types_inferred_from_call_argument() {
 fn closure_return_type_mismatch_against_expected() {
     let errs = compile_err("f: (int) -> string = |x| x + 1;");
     assert!(
-        errs.iter().any(|e| matches!(
-            e.kind,
-            TypeckErrorKind::TypeMismatch { .. } | TypeckErrorKind::ArgTypeMismatch { .. }
-        )),
-        "expected a type mismatch, got {errs:?}"
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::ArgTypeMismatch { .. })),
+        "expected ArgTypeMismatch, got {errs:?}"
     );
 }
 
@@ -6460,4 +6458,126 @@ fn closure_capture_of_owned_parameter_then_use_is_error() {
             .any(|e| matches!(e.kind, TypeckErrorKind::UseAfterMove { .. })),
         "expected UseAfterMove, got {errs:?}"
     );
+}
+
+// ---- 0.1.3 C-T03 review fixes ----
+
+/// Closure parameter types flow from the enclosing function's *return* type
+/// (an expected `Func` type reaching the branch/literal tail), not just from
+/// a binding or call-argument annotation.
+#[test]
+fn closure_param_types_inferred_from_function_return_type() {
+    let src = "func main() { f: (int) -> int = |x| x + 1; }";
+    let hir = compile_ok(src);
+    let TypedExprHir::Closure { params, ty, .. } = main_var_init(&hir, "f") else {
+        panic!("expected closure for f");
+    };
+    assert_eq!(params[0].ty, Type::Int);
+    assert_eq!(ty, Type::Func(vec![Type::Int], Box::new(Type::Int)));
+}
+
+/// A closure bound to a struct field of function type infers its parameter
+/// types from the field type.
+#[test]
+fn closure_param_types_inferred_from_struct_field() {
+    let src = "struct P { f: (int) -> int }\nfunc main() { p = P { f: |x| x + 1 }; }";
+    let hir = compile_ok(src);
+    let main = hir
+        .items
+        .iter()
+        .find_map(|item| match item {
+            TypedHirItem::Decl(TypedDeclHir::Func(f)) if f.name == "main" => Some(f),
+            _ => None,
+        })
+        .expect("expected main");
+    let TypedFuncBodyHir::Block(body) = &main.body else {
+        panic!("expected block body");
+    };
+    let TypedStmtHir::Decl(TypedDeclHir::Var(v)) = &body.stmts[0] else {
+        panic!("expected binding");
+    };
+    let TypedExprHir::StructLit { inits, .. } = v.init.as_ref() else {
+        panic!("expected struct literal");
+    };
+    let TypedExprHir::Closure { params, .. } = &inits[0].1 else {
+        panic!("expected closure field init");
+    };
+    assert_eq!(params[0].ty, Type::Int);
+}
+
+/// When the expected function type's arity differs from the closure's, an
+/// unannotated parameter reports `ArityMismatch`, not a misleading
+/// `ClosureParamTypeUnknown`.
+#[test]
+fn closure_arity_mismatch_against_expected_is_arity_error() {
+    let errs = compile_err("f: (int, int) -> int = |x| x + 1;");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::ArityMismatch { .. })),
+        "expected ArityMismatch, got {errs:?}"
+    );
+}
+
+/// D2 freezes captures for the enclosing scope only: a closure may rebind
+/// its own captured local inside its body — that never touches the
+/// enclosing binding.
+#[test]
+fn closure_body_may_rebind_its_own_capture() {
+    compile_ok("func main() {\n    x = 0;\n    f = |y: int| { x = 2; x + y };\n    x = 1;\n}");
+}
+
+/// Back edge of a `while`: a closure created in the body freezes its
+/// captures from the next iteration, so an in-body mutation that ran
+/// *before* the closure-creating statement is rejected.
+#[test]
+fn closure_frozen_capture_back_edge_in_while_body_is_error() {
+    let errs = compile_err(
+        "func main() {\n    x = 0;\n    s = \"hi\";\n    while false {\n        x = 1;\n        f = |y: int| s;\n        s = \"bye\";\n    }\n}",
+    );
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::MutationOfCaptured { .. })),
+        "expected MutationOfCaptured, got {errs:?}"
+    );
+}
+
+/// The same back-edge rule holds for `for`: an in-body mutation of a
+/// binding the body's own closure froze is rejected.
+#[test]
+fn closure_frozen_capture_back_edge_in_for_body_is_error() {
+    let src = "func main() {\n    x = 0;\n    s = \"hi\";\n    for i in range_from(0, 2) {\n        x = 1;\n        f = |y: int| s;\n        s = \"bye\";\n    }\n}";
+    let errs = compile_err(src);
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::MutationOfCaptured { .. })),
+        "expected MutationOfCaptured, got {errs:?}"
+    );
+}
+
+/// A `move` of a captured owned binding after closure creation reports
+/// `UseAfterMove` (the value is already unavailable; the mutation attempt
+/// is the move itself).
+#[test]
+fn closure_move_of_captured_value_after_creation_is_error() {
+    let errs =
+        compile_err("func main() {\n    s = \"hi\";\n    g = |y: int| s;\n    t = move s;\n}");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::UseAfterMove { .. })),
+        "expected UseAfterMove, got {errs:?}"
+    );
+}
+
+/// A captured global is an owned snapshot even when its type is not
+/// `Copy` (the shared `TypedCaptureHir::is_copy_capture` rule).
+#[test]
+fn closure_capture_of_owned_global_is_copy_snapshot() {
+    let src = "s = \"hi\";\nfunc main() {\n    g = |y: int| s;\n}";
+    let hir = compile_ok(src);
+    let TypedExprHir::Closure { captures, .. } = main_var_init(&hir, "g") else {
+        panic!("expected closure for g");
+    };
+    assert_eq!(captures.len(), 1);
+    assert_eq!(captures[0].name, "s");
+    assert!(captures[0].copy, "owned global capture must be a snapshot");
 }
