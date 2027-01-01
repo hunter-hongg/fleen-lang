@@ -6227,3 +6227,237 @@ func main() {
         errs
     );
 }
+
+// ---- 0.1.3 C-T03: closure typing + frozen-capture check ----
+
+/// Find the closure expression of a top-level annotated binding `name`.
+fn top_level_var_init_closure(source: &str, name: &str) -> TypedExprHir {
+    let hir = compile_ok(source);
+    let init = hir
+        .items
+        .iter()
+        .find_map(|item| match item {
+            TypedHirItem::Decl(TypedDeclHir::Var(v)) if v.name == name => Some(v.init.as_ref()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("expected top-level binding `{name}`: {hir:?}"));
+    init.clone()
+}
+
+/// Find the initializer of the named local binding in `main`'s body.
+fn main_var_init(hir: &TypedHir, name: &str) -> TypedExprHir {
+    let main = hir
+        .items
+        .iter()
+        .find_map(|item| match item {
+            TypedHirItem::Decl(TypedDeclHir::Func(f)) if f.name == "main" => Some(f),
+            _ => None,
+        })
+        .expect("expected a `main` function");
+    let TypedFuncBodyHir::Block(body) = &main.body else {
+        panic!("expected a block body for main: {:?}", main.body);
+    };
+    for stmt in &body.stmts {
+        if let TypedStmtHir::Decl(TypedDeclHir::Var(v)) = stmt
+            && v.name == name
+        {
+            return (*v.init).clone();
+        }
+    }
+    panic!("expected local binding `{name}` in main: {body:?}");
+}
+
+#[test]
+fn closure_param_types_inferred_from_binding_annotation() {
+    let init = top_level_var_init_closure("f: (int) -> int = |x| x + 1;", "f");
+    let TypedExprHir::Closure {
+        params, ty, body, ..
+    } = &init
+    else {
+        panic!("expected closure init: {init:?}");
+    };
+    assert_eq!(params.len(), 1);
+    assert_eq!(params[0].ty, Type::Int);
+    assert_eq!(body.ty(), Type::Int);
+    assert_eq!(*ty, Type::Func(vec![Type::Int], Box::new(Type::Int)));
+}
+
+#[test]
+fn closure_unannotated_params_without_context_is_error() {
+    let errs = compile_err("f = |x| x + 1;");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::ClosureParamTypeUnknown { .. })),
+        "expected ClosureParamTypeUnknown, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_annotated_params_need_no_context() {
+    let init = top_level_var_init_closure("f = |x: int| x + 1;", "f");
+    assert_eq!(init.ty(), Type::Func(vec![Type::Int], Box::new(Type::Int)));
+}
+
+#[test]
+fn closure_param_types_inferred_from_call_argument() {
+    let src = "func apply(f: (int) -> int): int = f(1);\nfunc main(): int = apply(|x| x + 1);";
+    let hir = compile_ok(src);
+    let main = hir
+        .items
+        .iter()
+        .find_map(|item| match item {
+            TypedHirItem::Decl(TypedDeclHir::Func(f)) if f.name == "main" => Some(f),
+            _ => None,
+        })
+        .expect("expected main");
+    let TypedFuncBodyHir::SingleExpr(call) = &main.body else {
+        panic!("expected single-expression main: {:?}", main.body);
+    };
+    let TypedExprHir::Call { args, .. } = call.as_ref() else {
+        panic!("expected call: {call:?}");
+    };
+    let TypedExprHir::Closure { params, ty, .. } = &args[0] else {
+        panic!("expected closure argument: {:?}", args[0]);
+    };
+    assert_eq!(params[0].ty, Type::Int);
+    assert_eq!(*ty, Type::Func(vec![Type::Int], Box::new(Type::Int)));
+}
+
+#[test]
+fn closure_return_type_mismatch_against_expected() {
+    let errs = compile_err("f: (int) -> string = |x| x + 1;");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            TypeckErrorKind::TypeMismatch { .. } | TypeckErrorKind::ArgTypeMismatch { .. }
+        )),
+        "expected a type mismatch, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_capture_kind_follows_concrete_type() {
+    let hir = compile_ok(
+        "func main() {\n    x = 1;\n    s = \"hi\";\n    f = |y: int| x;\n    g = |y: int| s;\n}",
+    );
+    let TypedExprHir::Closure { captures, .. } = main_var_init(&hir, "f") else {
+        panic!("expected closure for f");
+    };
+    assert_eq!(captures.len(), 1);
+    assert_eq!(captures[0].name, "x");
+    assert!(captures[0].copy, "int capture must be a Copy snapshot");
+
+    let TypedExprHir::Closure { captures, .. } = main_var_init(&hir, "g") else {
+        panic!("expected closure for g");
+    };
+    assert_eq!(captures.len(), 1);
+    assert_eq!(captures[0].name, "s");
+    assert!(!captures[0].copy, "string capture must move");
+}
+
+#[test]
+fn closure_move_capture_makes_owned_value_unavailable() {
+    let errs =
+        compile_err("func main() {\n    s = \"hi\";\n    g = |y: int| s;\n    t = clone s;\n}");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::UseAfterMove { .. })),
+        "expected UseAfterMove, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_mutate_captured_copy_after_creation_is_error() {
+    let errs = compile_err("func main() {\n    x = 0;\n    f = |y: int| x + y;\n    x = 1;\n}");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::MutationOfCaptured { .. })),
+        "expected MutationOfCaptured, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_mutate_owned_capture_after_creation_is_error() {
+    let errs =
+        compile_err("func main() {\n    s = \"hi\";\n    f = |y: int| s;\n    s = \"bye\";\n}");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::MutationOfCaptured { .. })),
+        "expected MutationOfCaptured, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_mutation_before_creation_is_allowed() {
+    compile_ok("func main() {\n    x = 0;\n    x = 1;\n    f = |y: int| x + y;\n}");
+}
+
+#[test]
+fn closure_mutation_of_captured_binding_inside_choose_arm_is_error() {
+    let errs = compile_err(
+        "struct P { x: int }\nfunc main() {\n    p = P { x: 0 };\n    f = |y: int| p.x + y;\n    choose 1 {\n        when 0 { }\n        otherwise { p.x = 1; }\n    };\n}",
+    );
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::MutationOfCaptured { .. })),
+        "expected MutationOfCaptured, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_created_in_choose_arm_freezes_capture_after_choose() {
+    let errs = compile_err(
+        "func main() {\n    x = 0;\n    choose 1 {\n        when 0 { }\n        otherwise { f = |y: int| x + y; }\n    };\n    x = 1;\n}",
+    );
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::MutationOfCaptured { .. })),
+        "expected MutationOfCaptured, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_freeze_does_not_leak_between_if_branches() {
+    // The closure is created in `then`; the `else` branch runs on the other
+    // path, so its mutation of `x` must stay legal (no sibling leak).
+    compile_ok(
+        "func main() {\n    x = 0;\n    if true { f = |y: int| x + y; } else { while false { x = 1; } };\n}",
+    );
+    compile_ok(
+        "func main() {\n    x = 0;\n    if true { while false { x = 1; } } else { f = |y: int| x + y; };\n}",
+    );
+}
+
+#[test]
+fn closure_created_in_if_branch_freezes_capture_after_if() {
+    let errs = compile_err(
+        "func main() {\n    x = 0;\n    if true { f = |y: int| x + y; } else { };\n    x = 1;\n}",
+    );
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::MutationOfCaptured { .. })),
+        "expected MutationOfCaptured, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_mutation_of_captured_binding_inside_select_arm_is_error() {
+    let errs = compile_err(
+        "struct P { x: int }\nfunc main() {\n    ch = channel<int>(1);\n    p = P { x: 0 };\n    f = |y: int| p.x + y;\n    select {\n        when ch { }\n        otherwise { p.x = 1; }\n    };\n}",
+    );
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::MutationOfCaptured { .. })),
+        "expected MutationOfCaptured, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_capture_of_owned_parameter_then_use_is_error() {
+    let errs = compile_err("func f(s: string) {\n    g = |y: int| s;\n    t = clone s;\n}");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::UseAfterMove { .. })),
+        "expected UseAfterMove, got {errs:?}"
+    );
+}

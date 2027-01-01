@@ -516,6 +516,22 @@ impl<'a, V: Visit> Walker<'a, V> {
             }
             TypedExprHir::ChannelSplit { channel, .. }
             | TypedExprHir::ChannelClose { channel, .. } => self.expr(channel),
+            TypedExprHir::Closure {
+                params,
+                captures,
+                body,
+                ty,
+                ..
+            } => {
+                for p in params {
+                    self.ty(&p.ty);
+                }
+                for cap in captures {
+                    self.ty(&cap.ty);
+                }
+                self.expr(body);
+                self.ty(ty);
+            }
         }
     }
 }
@@ -1013,6 +1029,27 @@ impl RewriteCtx<'_> {
             }
             TypedExprHir::ChannelSplit { channel, .. }
             | TypedExprHir::ChannelClose { channel, .. } => self.expr(channel),
+            TypedExprHir::Closure {
+                params,
+                captures,
+                body,
+                ty,
+                ..
+            } => {
+                for p in params {
+                    p.ty = self.ty(&p.ty);
+                }
+                for cap in captures {
+                    cap.ty = self.ty(&cap.ty);
+                    // 0.1.3 C-T03: the copy/move verdict is type-dependent and
+                    // is re-decided on the concrete instantiated type. A
+                    // capture already marked Copy (a concrete Copy type or
+                    // an owned global snapshotted by rule) stays Copy.
+                    cap.copy = cap.copy || cap.ty.is_copy();
+                }
+                self.expr(body);
+                *ty = self.ty(ty);
+            }
         }
     }
 }

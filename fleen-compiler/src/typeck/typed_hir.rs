@@ -1163,6 +1163,41 @@ pub enum TypedExprHir {
         payload_is_unit: bool,
         span: Span,
     },
+    /// Closure expression `|params| body` (0.1.3 C-T03, D2). `params` carry
+    /// the resolved parameter types (annotation or inferred from the expected
+    /// function type); `captures` are the free variables snapshotted by the
+    /// closure, with `copy` decided against the concrete type (`is_copy`).
+    /// `ty` is `Func(param_tys, body_ty)`. Lowering lands in C-T04.
+    Closure {
+        params: Vec<TypedClosureParamHir>,
+        captures: Vec<TypedCaptureHir>,
+        body: Box<TypedExprHir>,
+        ty: Type,
+        span: Span,
+    },
+}
+
+/// One typed closure parameter (0.1.3 C-T03): the resolver's binding IDs are
+/// kept so body identifier uses, typeck binding types, and lowering slots
+/// all agree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypedClosureParamHir {
+    pub name: String,
+    pub ty: Type,
+    pub binding_id: BindingId,
+    pub hir_id: HirId,
+    pub span: Span,
+}
+
+/// One captured free variable of a closure in typed HIR (0.1.3 C-T03, D2):
+/// `copy` is the concrete-type verdict — a `Copy` capture snapshots the
+/// value, a move capture transfers the owned value into the closure.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypedCaptureHir {
+    pub name: String,
+    pub binding_id: BindingId,
+    pub ty: Type,
+    pub copy: bool,
 }
 
 /// A generic call or value suffix in typed HIR (0.1.1 G-T04/D2, G-T07).
@@ -1252,6 +1287,7 @@ impl TypedExprHir {
             TypedExprHir::ChannelSplit { channel, .. } => channel.ty(),
             TypedExprHir::ChannelClose { .. } => Type::Unit,
             TypedExprHir::GenericArgs(g) => g.ty.clone(),
+            TypedExprHir::Closure { ty, .. } => ty.clone(),
         }
     }
 
@@ -1313,6 +1349,7 @@ impl TypedExprHir {
             | TypedExprHir::ChannelClose { span, .. } => *span,
             TypedExprHir::Block(b) => b.span,
             TypedExprHir::GenericArgs(g) => g.span,
+            TypedExprHir::Closure { span, .. } => *span,
         }
     }
 }

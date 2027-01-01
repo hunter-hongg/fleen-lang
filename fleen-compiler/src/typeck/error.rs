@@ -443,6 +443,17 @@ pub enum TypeckErrorKind {
     /// bodies are statement blocks whose own value is discarded; the select
     /// itself yields the `int` tag (D36 §3).
     SelectArmTypeMismatch { found: Type },
+    // ---- 0.1.3 C-T03: closure family (D2) ----
+    /// A closure parameter carries no type annotation and no expected
+    /// function type flows into the closure, so its type is unknown. The
+    /// fix is an annotation (`|x: int| …`) or a context that names the
+    /// function type (binding annotation, function parameter, return type).
+    ClosureParamTypeUnknown { param: String },
+    /// Mutation of a binding after a closure captured it (the D2
+    /// frozen-capture rule): captured values are a snapshot, so the
+    /// enclosing scope may not mutate the binding afterwards. `captured_span`
+    /// is the closure expression that froze it.
+    MutationOfCaptured { name: String, captured_span: Span },
 }
 
 impl TypeckErrorKind {
@@ -1329,6 +1340,26 @@ impl TypeckErrorKind {
                     "select arm body must have type `unit`, found `{}` — arm \
                      bodies are statement blocks whose value is discarded",
                     found.name_with(curry)
+                )
+            }
+            TypeckErrorKind::ClosureParamTypeUnknown { param } => {
+                write!(
+                    f,
+                    "closure parameter `{param}` has no type — annotate it \
+                     (`|{param}: T| …`) or give the closure an expected \
+                     function type"
+                )
+            }
+            TypeckErrorKind::MutationOfCaptured {
+                name,
+                captured_span: _,
+            } => {
+                write!(
+                    f,
+                    "cannot mutate `{name}` after it is captured by a closure \
+                     — captured values are frozen for the closure's lifetime; \
+                     help: mutate it before creating the closure, or pass the \
+                     new value some other way"
                 )
             }
         }

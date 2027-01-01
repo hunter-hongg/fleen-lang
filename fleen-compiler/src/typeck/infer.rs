@@ -10,12 +10,13 @@ use crate::resolver::scope::{Binding, BindingKind, ScopeStack};
 use crate::typeck::builtins::{BuiltinParam, collect_bindings, contains_unbound_var, find_builtin};
 use crate::typeck::error::{TypeckError, TypeckErrorKind};
 use crate::typeck::typed_hir::{
-    Access, EnumId, EnumInfo, StructId, StructInfo, Type, TypedBlockHir, TypedChooseArmHir,
-    TypedConstDeclHir, TypedDeclHir, TypedEnumDef, TypedEnumVariantDef, TypedExprChooseHir,
-    TypedExprForHir, TypedExprGenericArgsHir, TypedExprHir, TypedExprIfHir, TypedExprSelectHir,
-    TypedExprWhileHir, TypedFuncBodyHir, TypedFuncDeclHir, TypedHir, TypedHirItem, TypedInterpPart,
-    TypedParamHir, TypedPatternHir, TypedSelectArmHir, TypedStmtHir, TypedStructDef,
-    TypedVarBindingHir, substitute_params, visit_params,
+    Access, EnumId, EnumInfo, StructId, StructInfo, Type, TypedBlockHir, TypedCaptureHir,
+    TypedChooseArmHir, TypedClosureParamHir, TypedConstDeclHir, TypedDeclHir, TypedEnumDef,
+    TypedEnumVariantDef, TypedExprChooseHir, TypedExprForHir, TypedExprGenericArgsHir,
+    TypedExprHir, TypedExprIfHir, TypedExprSelectHir, TypedExprWhileHir, TypedFuncBodyHir,
+    TypedFuncDeclHir, TypedHir, TypedHirItem, TypedInterpPart, TypedParamHir, TypedPatternHir,
+    TypedSelectArmHir, TypedStmtHir, TypedStructDef, TypedVarBindingHir, substitute_params,
+    visit_params,
 };
 use crate::typeck::unify::{as_func_type, as_result_type, unify, unify_arg, unify_assign};
 use std::collections::{HashMap, HashSet};
@@ -3410,16 +3411,161 @@ impl TypeChecker {
                 let typed_block = self.typeck_block(&block, expected)?;
                 Ok(TypedExprHir::Block(typed_block))
             }
-            ExprHir::Closure { span, .. } => {
-                self.add_error(
-                    TypeckErrorKind::InternalError {
-                        message: "closure type checking is not implemented yet (0.1.3 C-T03)".to_string(),
-                    },
-                    span,
-                );
-                Err(())
-            }
+            ExprHir::Closure {
+                params,
+                captures,
+                body,
+                span,
+            } => self.typeck_closure(params, captures, *body, span, expected),
         }
+    }
+
+    /// 0.1.3 C-T03: a callee's expected parameter type is a closure-typing
+    /// hint only when it names a function type; any other expected type
+    /// keeps the pre-existing argument-typing behavior.
+    fn closure_param_hint(ty: &Type) -> Option<&Type> {
+        matches!(ty, Type::Func(..)).then_some(ty)
+    }
+
+    /// Type check a closure expression `|params| body` (0.1.3 C-T03, D2).
+    ///
+    /// *Parameter types* come from the annotation when present, otherwise
+    /// from an expected `Func` type (the enclosing binding annotation, a
+    /// function return type, a struct field, or a function-call argument).
+    /// An unannotated parameter with no expected function type is
+    /// [`TypeckErrorKind::ClosureParamTypeUnknown`].
+    ///
+    /// *Capture verdicts* are recomputed against the concrete binding type
+    /// (`Type::is_copy`): a Copy free variable is snapshotted, an owned one
+    /// is captured by move. The resolver's tentative classification is not
+    /// consulted — it only saw annotations, while typeck knows the inferred
+    /// types. The frozen/move-capture ownership checks run in the ownership
+    /// pass (`ownership.rs`) on the typed node.
+    ///
+    /// *The body* is typed with the expected return type as a hint; the
+    /// closure's type is `Func(param_tys, body_ty)` and the caller's
+    /// unification checks the expected return type.
+    fn typeck_closure(
+        &mut self,
+        params: Vec<ClosureParamHir>,
+        captures: Vec<Capture>,
+        body: ExprHir,
+        span: Span,
+        expected: Option<&Type>,
+    ) -> Result<TypedExprHir, ()> {
+        let expected_func: Option<(Vec<Type>, Type)> = match expected {
+            Some(Type::Func(ps, ret)) => Some((ps.clone(), (**ret).clone())),
+            _ => None,
+        };
+
+        // Parameter types: annotation first, then the expected signature
+        // (only when the arity matches — otherwise the closure's own arity
+        // is what is wrong, and the ordinary call/binding unification
+        // reports the mismatch once every parameter is typed).
+        let mut param_types: Vec<Type> = Vec::with_capacity(params.len());
+        for (i, p) in params.iter().enumerate() {
+            let ty = match &p.ty {
+                Some(ann) => self.convert_type(ann, p.span),
+                None if expected_func
+                    .as_ref()
+                    .is_some_and(|(ps, _)| ps.len() == params.len()) =>
+                {
+                    match expected_func.as_ref().and_then(|(ps, _)| ps.get(i)) {
+                        Some(ty) => ty.clone(),
+                        // The arity check above makes this unreachable; keep
+                        // the diagnostic total instead of panicking.
+                        None => {
+                            self.add_error(
+                                TypeckErrorKind::ClosureParamTypeUnknown {
+                                    param: p.name.clone(),
+                                },
+                                p.span,
+                            );
+                            return Err(());
+                        }
+                    }
+                }
+                None => {
+                    self.add_error(
+                        TypeckErrorKind::ClosureParamTypeUnknown {
+                            param: p.name.clone(),
+                        },
+                        p.span,
+                    );
+                    return Err(());
+                }
+            };
+            param_types.push(ty);
+        }
+
+        // Capture types and concrete copy/move verdicts.
+        let mut typed_captures: Vec<TypedCaptureHir> = Vec::with_capacity(captures.len());
+        for cap in captures {
+            let ty = match self.binding_types.get(&cap.binding_id) {
+                Some(ty) => ty.clone(),
+                None => self.lookup_type(&cap.name, span)?,
+            };
+            // Owned globals are read as deep copies and can never be moved
+            // out (the 0.0.2 D5 posture), so a captured global is a snapshot
+            // even when its type is not `Copy`.
+            let is_global = self.global_ids.contains(&cap.binding_id)
+                || self.global_types.contains_key(&cap.name);
+            let copy = ty.is_copy() || is_global;
+            typed_captures.push(TypedCaptureHir {
+                name: cap.name,
+                binding_id: cap.binding_id,
+                ty,
+                copy,
+            });
+        }
+
+        // Enter the closure's parameter scope and bind each resolved
+        // parameter to its type under the resolver's binding ID.
+        self.scopes.enter_block_scope();
+        let mut typed_params: Vec<TypedClosureParamHir> = Vec::with_capacity(params.len());
+        for (p, ty) in params.into_iter().zip(param_types.iter()) {
+            let _ = self.scopes.declare(
+                p.name.clone(),
+                Binding {
+                    id: p.binding_id,
+                    kind: BindingKind::Parameter,
+                    mutable: false,
+                    builtin: false,
+                    ref_param: matches!(ty, Type::Ref(_)),
+                    span: p.span,
+                    hir_id: p.hir_id,
+                    global_name: None,
+                    ty: None,
+                },
+            );
+            self.binding_types.insert(p.binding_id, ty.clone());
+            typed_params.push(TypedClosureParamHir {
+                name: p.name,
+                ty: ty.clone(),
+                binding_id: p.binding_id,
+                hir_id: p.hir_id,
+                span: p.span,
+            });
+        }
+
+        let expected_ret = expected_func.as_ref().map(|(_, r)| r);
+        let typed_body = match self.typeck_expr(body, expected_ret) {
+            Ok(b) => b,
+            Err(e) => {
+                self.scopes.exit_scope();
+                return Err(e);
+            }
+        };
+        self.scopes.exit_scope();
+
+        let func_ty = Type::Func(param_types, Box::new(typed_body.ty()));
+        Ok(TypedExprHir::Closure {
+            params: typed_params,
+            captures: typed_captures,
+            body: Box::new(typed_body),
+            ty: func_ty,
+            span,
+        })
     }
 
     /// Type check an if expression.
@@ -4895,8 +5041,18 @@ impl TypeChecker {
         if let Some(scheme_name) = generic_name {
             let scheme = self.func_schemes[&scheme_name].clone();
             let mut typed_args = Vec::with_capacity(args.len());
-            for arg in args.drain(..) {
-                typed_args.push(self.typeck_expr(arg, None)?);
+            for (i, arg) in args.drain(..).enumerate() {
+                // 0.1.3 C-T03: a closure argument infers its parameter types
+                // from a concrete expected function type. A scheme parameter
+                // still carrying a `Param` placeholder cannot name those
+                // types yet (instantiation happens after argument typing),
+                // so only placeholder-free `Func` parameters flow in.
+                let hint = scheme
+                    .params
+                    .get(i)
+                    .filter(|p| !crate::typeck::mono::contains_placeholder(p))
+                    .and_then(Self::closure_param_hint);
+                typed_args.push(self.typeck_expr(arg, hint)?);
             }
             // The resolver only permits a bare generic name in a direct call
             // callee or a `GenericArgs` base, and `generic_name` above only
@@ -5005,8 +5161,13 @@ impl TypeChecker {
             Some(typed) => typed,
             None => {
                 let mut typed = Vec::with_capacity(args.len());
-                for arg in args {
-                    typed.push(self.typeck_expr(arg, None)?);
+                for (i, arg) in args.into_iter().enumerate() {
+                    // 0.1.3 C-T03: flow the callee's expected parameter type
+                    // into a closure argument. Only a `Func` parameter is a
+                    // type-inference hint here; other expected types keep
+                    // the pre-existing argument-typing behavior.
+                    let hint = param_types.get(i).and_then(Self::closure_param_hint);
+                    typed.push(self.typeck_expr(arg, hint)?);
                 }
                 typed
             }

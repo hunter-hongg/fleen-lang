@@ -484,7 +484,10 @@ impl fmt::Display for ResolveErrorKind {
                 )
             }
             ResolveErrorKind::UnknownCapture { name } => {
-                write!(f, "closure captures unknown binding `{name}` — declare it in the enclosing scope before the closure")
+                write!(
+                    f,
+                    "closure captures unknown binding `{name}` — declare it in the enclosing scope before the closure"
+                )
             }
         }
     }

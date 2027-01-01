@@ -85,6 +85,13 @@ struct Cx<'a> {
     /// (resets a live binding, errors on a moved one), first declaration =
     /// fresh binding.
     declared: HashSet<BindingId>,
+    /// Bindings frozen by a closure capture on the current path (0.1.3
+    /// C-T03, D2): binding ID → span of the closure that captured it.
+    /// Mutating a frozen binding afterwards is `MutationOfCaptured`.
+    /// Freezing is monotone on a path (it is never unfrozen), so branch
+    /// joins only need to union the sets — an over-approximation is safe
+    /// and matches the "may not mutate after the closure is created" rule.
+    frozen: HashMap<BindingId, Span>,
     errors: &'a mut Vec<TypeckError>,
 }
 
@@ -99,6 +106,7 @@ impl<'a> Cx<'a> {
             global_names,
             state: HashMap::new(),
             declared: HashSet::new(),
+            frozen: HashMap::new(),
             errors,
         }
     }
@@ -203,6 +211,11 @@ impl<'a> Cx<'a> {
         } else {
             None
         };
+        let saved_frozen = if nested {
+            Some(std::mem::take(&mut self.frozen))
+        } else {
+            None
+        };
 
         self.state.clear();
         self.declared.clear();
@@ -218,6 +231,26 @@ impl<'a> Cx<'a> {
             self.state = state;
             self.declared = declared;
         }
+        if let Some(frozen) = saved_frozen {
+            self.frozen = frozen;
+        }
+    }
+
+    /// Report `MutationOfCaptured` when `id` was frozen by a closure capture
+    /// on this path (0.1.3 C-T03, D2). Returns `true` when the mutation was
+    /// rejected so the caller can keep the move-state bookkeeping coherent.
+    fn reject_frozen_mutation(&mut self, id: &BindingId, name: &str, span: Span) -> bool {
+        if let Some(&captured_span) = self.frozen.get(id) {
+            self.errors.push(TypeckError::new(
+                TypeckErrorKind::MutationOfCaptured {
+                    name: name.to_string(),
+                    captured_span,
+                },
+                span,
+            ));
+            return true;
+        }
+        false
     }
 
     /// Walk a block: statements read-only, the tail expression is
@@ -289,7 +322,13 @@ impl<'a> Cx<'a> {
     /// "undefined" — the binding still exists, its slot is just empty).
     fn walk_var_binding(&mut self, v: &mut TypedVarBindingHir) {
         self.walk_expr(&mut v.init, false);
-        if self.declared.contains(&v.binding_id)
+        // 0.1.3 C-T03 (D2): a statement-level `x = …` on an existing local
+        // is represented as a re-binding (`Decl(Var)` with the same binding
+        // ID), so the frozen-capture check applies here too — not only on
+        // the expression-level `Assign` node.
+        let frozen = self.reject_frozen_mutation(&v.binding_id, &v.name, v.span);
+        if !frozen
+            && self.declared.contains(&v.binding_id)
             && matches!(
                 self.current(&v.binding_id),
                 MoveState::Moved { .. } | MoveState::MaybeMoved { .. }
@@ -363,7 +402,16 @@ impl<'a> Cx<'a> {
                 }
             }
             // The pointee is replaced and consumed; the box is untouched.
-            TypedExprHir::AssignDeref { rhs, .. } => self.walk_expr(rhs, true),
+            TypedExprHir::AssignDeref {
+                name,
+                binding_id,
+                rhs,
+                span,
+                ..
+            } => {
+                self.walk_expr(rhs, true);
+                self.reject_frozen_mutation(binding_id, name, *span);
+            }
             // Reading through a pointer does not move it: the pointer
             // binding stays in its slot (mirror of the `deref` arm; a ptr
             // is an owned handle, so the load must stay a plain copy).
@@ -393,7 +441,16 @@ impl<'a> Cx<'a> {
             // to point at). The index of `addr a[i]` is an ordinary read.
             TypedExprHir::Addr { place, .. } => self.walk_addr_place(place),
             // The pointee is replaced and consumed; the pointer is untouched.
-            TypedExprHir::AssignDerefPtr { rhs, .. } => self.walk_expr(rhs, true),
+            TypedExprHir::AssignDerefPtr {
+                name,
+                binding_id,
+                rhs,
+                span,
+                ..
+            } => {
+                self.walk_expr(rhs, true);
+                self.reject_frozen_mutation(binding_id, name, *span);
+            }
             TypedExprHir::Assign {
                 name,
                 binding_id,
@@ -402,11 +459,13 @@ impl<'a> Cx<'a> {
                 ..
             } => {
                 self.walk_expr(rhs, false);
+                let frozen = self.reject_frozen_mutation(binding_id, name, *span);
                 if self.declared.contains(binding_id)
                     && !self.globals.contains(binding_id)
                     && !self.global_names.contains(name)
                 {
-                    if matches!(
+                    if !frozen
+                        && matches!(
                         self.current(binding_id),
                         MoveState::Moved { .. } | MoveState::MaybeMoved { .. }
                     ) {
@@ -587,6 +646,47 @@ impl<'a> Cx<'a> {
             TypedExprHir::ChannelClose { channel, .. } => {
                 self.walk_expr(channel, false);
             }
+            // 0.1.3 C-T03 (D2): closure capture. Every captured binding is
+            // frozen for the rest of the enclosing scope (mutation after
+            // creation is `MutationOfCaptured`); an owned local is moved into
+            // the closure (unavailable afterwards — `UseAfterMove`), while a
+            // Copy capture or an owned global (read as a deep copy) stays.
+            // The body runs in its own scope where the captures and the
+            // closure's parameters are alive, so moves inside the body never
+            // leak back to the enclosing function's move state.
+            TypedExprHir::Closure {
+                params,
+                captures,
+                body,
+                span,
+                ..
+            } => {
+                for cap in captures.iter() {
+                    let is_global = self.globals.contains(&cap.binding_id)
+                        || self.global_names.contains(&cap.name);
+                    if cap.copy || is_global {
+                        self.check_use(&cap.name, &cap.binding_id, *span);
+                    } else if self.check_use(&cap.name, &cap.binding_id, *span) {
+                        self.register_moved(&cap.binding_id, *span);
+                    }
+                    self.frozen.insert(cap.binding_id, *span);
+                }
+
+                let saved_state = std::mem::take(&mut self.state);
+                let saved_declared = std::mem::take(&mut self.declared);
+                let saved_frozen = std::mem::take(&mut self.frozen);
+                for cap in captures.iter() {
+                    self.declared.insert(cap.binding_id);
+                    self.frozen.insert(cap.binding_id, *span);
+                }
+                for p in params.iter() {
+                    self.declared.insert(p.binding_id);
+                }
+                self.walk_expr(body, true);
+                self.state = saved_state;
+                self.declared = saved_declared;
+                self.frozen = saved_frozen;
+            }
             TypedExprHir::Block(b) => self.walk_block(b, true),
             // Field/index assignment (and the 0.1.0 B-T03 map marker) mirror
             // plain assignment: the RHS is
@@ -611,11 +711,13 @@ impl<'a> Cx<'a> {
             } => {
                 self.walk_expr(rhs, false);
                 self.walk_expr(index, false);
+                let frozen = self.reject_frozen_mutation(binding_id, name, *span);
                 if self.declared.contains(binding_id)
                     && !self.globals.contains(binding_id)
                     && !self.global_names.contains(name)
                 {
-                    if matches!(
+                    if !frozen
+                        && matches!(
                         self.current(binding_id),
                         MoveState::Moved { .. } | MoveState::MaybeMoved { .. }
                     ) {
@@ -635,11 +737,13 @@ impl<'a> Cx<'a> {
                 ..
             } => {
                 self.walk_expr(rhs, false);
+                let frozen = self.reject_frozen_mutation(obj_binding_id, obj_name, *span);
                 if self.declared.contains(obj_binding_id)
                     && !self.globals.contains(obj_binding_id)
                     && !self.global_names.contains(obj_name)
                 {
-                    if matches!(
+                    if !frozen
+                        && matches!(
                         self.current(obj_binding_id),
                         MoveState::Moved { .. } | MoveState::MaybeMoved { .. }
                     ) {
@@ -830,12 +934,16 @@ impl<'a> Cx<'a> {
     fn walk_if(&mut self, e: &mut TypedExprIfHir) {
         self.walk_expr(&mut e.condition, false);
 
-        let then_exit = self.branch_exit(|cx| cx.walk_block(&mut e.then_branch, true));
+        let (then_exit, then_frozen) =
+            self.branch_exit(|cx| cx.walk_block(&mut e.then_branch, true));
 
         let mut elif_exits = Vec::new();
+        let mut elif_frozen = Vec::new();
         for (cond, block) in &mut e.elif_branches {
             self.walk_expr(cond, false);
-            elif_exits.push(self.branch_exit(move |cx| cx.walk_block(block, true)));
+            let (exit, frozen) = self.branch_exit(move |cx| cx.walk_block(block, true));
+            elif_exits.push(exit);
+            elif_frozen.push(frozen);
         }
 
         let else_exit = e
@@ -845,22 +953,40 @@ impl<'a> Cx<'a> {
 
         let mut exits: Vec<&HashMap<BindingId, MoveState>> = vec![&then_exit];
         exits.extend(elif_exits.iter());
-        if let Some(exit) = &else_exit {
+        if let Some((exit, _)) = &else_exit {
             exits.push(exit);
             self.merge_exits(exits, false);
         } else {
             self.merge_exits(exits, true);
         }
+        // 0.1.3 C-T03: a closure created in an `if` branch freezes its
+        // captures only on that path. Union the branch sets at the join —
+        // never leak one sibling branch's freeze into the next branch.
+        self.frozen.extend(then_frozen);
+        for frozen in elif_frozen {
+            self.frozen.extend(frozen);
+        }
+        if let Some((_, frozen)) = else_exit {
+            self.frozen.extend(frozen);
+        }
     }
 
-    /// Run `f` with a fresh view of the current state and return the
-    /// resulting exit state, restoring the pre-branch state.
-    fn branch_exit(&mut self, f: impl FnOnce(&mut Cx<'_>)) -> HashMap<BindingId, MoveState> {
+    /// Run `f` with a fresh view of the current move state and frozen set
+    /// and return the resulting `(move state, frozen set)`, restoring the
+    /// pre-branch state. Branch siblings therefore never see each other's
+    /// moves or freezes; `walk_if` unions the exits at the join.
+    fn branch_exit(
+        &mut self,
+        f: impl FnOnce(&mut Cx<'_>),
+    ) -> (HashMap<BindingId, MoveState>, HashMap<BindingId, Span>) {
         let saved = self.state.clone();
+        let saved_frozen = self.frozen.clone();
         f(self);
         let exit = self.state.clone();
+        let exit_frozen = self.frozen.clone();
         self.state = saved;
-        exit
+        self.frozen = saved_frozen;
+        (exit, exit_frozen)
     }
 
     /// A `while` loop (conservative back-edge rules, PLAN §3.1.3):
@@ -936,10 +1062,12 @@ impl<'a> Cx<'a> {
         let after_scrutinee = self.state.clone();
 
         let mut arm_exits: Vec<HashMap<BindingId, MoveState>> = Vec::new();
+        let mut arm_frozen: Vec<HashMap<BindingId, Span>> = Vec::new();
         for arm in &mut e.arms {
             let mut arm_cx = Cx::new(self.globals, self.global_names, self.errors);
             arm_cx.state = after_scrutinee.clone();
             arm_cx.declared = self.declared.clone();
+            arm_cx.frozen = self.frozen.clone();
             let mut bindings = Vec::new();
             pattern_bindings(&arm.pattern, &mut bindings);
             for binding in bindings {
@@ -951,9 +1079,16 @@ impl<'a> Cx<'a> {
             }
             arm_cx.walk_block(&mut arm.body, true);
             arm_exits.push(arm_cx.state);
+            arm_frozen.push(arm_cx.frozen);
         }
 
         self.state = after_scrutinee;
+        // A closure created in any arm freezes its captures for code after
+        // the `choose` (the closure value may escape the arm) — union the
+        // arm sets back, conservatively.
+        for frozen in arm_frozen {
+            self.frozen.extend(frozen);
+        }
         let may_fallthrough = !has_otherwise(&e.arms);
         let refs: Vec<&HashMap<BindingId, MoveState>> = arm_exits.iter().collect();
         self.merge_exits(refs, may_fallthrough);
@@ -974,22 +1109,30 @@ impl<'a> Cx<'a> {
         let after_channels = self.state.clone();
 
         let mut branch_exits: Vec<HashMap<BindingId, MoveState>> = Vec::new();
+        let mut branch_frozen: Vec<HashMap<BindingId, Span>> = Vec::new();
         for arm in &mut e.arms {
             let mut arm_cx = Cx::new(self.globals, self.global_names, self.errors);
             arm_cx.state = after_channels.clone();
             arm_cx.declared = self.declared.clone();
+            arm_cx.frozen = self.frozen.clone();
             arm_cx.walk_block(&mut arm.body, false);
             branch_exits.push(arm_cx.state);
+            branch_frozen.push(arm_cx.frozen);
         }
         if let Some(otherwise) = &mut e.otherwise {
             let mut arm_cx = Cx::new(self.globals, self.global_names, self.errors);
             arm_cx.state = after_channels.clone();
             arm_cx.declared = self.declared.clone();
+            arm_cx.frozen = self.frozen.clone();
             arm_cx.walk_block(otherwise, false);
             branch_exits.push(arm_cx.state);
+            branch_frozen.push(arm_cx.frozen);
         }
 
         self.state = after_channels;
+        for frozen in branch_frozen {
+            self.frozen.extend(frozen);
+        }
         let refs: Vec<&HashMap<BindingId, MoveState>> = branch_exits.iter().collect();
         self.merge_exits(refs, false);
     }
@@ -1217,6 +1360,21 @@ fn scan_owned_local_uses(
             for part in parts {
                 if let TypedInterpPart::Expr(e, _) = part {
                     scan_owned_local_uses(e, out, globals, global_names, entry);
+                }
+            }
+        }
+        // 0.1.3 C-T03: creating a closure moves each non-Copy capture out of
+        // the enclosing scope, so a closure in a `while` guard is a use of
+        // those owned locals for the back-edge check. The body is not
+        // evaluated at guard time and is deliberately not scanned here.
+        TypedExprHir::Closure { captures, span, .. } => {
+            for cap in captures {
+                if !cap.copy
+                    && !globals.contains(&cap.binding_id)
+                    && !global_names.contains(&cap.name)
+                    && entry.get(&cap.binding_id).is_none_or(|s| !s.is_moved())
+                {
+                    out.push((cap.binding_id, cap.name.clone(), *span));
                 }
             }
         }

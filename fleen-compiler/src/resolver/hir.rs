@@ -528,17 +528,32 @@ pub enum ExprHir {
     /// Block expression
     Block(BlockHir),
     /// Closure expression `|params| body` (0.1.3 C-T02, D2/D3). `params` are
-    /// the closure parameters; `captures` are the free variables the body
-    /// references, collected and classified by the resolver (0.1.3 C-T02:
-    /// copy vs move, with `ref_param` captures rejected). The body is a
-    /// fully resolved expression. Typeck (C-T03) and lowering (C-T04) consume
-    /// it; neither is implemented yet, so they reject it explicitly.
+    /// the closure parameters, each carrying the resolver's binding ID so
+    /// typeck (C-T03) can bind the body's `Ident`s to their parameter types
+    /// and lowering (C-T04) can allocate their slots; `captures` are the free
+    /// variables the body references, collected and classified by the
+    /// resolver (0.1.3 C-T02: copy vs move, with `ref_param` captures
+    /// rejected). The body is a fully resolved expression. Typeck (C-T03)
+    /// consumes it; lowering (C-T04) is not implemented yet.
     Closure {
-        params: Vec<(String, Option<Type>)>,
+        params: Vec<ClosureParamHir>,
         captures: Vec<Capture>,
         body: Box<ExprHir>,
         span: Span,
     },
+}
+
+/// One closure parameter as resolved (0.1.3 C-T03): the name, optional type
+/// annotation, and the resolver's binding / HIR IDs. The IDs must survive
+/// into typeck so the body's identifier uses (already resolved to these
+/// IDs) and lowering's slot table agree with the parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClosureParamHir {
+    pub name: String,
+    pub ty: Option<Type>,
+    pub binding_id: BindingId,
+    pub hir_id: HirId,
+    pub span: Span,
 }
 
 /// One part of an interpolated string after resolution (0.0.10 T05, D4):
@@ -616,9 +631,11 @@ impl ExprHir {
 /// A free variable captured by a closure, as recorded by the resolver
 /// (0.1.3 C-T02, D2/D3). `binding_id` is the capture of the binding; `copy`
 /// is true when the closure captures a snapshot (Copy type) and false when
-/// it moves the owned value out of the enclosing scope. A `ref_param`
-/// binding can never appear here (resolution rejects it with
-/// `RefCapturedByClosure`).
+/// it moves the owned value out of the enclosing scope. The resolver knows
+/// only declared annotations, so its `copy` is a tentative verdict; typeck
+/// (C-T03) recomputes it from the concrete binding type and the typed node
+/// carries the authoritative flag. A `ref_param` binding can never appear
+/// here (resolution rejects it with `RefCapturedByClosure`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Capture {
     pub name: String,

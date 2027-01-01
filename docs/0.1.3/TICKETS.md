@@ -5,7 +5,8 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: C-T01 landed (syntax spike); C-T02–C-T13 not started.
+> **Status**: C-T03 landed; C-T01–C-T02 landed in code (C-T02's resolver
+> unit-test boxes remain open); C-T04–C-T13 not started.
 >
 > **Posture reminder**: shape (`shape`/`conform`) remains the interface
 > mechanism — no separate trait layer. Card B (deep `==`, map-key expansion,
@@ -43,15 +44,37 @@
 existing resolver tests green.
 
 ### C-T03 — Typeck: closure typing + frozen-capture check
-- [ ] Infer closure param/return types from expected function type context;
+- [x] Infer closure param/return types from expected function type context;
       require annotations when not inferable (`ClosureParamTypeUnknown`).
-- [ ] Enforce frozen-capture rule (D2): no mutation/move of a captured
+- [x] Enforce frozen-capture rule (D2): no mutation/move of a captured
       mutable binding after closure creation.
-- [ ] Enforce move-capture ownership (captured owned value becomes
+- [x] Enforce move-capture ownership (captured owned value becomes
       unavailable in the enclosing scope).
 
 **Acceptance**: typeck unit tests for inferred/annotated closure types,
 use-after-move of captured value, and mutation-after-capture errors.
+
+**As built (C-T03)**: `Expr::Closure` now carries the resolver's parameter
+binding IDs (`ClosureParamHir`), and `TypedExprHir::Closure` carries the
+typed parameters, the typed capture list, the body, and the `Func` type.
+Parameter types come from the annotation, else from an expected `Func` type
+flowing from a binding/const annotation, a function return type, a
+branch/literal tail, a struct field, or a call argument whose parameter is a
+concrete function type (including a placeholder-free `Func` scheme
+parameter). A generic callee whose
+function parameter still mentions declaration type parameters
+(`func apply<A, B>(f: (A) -> B, x: A)`) is **not** a hint source yet, and
+the schematic `std.arr` higher-order helpers land with C-T07; both leave the
+closure parameter to an explicit annotation (`ClosureParamTypeUnknown`
+otherwise). Capture copy/move is re-decided in typeck from the concrete
+binding type (the resolver's annotation-based flag is tentative) and again
+after monomorphization; an owned local capture becomes moved in the enclosing
+scope (`UseAfterMove`). The frozen-capture rule lives in the ownership
+sub-pass as `MutationOfCaptured`: the frozen set is unioned at `if`,
+`choose`, and `select` joins (sibling branches do not leak freezes into each
+other), and a mutation of a captured `Copy` binding after closure creation is
+rejected. Lowering still rejects the typed closure node with
+`UnsupportedFeature` until C-T04.
 
 ### C-T04 — Lower/codegen path (per D1)
 - [ ] If D1=desugar: lower closure to anonymous struct (capture fields) +

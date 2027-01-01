@@ -2072,6 +2072,17 @@ impl<'a> FnBodyCx<'a> {
             TypedExprHir::GenericArgs(g) => {
                 self.lower_expr_into(fb, &g.base)?;
             }
+            // 0.1.3 C-T03 types closures; the lowering path lands in C-T04.
+            // Reject explicitly so a typed closure can never be silently
+            // dropped or miscompiled before then.
+            TypedExprHir::Closure { span, .. } => {
+                return Err(LowerError::new(
+                    LowerErrorKind::UnsupportedFeature {
+                        feature: "closure lowering is not implemented yet",
+                    },
+                    *span,
+                ));
+            }
             // 0.0.3 V03: one-level element write. Mirrors `AssignField`:
             // evaluate the RHS, duplicate it (the assignment expression's
             // value), then evaluate the index and store — the old element

@@ -28,11 +28,11 @@ use crate::lexer::Span;
 use crate::parser::ast::*;
 use error::{ResolveError, ResolveErrorKind};
 use hir::{
-    BindingId, BlockHir, ChooseArmHir, ConstDeclHir, DeclHir, DestructureMode, EnumDeclHir,
-    EnumVariantHir, ExprChooseHir, ExprForHir, ExprGenericArgsHir, ExprHir, ExprIfHir,
-    ExprSelectHir, ExprWhileHir, FuncBodyHir, FuncDeclHir, Hir, HirId, HirItem, ImportDeclHir,
-    InterpPartHir, ParamHir, PatternHir, PatternSite, SelectArmHir, StmtHir, StructDeclHir,
-    StructFieldHir, TypeParamBoundHir, VarBindingHir, Capture,
+    BindingId, BlockHir, Capture, ChooseArmHir, ClosureParamHir, ConstDeclHir, DeclHir,
+    DestructureMode, EnumDeclHir, EnumVariantHir, ExprChooseHir, ExprForHir, ExprGenericArgsHir,
+    ExprHir, ExprIfHir, ExprSelectHir, ExprWhileHir, FuncBodyHir, FuncDeclHir, Hir, HirId, HirItem,
+    ImportDeclHir, InterpPartHir, ParamHir, PatternHir, PatternSite, SelectArmHir, StmtHir,
+    StructDeclHir, StructFieldHir, TypeParamBoundHir, VarBindingHir,
 };
 use hir::{ConformDeclHir, ShapeDeclHir};
 pub use modules::{
@@ -1839,12 +1839,15 @@ impl Resolver {
                 }
             }
             Expr::Block(block) => ExprHir::Block(self.resolve_block(block)?),
-            // 0.1.3 C-T01: closure syntax accepted at parse level only; semantic
-            // lowering lands in later cards. Record a spanned diagnostic so the
-            // program fails cleanly instead of silently dropping the declaration.
+            // 0.1.3 C-T02: resolve the closure's parameters and body, collect
+            // the free variables the body references, and classify each
+            // capture (C-T03 re-checks the copy verdict against the concrete
+            // type). The parameter binding IDs ride into the HIR so typeck can
+            // bind the body's already-resolved identifier uses.
             Expr::Closure(closure) => {
                 // Push a child scope for the closure's parameters.
                 self.scopes.enter_block_scope();
+                let mut params_hir: Vec<ClosureParamHir> = Vec::with_capacity(closure.params.len());
                 for (name, ty) in &closure.params {
                     let binding_id = self.next_binding_id();
                     let hir_id = self.next_hir_id();
@@ -1860,6 +1863,13 @@ impl Resolver {
                         ty: ty.clone(),
                     };
                     let _ = self.scopes.declare(name.clone(), binding);
+                    params_hir.push(ClosureParamHir {
+                        name: name.clone(),
+                        ty: ty.clone(),
+                        binding_id,
+                        hir_id,
+                        span: closure.span,
+                    });
                 }
 
                 // Collect free variables referenced by the body, excluding
@@ -1876,8 +1886,7 @@ impl Resolver {
 
                 // Classify captures; reject ref-param and unknown captures.
                 let mut captures: Vec<Capture> = Vec::new();
-                let mut seen: std::collections::HashSet<String> =
-                    std::collections::HashSet::new();
+                let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
                 for (name, span) in free {
                     if !seen.insert(name.clone()) {
                         continue;
@@ -1898,13 +1907,13 @@ impl Resolver {
                         Some(b) => {
                             let copy = match b.kind {
                                 BindingKind::Function | BindingKind::Builtin => true,
-                                _ => match &b.ty {
+                                _ => matches!(
+                                    &b.ty,
                                     Some(Type::Base(BaseType::Int))
-                                    | Some(Type::Base(BaseType::Float))
-                                    | Some(Type::Base(BaseType::Bool))
-                                    | Some(Type::Base(BaseType::Unit)) => true,
-                                    _ => false,
-                                },
+                                        | Some(Type::Base(BaseType::Float))
+                                        | Some(Type::Base(BaseType::Bool))
+                                        | Some(Type::Base(BaseType::Unit))
+                                ),
                             };
                             captures.push(Capture {
                                 name: name.clone(),
@@ -1916,7 +1925,7 @@ impl Resolver {
                 }
 
                 Ok(ExprHir::Closure {
-                    params: closure.params.clone(),
+                    params: params_hir,
                     captures,
                     body: Box::new(body_hir),
                     span: closure.span,
@@ -3820,16 +3829,36 @@ use std::collections::HashSet;
 
 fn collect_pattern_bindings(pat: &Pattern, out: &mut Vec<String>) {
     match pat {
-        Pattern::Ident(name, _) => { if name != "_" { out.push(name.clone()); } }
-        Pattern::Tuple(pats, _) => { for p in pats { collect_pattern_bindings(p, out); } }
-        Pattern::Enum { payloads, .. } => { for p in payloads { collect_pattern_bindings(p, out); } }
-        Pattern::Or(pats, _) => { for p in pats { collect_pattern_bindings(p, out); } }
+        Pattern::Ident(name, _) => {
+            if name != "_" {
+                out.push(name.clone());
+            }
+        }
+        Pattern::Tuple(pats, _) => {
+            for p in pats {
+                collect_pattern_bindings(p, out);
+            }
+        }
+        Pattern::Enum { payloads, .. } => {
+            for p in payloads {
+                collect_pattern_bindings(p, out);
+            }
+        }
+        Pattern::Or(pats, _) => {
+            for p in pats {
+                collect_pattern_bindings(p, out);
+            }
+        }
         Pattern::TypeGuard { pattern, .. } => collect_pattern_bindings(pattern, out),
         Pattern::Literal(_) => {}
     }
 }
 
-fn collect_free_vars_block(block: &Block, bound: &mut HashSet<String>, out: &mut Vec<(String, Span)>) {
+fn collect_free_vars_block(
+    block: &Block,
+    bound: &mut HashSet<String>,
+    out: &mut Vec<(String, Span)>,
+) {
     for stmt in &block.stmts {
         match stmt {
             Stmt::Decl(Decl::Var(v)) => {
@@ -3847,7 +3876,9 @@ fn collect_free_vars_block(block: &Block, bound: &mut HashSet<String>, out: &mut
                 collect_free_vars_expr(&ds.value, bound, out);
                 let mut names = Vec::new();
                 collect_pattern_bindings(&ds.pattern, &mut names);
-                for n in names { bound.insert(n); }
+                for n in names {
+                    bound.insert(n);
+                }
             }
             _ => {}
         }
@@ -3868,15 +3899,30 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
             collect_free_vars_expr(l, bound, out);
             collect_free_vars_expr(r, bound, out);
         }
-        Expr::Or(l, r) | Expr::And(l, r) | Expr::Eq(l, r) | Expr::Ne(l, r)
-        | Expr::Lt(l, r) | Expr::Gt(l, r) | Expr::Le(l, r) | Expr::Ge(l, r)
-        | Expr::Add(l, r) | Expr::Sub(l, r) | Expr::Mul(l, r) | Expr::Div(l, r)
+        Expr::Or(l, r)
+        | Expr::And(l, r)
+        | Expr::Eq(l, r)
+        | Expr::Ne(l, r)
+        | Expr::Lt(l, r)
+        | Expr::Gt(l, r)
+        | Expr::Le(l, r)
+        | Expr::Ge(l, r)
+        | Expr::Add(l, r)
+        | Expr::Sub(l, r)
+        | Expr::Mul(l, r)
+        | Expr::Div(l, r)
         | Expr::Mod(l, r) => {
             collect_free_vars_expr(l, bound, out);
             collect_free_vars_expr(r, bound, out);
         }
-        Expr::Not(e) | Expr::Neg(e) | Expr::Move(e, _) | Expr::Clone(e, _)
-        | Expr::Box(e, _) | Expr::Deref(e, _) | Expr::DerefPtr(e, _) | Expr::Question(e, _) => {
+        Expr::Not(e)
+        | Expr::Neg(e)
+        | Expr::Move(e, _)
+        | Expr::Clone(e, _)
+        | Expr::Box(e, _)
+        | Expr::Deref(e, _)
+        | Expr::DerefPtr(e, _)
+        | Expr::Question(e, _) => {
             collect_free_vars_expr(e, bound, out);
         }
         Expr::Cast(e, _, _) | Expr::Addr(e, _) => {
@@ -3886,7 +3932,9 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
         Expr::ChannelNew { capacity: e, .. } => collect_free_vars_expr(e, bound, out),
         Expr::Call(f, args) => {
             collect_free_vars_expr(f, bound, out);
-            for a in args { collect_free_vars_expr(a, bound, out); }
+            for a in args {
+                collect_free_vars_expr(a, bound, out);
+            }
         }
         Expr::Index(r, i, _) => {
             collect_free_vars_expr(r, bound, out);
@@ -3894,20 +3942,44 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
         }
         Expr::GenericArgs(g) => collect_free_vars_expr(&g.base, bound, out),
         Expr::Field(o, _) => collect_free_vars_expr(o, bound, out),
-        Expr::ArrayLit(lit) => { for e in &lit.elems { collect_free_vars_expr(e, bound, out); } }
-        Expr::TupleLit(lit) => { for e in &lit.elems { collect_free_vars_expr(e, bound, out); } }
-        Expr::MapLit(lit) => { for (k, v) in &lit.pairs { collect_free_vars_expr(k, bound, out); collect_free_vars_expr(v, bound, out); } }
-        Expr::StructLit(lit) => { for (_, e) in &lit.inits { collect_free_vars_expr(e, bound, out); } }
+        Expr::ArrayLit(lit) => {
+            for e in &lit.elems {
+                collect_free_vars_expr(e, bound, out);
+            }
+        }
+        Expr::TupleLit(lit) => {
+            for e in &lit.elems {
+                collect_free_vars_expr(e, bound, out);
+            }
+        }
+        Expr::MapLit(lit) => {
+            for (k, v) in &lit.pairs {
+                collect_free_vars_expr(k, bound, out);
+                collect_free_vars_expr(v, bound, out);
+            }
+        }
+        Expr::StructLit(lit) => {
+            for (_, e) in &lit.inits {
+                collect_free_vars_expr(e, bound, out);
+            }
+        }
         Expr::Interp(interp) => {
             for part in &interp.parts {
-                if let InterpPart::Expr(e, _) = part { collect_free_vars_expr(e, bound, out); }
+                if let InterpPart::Expr(e, _) = part {
+                    collect_free_vars_expr(e, bound, out);
+                }
             }
         }
         Expr::If(e) => {
             collect_free_vars_expr(&e.condition, bound, out);
             collect_free_vars_block(&e.then_branch, bound, out);
-            for (cond, blk) in &e.elif_branches { collect_free_vars_expr(cond, bound, out); collect_free_vars_block(blk, bound, out); }
-            if let Some(blk) = &e.else_branch { collect_free_vars_block(blk, bound, out); }
+            for (cond, blk) in &e.elif_branches {
+                collect_free_vars_expr(cond, bound, out);
+                collect_free_vars_block(blk, bound, out);
+            }
+            if let Some(blk) = &e.else_branch {
+                collect_free_vars_block(blk, bound, out);
+            }
         }
         Expr::While(e) => {
             collect_free_vars_expr(&e.condition, bound, out);
@@ -3918,24 +3990,32 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
             let mut names = Vec::new();
             collect_pattern_bindings(&e.binding, &mut names);
             let mut body_bound = bound.clone();
-            for n in names { body_bound.insert(n); }
+            for n in names {
+                body_bound.insert(n);
+            }
             collect_free_vars_block(&e.body, &mut body_bound, out);
         }
         Expr::Choose(e) => {
             collect_free_vars_expr(&e.scrutinee, bound, out);
             for arm in &e.arms {
-                if let Some(g) = &arm.guard { collect_free_vars_expr(g, bound, out); }
+                if let Some(g) = &arm.guard {
+                    collect_free_vars_expr(g, bound, out);
+                }
                 let mut names = Vec::new();
                 collect_pattern_bindings(&arm.pattern, &mut names);
                 let mut arm_bound = bound.clone();
-                for n in names { arm_bound.insert(n); }
+                for n in names {
+                    arm_bound.insert(n);
+                }
                 collect_free_vars_block(&arm.body, &mut arm_bound, out);
             }
         }
         Expr::Block(b) => collect_free_vars_block(b, bound, out),
         Expr::Closure(c) => {
             let mut cb = bound.clone();
-            for (n, _) in &c.params { cb.insert(n.clone()); }
+            for (n, _) in &c.params {
+                cb.insert(n.clone());
+            }
             collect_free_vars_expr(&c.body, &mut cb, out);
         }
         Expr::Select(_) => { /* deferred */ }
