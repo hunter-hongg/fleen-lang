@@ -1,5 +1,5 @@
 (* ============================================ *)
-(* Fleen EBNF Grammar v0.1.1                    *)
+(* Fleen EBNF Grammar v0.1.3                    *)
 (* Includes the 0.1.0 additions already in the  *)
 (* body below (tuples, map writes, escapes,     *)
 (* close/select); see the 0.1.0 block at line 87.*)
@@ -116,6 +116,24 @@
 (* opcodes / FieldTypeTag / table changes).         *)
 (* See docs/0.1.1/PLAN.md.                           *)
 (* ============================================ *)
+(* New in 0.1.3: closure expressions `|params|     *)
+(* body` — expression-position only (see the       *)
+(* `closure_expr` production below). No new         *)
+(* keyword and no new token (the parser dispatches *)
+(* on `|` at primary position; the `choose`         *)
+(* or-pattern `p₁ | p₂` is unaffected). Captures,   *)
+(* the frozen-capture rule and parameter typing     *)
+(* are typeck concerns, not grammar. Recursive      *)
+(* generic types (C-T06, D3) change no production:  *)
+(* the `box` / bare type-parameter indirection rule *)
+(* is a typeck rule over the existing type syntax.  *)
+(* Bytecode: zero new opcodes; ceiling stays v10.   *)
+(* See docs/0.1.3/PLAN.md.                           *)
+(* -------------------------------------------------- *)
+(* Gap note: 0.1.2 (shape / conform declarations,    *)
+(* bounds, dot method calls) added no production to  *)
+(* this file — those forms are not reflected here.   *)
+(* ============================================ *)
 
 (* ---------- Program ---------- *)
 
@@ -161,12 +179,20 @@ declaration     = [ "pub" ] , ( const_decl
                 | expr_stmt ;
 
 (* 0.0.3 V02: user-defined aggregate declaration; a struct declaration takes
-   no trailing semicolon (same rule as func) and is not recursive (typeck).
+   no trailing semicolon (same rule as func).
    0.1.1 G-T02 (D1/D4): an optional declaration-local `type_params` head follows
    the name — `struct Pair<A, B> { first: A, second: B }`. A parameterized
    struct is fully applied at every use site (a bare `Pair` in type position
    is `TypeConstructorNeedsArgs`); struct-literal type arguments are spelled
-   explicitly. *)
+   explicitly.
+   0.1.3 C-T06 (D3): a recursive struct / enum is legal when every cycle is
+   broken by indirection — a `box<T>` field, or a bare type-parameter
+   application `N<T>` that stays within the declaration's own parameter list
+   (`CycleEdgeKind::ParamIndirection`). A cycle containing at least one inline
+   edge (a concrete argument, a composite argument, a bare monomorphized type)
+   is `RecursiveType` (`tests/e2e/invalid/recursive_type_direct.fln`,
+   `recursive_type_mixed_args.fln`; valid: `recursive_struct.fln`,
+   `recursive_generic_list.fln`). Containers inherit the inner edge kind. *)
 struct_decl     = "struct" , ident , [ type_params ] , "{" , [ field_decl , { "," , field_decl } ] , [ "," ] , "}" ;
 
 field_decl      = ident , ":" , type ;
@@ -176,14 +202,16 @@ field_decl      = ident , ":" , type ;
    semicolon, a trailing comma is allowed, and at least one variant is
    required (an empty `enum E { }` is a parse error).
    A variant with no payload list is the zero-payload form; the payload types
-   are checked against the declaration by typeck (arity and types), and a
-   recursive enum is rejected (D2).
+   are checked against the declaration by typeck (arity and types).
    0.0.7 T01 (D1): optional type parameters in the head — `enum Name<T> { … }`
    / `enum Name<A, B> { … }`. Parameters are identifiers only (no defaults, no
    bounds; a base-type name such as `int` is a parse error), at least one is
    required (an empty `<>` is a parse error), and a trailing comma is allowed.
    The parameters live in a declaration-local scope (T03) and every use site
-   must be fully applied (T04). *)
+   must be fully applied (T04).
+   0.1.3 C-T06 (D3): a recursive enum follows the same indirection rule as a
+   struct (see `struct_decl`): `box<T>` or a bare type-parameter application
+   breaks the cycle; any cycle with an inline edge is `RecursiveType`. *)
 enum_decl       = "enum" , ident , [ type_params ] , "{" , enum_variant , { "," , enum_variant } , [ "," ] , "}" ;
 
 (* 0.0.7 T01: declaration-local type parameters of an enum. *)
@@ -638,7 +666,22 @@ primary         = literal
                 | array_literal
                 | struct_literal
                 | channel_ctor
-                | map_literal ;
+                | map_literal
+                | closure_expr ;
+
+(* 0.1.3 D1: a closure literal `|params| body` — expression position only (the
+   parser dispatches on `|` at primary position; `choose` or-patterns
+   `p₁ | p₂` live inside `when` arms and are unaffected). Zero or more
+   parameters, each `ident` with an optional `: type` annotation; a trailing
+   comma before the closing `|` is tolerated; `||` is the zero-parameter form.
+   The body is a `block` or a single `expr`. A missing `|` or a malformed
+   annotation is a parse error; capture, frozen-capture and parameter-typing
+   rules are typeck (`ClosureParamTypeUnknown`, `ArityMismatch`,
+   `MutationOfCaptured`, `RefCapturedByClosure`, `ForkHandleCapturedByClosure`,
+   `UndeclaredVariable`). No new keyword, no new token. *)
+closure_expr    = "|" , [ closure_param , { "," , closure_param } , [ "," ] ] , "|" , ( block | expr ) ;
+
+closure_param   = ident , [ ":" , type ] ;
 
 (* 0.1.0 board A (D1): a tuple literal `(e₁, …, eₙ)`, `n ≥ 2`. The comma
    after the first element makes the form unambiguous against the grouping

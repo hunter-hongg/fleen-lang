@@ -8,7 +8,8 @@
 > **Status**: C-T01–C-T04, C-T06–C-T08 landed (C-T07 std.arr higher-order
 > helpers included with review findings folded); C-T05 closed as N/A
 > (D1=desugar); C-T02's resolver unit-test boxes remain open;
-> C-T09–C-T13 not started.
+> D-T01 landed (DESIGN.md / SYNTAX.ebnf / SPEC.md sync); C-T09–C-T13
+> (Board L) not started; D-T02 and R-T01–R-T02 not started.
 >
 > **Posture reminder**: shape (`shape`/`conform`) remains the interface
 > mechanism — no separate trait layer. Card B (deep `==`, map-key expansion,
@@ -484,13 +485,15 @@ and matching invalid fixtures pinned.
 ## Board D — Docs / spec sync
 
 ### D-T01 — DESIGN.md / SYNTAX.ebnf / SPEC.md
-- [ ] Add closure syntax/semantics to `docs/DESIGN.md` (new § or extend
+- [x] Add closure syntax/semantics to `docs/DESIGN.md` (new § or extend
       functions/ownership) and feature-matrix rows; sync recursive-type
       ban text with C-T06 D3 (DESIGN §9 / `RecursiveEnum` references,
       `lang_docs` 0.1.3 rule rows, and feature-matrix row).
-- [ ] Update `docs/SYNTAX.ebnf` for closure expr and any new forms; update
+      *(the `lang_docs` 0.1.3 rule rows are deferred to D-T02 — see the
+      as-built note; `lang_docs/` must not exceed the released version)*
+- [x] Update `docs/SYNTAX.ebnf` for closure expr and any new forms; update
       its stale "recursive enum is rejected" comment to D3's rule.
-- [ ] Update `SPEC.md §13` status line from "planned, not started" as
+- [x] Update `SPEC.md §13` status line from "planned, not started" as
       tickets land; keep versioning rules unchanged. (The inline enum /
       parameterized-type `RecursiveEnum` mentions at SPEC §type lines
       ~929/~968 were updated by C-T06; D-T01 sweeps any remaining stale
@@ -498,6 +501,42 @@ and matching invalid fixtures pinned.
 
 **Acceptance**: docs consistent with implemented behavior; no stale "TBD" left
 for landed features.
+
+> **As built (D-T01)**: `docs/DESIGN.md` — new §5 *Closures (0.1.3, D1/D2)*, §9.8
+> *Recursive generic types (0.1.3, D3)*, §10.9 *Closure captures (0.1.3, D2)*;
+> §9.4 / §9.8 `RecursiveEnum`/`RecursiveStruct` bullets replaced by the D3 rule;
+> §17 Feature Matrix gains the `0.1.2` and `0.1.3` columns (two rows added:
+> `shape`/`conform`, `fleen-run`; closure and recursive-type rows ✅; Board B rows
+> stay ❌), plus 0.1.2 and 0.1.3 status paragraphs; §18 Roadmap gains 0.1.2 and
+> 0.1.3 rows. `docs/SYNTAX.ebnf` — title v0.1.3, `New in 0.1.3` header block,
+> `closure_expr` / `closure_param` productions and the `primary` alternative,
+> `struct_decl` / `enum_decl` comments carry D3 (the stale "recursive enum is
+> rejected (D2)" text is gone). `SPEC.md` — §13 0.1.3 paragraph, §14 *Closures
+> (0.1.3)* quick reference, §15 status line. **Deferred**: `lang_docs/0.1.3`
+> rule rows are D-T02's (`scripts/check-versions.sh` requires the max
+> `lang_docs/` dir to equal the released version, currently 0.1.2). **Intentionally
+> left**: historical `RecursiveEnum` prose in SPEC.md §13 0.0.6/0.0.7/0.1.1 and
+> DESIGN.md 0.0.5 notes, and the pre-existing 0.1.2 gap in SYNTAX.ebnf (the
+> `shape` / `conform` forms are noted as not reflected there).
+> **Review (code-review, two axes)**: Standards — no hard violations; one P3
+> judgement call (capture rules summarized in three prose sites: DESIGN §5, §10.9,
+> SPEC §14; the §10.9 summary says so and cross-links the others). Spec — two
+> example bugs found and fixed: `|a, b| { a + b }` bound to a bare local is
+> `ClosureParamTypeUnknown` (no expected `Func` type; DESIGN §5 and SPEC §14 now
+> annotate the parameters), and `p + s` on `string` is not valid (numeric-only `+`;
+> SPEC §14 now uses `std.str.concat(p, s)`). `lang_docs/0.1.3` rule rows: deferred
+> to D-T02 (documented in the as-built note above).
+> **Verification**: stale-reference grep
+> (`RecursiveEnum|RecursiveStruct|recursive enum|recursive struct|recursive type`
+> over DESIGN.md / SYNTAX.ebnf / SPEC.md) leaves only historical release notes;
+> `bash scripts/check-versions.sh` passes; `cargo test --offline --workspace
+> --no-fail-fast` passes (one intermittent flake seen earlier:
+> `fleen-compiler` lib `tests::dependency_may_import_std` — passes in isolation and
+> on rerun, unrelated to docs); the doc claims were checked against
+> `parser/expr.rs::parse_closure`, `std/arr.fln`'s C-T07 header, and the
+> `tests/e2e/{valid,invalid}/closure_*.fln` and `recursive_*` fixtures; every
+> code snippet added to DESIGN §5 and SPEC §14 was compiled and run with
+> `fleen-vm` (exit 0, expected output).
 
 ### D-T02 — CHANGELOG + lang_docs 0.1.3
 - [ ] Add `CHANGELOG.md` `[0.1.3]` section (codename TBD at release gate).
