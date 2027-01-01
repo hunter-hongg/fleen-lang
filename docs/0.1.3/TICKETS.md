@@ -5,9 +5,9 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: C-T03–C-T04 and C-T06 landed; C-T05 closed as N/A (D1=desugar);
-> C-T01–C-T02 landed in code (C-T02's resolver unit-test boxes remain open);
-> C-T07–C-T13 not started.
+> **Status**: C-T03–C-T04, C-T06 and C-T08 landed; C-T05 closed as N/A
+> (D1=desugar); C-T01–C-T02 landed in code (C-T02's resolver unit-test boxes
+> remain open); C-T07, C-T09–C-T13 not started.
 >
 > **Posture reminder**: shape (`shape`/`conform`) remains the interface
 > mechanism — no separate trait layer. Card B (deep `==`, map-key expansion,
@@ -330,16 +330,60 @@ with `RecursiveType`.
 `foldl`/`foldr` behavior unchanged (or migrated per D7 decision, recorded).
 
 ### C-T08 — Closure e2e fixtures + regression
-- [ ] Valid: capture copy, capture move, nested closure, closure as arg,
+- [x] Valid: capture copy, capture move, nested closure, closure as arg,
       closure returning closure (if supported), recursive generic list.
-- [ ] Invalid: use-after-capture-move, mutate-captured, unknown capture
+- [x] Invalid: use-after-capture-move, mutate-captured, unknown capture
       (pin `undeclared variable` — see C-T02 diagnostic note / PLAN D2
       C-T04 addendum), fork-handle capture (`ForkHandleCapturedByClosure`,
       C-T04), type mismatch, direct recursive type.
-- [ ] `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` green.
+- [x] `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` green.
 
 **Acceptance**: fixtures under `tests/e2e/valid/closure_*.fln` and
 `tests/e2e/invalid/closure_*.fln` pinned; full workspace green.
+
+**As built (C-T08)**:
+- **Valid fixtures** (`tests/e2e/valid/closure_*.fln` + `.expected`, all
+  compiled, verified by `fleen-verify` and executed by `fleen-vm`):
+  `closure_capture_copy` (int/bool/Copy struct snapshots),
+  `closure_capture_move` (string/array/box move captures + nested closure),
+  `closure_recursive_generic_list` (generic `fold<T, U>` over D3 `List<T>`
+  with closure args and a closure returning a closure),
+  plus C-T04's `closure_capture`, `closure_capture_edges`,
+  `closure_higher_order` (closure as arg) and `closure_nested`
+  (nested closure / closure returning closure).
+- **Invalid fixtures** (`tests/e2e/invalid/closure_*.fln` + `.exit` + `.stderr`,
+  all exit 1): `closure_use_after_capture_move` (`use of moved value`),
+  `closure_mutate_captured` (`cannot mutate … after it is captured by a
+  closure`), `closure_unknown_capture` (`undeclared variable \`nope\``),
+  `closure_self_reference` (`undeclared variable \`f\`` — PLAN D1 C-T04
+  revision), `closure_fork_handle_capture`
+  (`cannot capture \`ch\` (\`channel<int>\`) in a closure`),
+  `closure_type_mismatch` (`argument 1 type mismatch: expected \`string\`,
+  found \`int\``), `closure_direct_recursive_type`
+  (`recursive type is not allowed: Bad → Bad`).
+- **Two closure soundness bugs surfaced by the new fixtures and fixed
+  (closure-only, non-closure paths byte-identical)**:
+  1. `resolver/mod.rs` `collect_free_vars_expr`: `[Ident]` index syntax
+     (`xs[i]`) parses as a `GenericArgs` candidate and is reinterpreted as
+     `Index` by `resolve_expr`, while free-var collection walked only `g.base`;
+     a free variable used solely as an array subscript was missed by capture
+     collection and failed lowering with `undeclared binding: i`. The
+     collector now takes `&Resolver` and walks the index candidate's
+     identifier when `!resolver.generic_args_base_is_generic_func(&g.base)`
+     (genuine generic type applications stay type-only). Pinned by resolver
+     integration test `closure_index_candidate_collects_subscript_free_var_without_generic_false_positive`
+     and by `closure_capture_move` / `closure_recursive_generic_list`.
+  2. `typeck/infer.rs` `typeck_closure`: a closure body calling a generic
+     function by name (`fold(...)` / `id[int](x)`) produced a function-name
+     capture typed with the scheme's `Param` placeholders, tripping the D5
+     `assert_no_placeholders` panic during monomorphization. Generic function
+     names are resolved by name at each call site and never stored in the
+     closure env, so placeholder-typed captures are omitted. Pinned by typeck
+     unit test `closure_call_to_generic_function_omits_placeholder_scheme_capture`
+     and by `closure_recursive_generic_list`.
+- **Gates**: `CARGO_HOME=.../.cargo-home cargo test --offline --workspace`,
+  `cargo clippy --offline --workspace --all-targets -- -D warnings`, and
+  `cargo fmt --all -- --check` all green.
 
 ---
 

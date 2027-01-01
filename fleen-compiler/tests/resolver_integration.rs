@@ -3523,3 +3523,48 @@ fn closure_self_reference_in_own_initializer_is_undeclared_variable() {
         "expected UndeclaredVariable for self-reference f, got {errs:?}"
     );
 }
+
+#[test]
+fn closure_index_candidate_collects_subscript_free_var_without_generic_false_positive() {
+    // `xs[i]` parses as a GenericArgs candidate and `resolve_expr`
+    // reinterprets it as Index. Free-variable collection must walk the
+    // subscript name too, otherwise a nested closure using an outer closure's
+    // parameter as an index fails lowering with `undeclared binding: i`.
+    let names = first_closure_captures(
+        "func main(): int { xs = [1, 2, 3]; i = 1; f = |j: int| xs[i] + xs[j]; f(0) }",
+    );
+    assert_eq!(
+        names,
+        vec!["xs".to_string(), "i".to_string()],
+        "index subscript `i` must be collected as a free variable: {names:?}"
+    );
+
+    // A genuine generic type application must not add a phantom value capture.
+    let hir =
+        resolve_str("func id<T>(x: T): T = x\nfunc main(): int { f = |x: int| id[int](x); f(1) }")
+            .expect("generic call in closure resolves");
+    let main = hir
+        .items
+        .iter()
+        .find_map(|item| match item {
+            fleen_compiler::resolver::hir::HirItem::Decl(DeclHir::Func(f)) if f.name == "main" => {
+                Some(f)
+            }
+            _ => None,
+        })
+        .expect("expected main function");
+    let fleen_compiler::resolver::hir::FuncBodyHir::Block(block) = &main.body else {
+        panic!("expected block body");
+    };
+    let fleen_compiler::resolver::hir::StmtHir::Decl(DeclHir::Var(v)) = &block.stmts[0] else {
+        panic!("expected f binding");
+    };
+    let ExprHir::Closure { captures, .. } = &*v.init else {
+        panic!("expected closure initializer");
+    };
+    assert_eq!(
+        captures.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+        vec!["id"],
+        "only the callee name `id` is captured, not the type argument `int`: {captures:?}"
+    );
+}

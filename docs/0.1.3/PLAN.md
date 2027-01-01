@@ -277,6 +277,17 @@ Boundary clarifications from C-T04 implementation and its reviews:
   - Closure parameter type annotations run `resolve_type` in the resolver
     (like `func` parameters) so `|o: Result<int, string>|` maps onto internal
     `Type::Result` before typeck's `convert_type`.
+- **C-T08 e2e fixture fixes (index candidates and generic function names)**:
+  - `collect_free_vars_expr` walks the `[Ident]` index candidate's identifier
+    when the base is not a generic function (mirroring `resolve_expr`'s
+    `GenericArgs` → `Index` reinterpretation); previously a free variable used
+    only as an array subscript (`xs[i]`) was dropped from `captures` and failed
+    lowering with `undeclared binding: i`.
+  - `typeck_closure` omits captures whose concrete type still carries
+    `Param` placeholders (generic function names called inside a closure
+    body). They resolve by name at the call site and never enter the closure
+    env, so keeping them would trip D5's `assert_no_placeholders` during
+    monomorphization.
 - **Closure function-frame context (C-T04 review fixes)**: `typeck_closure`
   types its body as its own function frame — `with_loop_depth(0, …)` (loops
   do not cross closure boundaries) plus push/pop around body typeck (popped

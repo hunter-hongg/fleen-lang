@@ -1,0 +1,8 @@
+// 0.1.3 C-T08: frozen-capture rule (D2) — mutating a captured Copy binding in
+// the enclosing scope after closure creation is rejected (MutationOfCaptured).
+func main(): int {
+    n = 3;
+    f = |x: int| x + n;
+    n = 7;
+    f(1)
+}

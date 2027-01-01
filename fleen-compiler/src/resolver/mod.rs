@@ -1882,7 +1882,7 @@ impl Resolver {
                 let mut bound: std::collections::HashSet<String> =
                     closure.params.iter().map(|(n, _, _)| n.clone()).collect();
                 let mut free: Vec<(String, Span)> = Vec::new();
-                collect_free_vars_expr(&closure.body, &mut bound, &mut free);
+                collect_free_vars_expr(self, &closure.body, &mut bound, &mut free);
 
                 // Resolve the body to HIR (identifiers resolve normally).
                 let body_hir = self.resolve_expr(*closure.body)?;
@@ -3875,6 +3875,7 @@ fn collect_pattern_bindings(pat: &Pattern, out: &mut Vec<String>) {
 }
 
 fn collect_free_vars_block(
+    resolver: &Resolver,
     block: &Block,
     bound: &mut HashSet<String>,
     out: &mut Vec<(String, Span)>,
@@ -3887,13 +3888,13 @@ fn collect_free_vars_block(
     for stmt in &block.stmts {
         match stmt {
             Stmt::Decl(Decl::Var(v)) => {
-                collect_free_vars_expr(&v.init, bound, out);
+                collect_free_vars_expr(resolver, &v.init, bound, out);
                 if bound.insert(v.name.clone()) {
                     added.push(v.name.clone());
                 }
             }
             Stmt::Decl(Decl::Const(c)) => {
-                collect_free_vars_expr(&c.init, bound, out);
+                collect_free_vars_expr(resolver, &c.init, bound, out);
                 if bound.insert(c.name.clone()) {
                     added.push(c.name.clone());
                 }
@@ -3910,10 +3911,10 @@ fn collect_free_vars_block(
                 | Decl::Shape(_)
                 | Decl::Conform(_),
             ) => {}
-            Stmt::Expr(e, _) => collect_free_vars_expr(e, bound, out),
+            Stmt::Expr(e, _) => collect_free_vars_expr(resolver, e, bound, out),
             Stmt::Break(_) | Stmt::Continue(_) => {}
             Stmt::Destructure(ds) => {
-                collect_free_vars_expr(&ds.value, bound, out);
+                collect_free_vars_expr(resolver, &ds.value, bound, out);
                 let mut names = Vec::new();
                 collect_pattern_bindings(&ds.pattern, &mut names);
                 for n in names {
@@ -3925,14 +3926,19 @@ fn collect_free_vars_block(
         }
     }
     if let Some(tail) = &block.tail_expr {
-        collect_free_vars_expr(tail, bound, out);
+        collect_free_vars_expr(resolver, tail, bound, out);
     }
     for name in added {
         bound.remove(&name);
     }
 }
 
-fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Vec<(String, Span)>) {
+fn collect_free_vars_expr(
+    resolver: &Resolver,
+    expr: &Expr,
+    bound: &mut HashSet<String>,
+    out: &mut Vec<(String, Span)>,
+) {
     match expr {
         Expr::Ident(name, span) => {
             if !bound.contains(name) {
@@ -3940,8 +3946,8 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
             }
         }
         Expr::Assign(l, r) => {
-            collect_free_vars_expr(l, bound, out);
-            collect_free_vars_expr(r, bound, out);
+            collect_free_vars_expr(resolver, l, bound, out);
+            collect_free_vars_expr(resolver, r, bound, out);
         }
         Expr::Or(l, r)
         | Expr::And(l, r)
@@ -3956,8 +3962,8 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
         | Expr::Mul(l, r)
         | Expr::Div(l, r)
         | Expr::Mod(l, r) => {
-            collect_free_vars_expr(l, bound, out);
-            collect_free_vars_expr(r, bound, out);
+            collect_free_vars_expr(resolver, l, bound, out);
+            collect_free_vars_expr(resolver, r, bound, out);
         }
         Expr::Not(e)
         | Expr::Neg(e)
@@ -3967,80 +3973,102 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
         | Expr::Deref(e, _)
         | Expr::DerefPtr(e, _)
         | Expr::Question(e, _) => {
-            collect_free_vars_expr(e, bound, out);
+            collect_free_vars_expr(resolver, e, bound, out);
         }
         Expr::Cast(e, _, _) | Expr::Addr(e, _) => {
-            collect_free_vars_expr(e, bound, out);
+            collect_free_vars_expr(resolver, e, bound, out);
         }
-        Expr::Await(e, _) => collect_free_vars_expr(e, bound, out),
-        Expr::ChannelNew { capacity: e, .. } => collect_free_vars_expr(e, bound, out),
+        Expr::Await(e, _) => collect_free_vars_expr(resolver, e, bound, out),
+        Expr::ChannelNew { capacity: e, .. } => collect_free_vars_expr(resolver, e, bound, out),
         Expr::Call(f, args) => {
-            collect_free_vars_expr(f, bound, out);
+            collect_free_vars_expr(resolver, f, bound, out);
             for a in args {
-                collect_free_vars_expr(a, bound, out);
+                collect_free_vars_expr(resolver, a, bound, out);
             }
         }
         Expr::Index(r, i, _) => {
-            collect_free_vars_expr(r, bound, out);
-            collect_free_vars_expr(i, bound, out);
+            collect_free_vars_expr(resolver, r, bound, out);
+            collect_free_vars_expr(resolver, i, bound, out);
         }
-        Expr::GenericArgs(g) => collect_free_vars_expr(&g.base, bound, out),
-        Expr::Field(o, _) => collect_free_vars_expr(o, bound, out),
+        // `[Ident]` parses as a `GenericArgs` candidate; `resolve_expr`
+        // reinterprets it as `Index` when the base is not a generic function.
+        // Walk the index identifier too, otherwise a free variable used only
+        // as an array subscript would be missed by capture collection.
+        Expr::GenericArgs(g) => {
+            collect_free_vars_expr(resolver, &g.base, bound, out);
+            if g.type_args.len() == 1
+                && let crate::parser::ast::Type::Named {
+                    name: idx_name,
+                    args,
+                    span: idx_span,
+                } = &g.type_args[0]
+                && args.is_empty()
+                && !resolver.generic_args_base_is_generic_func(g.base.as_ref())
+            {
+                collect_free_vars_expr(
+                    resolver,
+                    &Expr::Ident(idx_name.clone(), *idx_span),
+                    bound,
+                    out,
+                );
+            }
+        }
+        Expr::Field(o, _) => collect_free_vars_expr(resolver, o, bound, out),
         Expr::ArrayLit(lit) => {
             for e in &lit.elems {
-                collect_free_vars_expr(e, bound, out);
+                collect_free_vars_expr(resolver, e, bound, out);
             }
         }
         Expr::TupleLit(lit) => {
             for e in &lit.elems {
-                collect_free_vars_expr(e, bound, out);
+                collect_free_vars_expr(resolver, e, bound, out);
             }
         }
         Expr::MapLit(lit) => {
             for (k, v) in &lit.pairs {
-                collect_free_vars_expr(k, bound, out);
-                collect_free_vars_expr(v, bound, out);
+                collect_free_vars_expr(resolver, k, bound, out);
+                collect_free_vars_expr(resolver, v, bound, out);
             }
         }
         Expr::StructLit(lit) => {
             for (_, e) in &lit.inits {
-                collect_free_vars_expr(e, bound, out);
+                collect_free_vars_expr(resolver, e, bound, out);
             }
         }
         Expr::Interp(interp) => {
             for part in &interp.parts {
                 if let InterpPart::Expr(e, _) = part {
-                    collect_free_vars_expr(e, bound, out);
+                    collect_free_vars_expr(resolver, e, bound, out);
                 }
             }
         }
         Expr::If(e) => {
-            collect_free_vars_expr(&e.condition, bound, out);
-            collect_free_vars_block(&e.then_branch, bound, out);
+            collect_free_vars_expr(resolver, &e.condition, bound, out);
+            collect_free_vars_block(resolver, &e.then_branch, bound, out);
             for (cond, blk) in &e.elif_branches {
-                collect_free_vars_expr(cond, bound, out);
-                collect_free_vars_block(blk, bound, out);
+                collect_free_vars_expr(resolver, cond, bound, out);
+                collect_free_vars_block(resolver, blk, bound, out);
             }
             if let Some(blk) = &e.else_branch {
-                collect_free_vars_block(blk, bound, out);
+                collect_free_vars_block(resolver, blk, bound, out);
             }
         }
         Expr::While(e) => {
-            collect_free_vars_expr(&e.condition, bound, out);
-            collect_free_vars_block(&e.body, bound, out);
+            collect_free_vars_expr(resolver, &e.condition, bound, out);
+            collect_free_vars_block(resolver, &e.body, bound, out);
         }
         Expr::For(e) => {
-            collect_free_vars_expr(&e.iterable, bound, out);
+            collect_free_vars_expr(resolver, &e.iterable, bound, out);
             let mut names = Vec::new();
             collect_pattern_bindings(&e.binding, &mut names);
             let mut body_bound = bound.clone();
             for n in names {
                 body_bound.insert(n);
             }
-            collect_free_vars_block(&e.body, &mut body_bound, out);
+            collect_free_vars_block(resolver, &e.body, &mut body_bound, out);
         }
         Expr::Choose(e) => {
-            collect_free_vars_expr(&e.scrutinee, bound, out);
+            collect_free_vars_expr(resolver, &e.scrutinee, bound, out);
             for arm in &e.arms {
                 let mut names = Vec::new();
                 collect_pattern_bindings(&arm.pattern, &mut names);
@@ -4051,26 +4079,26 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
                 // Pattern bindings are in scope in both the guard and the
                 // arm body (see `resolve_choose_expr`).
                 if let Some(g) = &arm.guard {
-                    collect_free_vars_expr(g, &mut arm_bound, out);
+                    collect_free_vars_expr(resolver, g, &mut arm_bound, out);
                 }
-                collect_free_vars_block(&arm.body, &mut arm_bound, out);
+                collect_free_vars_block(resolver, &arm.body, &mut arm_bound, out);
             }
         }
-        Expr::Block(b) => collect_free_vars_block(b, bound, out),
+        Expr::Block(b) => collect_free_vars_block(resolver, b, bound, out),
         Expr::Closure(c) => {
             let mut cb = bound.clone();
             for (n, _, _) in &c.params {
                 cb.insert(n.clone());
             }
-            collect_free_vars_expr(&c.body, &mut cb, out);
+            collect_free_vars_expr(resolver, &c.body, &mut cb, out);
         }
         Expr::Select(e) => {
             for arm in &e.arms {
-                collect_free_vars_expr(&arm.channel, bound, out);
-                collect_free_vars_block(&arm.body, bound, out);
+                collect_free_vars_expr(resolver, &arm.channel, bound, out);
+                collect_free_vars_block(resolver, &arm.body, bound, out);
             }
             if let Some(otherwise) = &e.otherwise {
-                collect_free_vars_block(otherwise, bound, out);
+                collect_free_vars_block(resolver, otherwise, bound, out);
             }
         }
         Expr::Int(_, _) | Expr::Float(_, _) | Expr::Bool(_, _) | Expr::Str(_, _) => {}

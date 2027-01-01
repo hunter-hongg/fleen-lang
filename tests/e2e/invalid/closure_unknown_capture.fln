@@ -1,0 +1,6 @@
+// 0.1.3 C-T08: an undeclared identifier in a closure body fails resolve with
+// `UndeclaredVariable`, not capture classification (PLAN D2 C-T04 addendum).
+func main(): int {
+    f = |x: int| x + nope;
+    f(1)
+}

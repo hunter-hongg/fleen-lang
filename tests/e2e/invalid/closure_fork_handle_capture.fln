@@ -1,0 +1,8 @@
+// 0.1.3 C-T08: capturing a fork handle (channel / Future / ptr) in a closure
+// is rejected statically because closure values are Copy and deep-copy their
+// capture list (ForkHandleCapturedByClosure).
+func main(): int {
+    ch = channel<int>(2);
+    f = |x: int| { ch.send(x); 0 };
+    f(1)
+}

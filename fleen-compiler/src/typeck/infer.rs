@@ -3746,6 +3746,16 @@ impl TypeChecker {
                 Some(ty) => ty.clone(),
                 None => self.lookup_type(&cap.name, span)?,
             };
+            // A closure body can call a generic function by name (e.g.
+            // `fold(xs, f, acc)`). The resolver lists that name as a
+            // function-name capture, but `lookup_type` returns the generic
+            // scheme with `Param` placeholders. Generic function names are
+            // resolved by name at each call site and never stored in the
+            // closure env, so omit the capture rather than leaking scheme
+            // placeholders into consumed TypedHir (D5 invariant).
+            if crate::typeck::mono::contains_placeholder(&ty) {
+                continue;
+            }
             // Owned globals are read as deep copies and can never be moved
             // out (the 0.0.2 D5 posture), so a captured global is a snapshot
             // even when its type is not `Copy`. The resolver's tentative

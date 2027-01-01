@@ -1,0 +1,29 @@
+// 0.1.3 C-T08: closures compose with D3 recursive generic types (List<T>) —
+// passed to a generic higher-order fold and returned from a closure that
+// captures an outer closure parameter.
+import std.io;
+import std.str;
+
+enum List<T> {
+    Cons(T, List<T>),
+    Nil,
+}
+
+func fold<T, U>(xs: List<T>, f: (T, U) -> U, acc: U): U =
+    choose move xs {
+        when Cons(h, t) { fold(move t, f, f(h, acc)) }
+        when Nil { acc }
+    }
+
+func main(): int {
+    xs = Cons(1, Cons(2, Cons(3, Nil)));
+    xs2 = clone xs;
+    total = fold(clone xs, |v: int, acc: int| v + acc, 0);
+    std.io.println(total as string);
+    joined = fold(move xs, |v: int, acc: string| std.str.concat(acc, v as string), "");
+    std.io.println(joined);
+
+    make_len = |offset: int| |ys: List<int>| offset + fold(move ys, |v: int, acc: int| acc + 1, 0);
+    std.io.println(make_len(10)(move xs2) as string);
+    0
+}

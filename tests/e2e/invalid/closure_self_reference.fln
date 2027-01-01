@@ -1,0 +1,7 @@
+// 0.1.3 C-T08 (PLAN D1 C-T04 decision revision): a local closure cannot
+// capture itself by value in its own initializer; the self-reference fails
+// cleanly at resolve with `UndeclaredVariable`.
+func main(): int {
+    f = |n: int| { if n <= 1 { 1 } else { f(n - 1) } };
+    f(5)
+}

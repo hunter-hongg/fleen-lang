@@ -1,0 +1,6 @@
+// 0.1.3 C-T08: a closure body's return type must match its expected Func
+// type (TypeMismatch).
+func main(): int {
+    f: (int) -> string = |x: int| x;
+    f(1)
+}

@@ -1,0 +1,20 @@
+// 0.1.3 C-T08: Copy free variables (int, bool, Copy struct) are captured by
+// copy; the enclosing scope keeps its bindings and the closure reads its
+// snapshot across repeated calls.
+import std.io;
+
+struct Point { x: int, y: int }
+
+func main(): int {
+    n = 3;
+    flag = true;
+    p = Point { x: 10, y: 20 };
+    sum = |v: int| if flag { v + n + p.x } else { 0 };
+    std.io.println(sum(1) as string);
+    std.io.println(sum(2) as string);
+
+    // Copy captures remain readable in the enclosing scope after creation.
+    std.io.println(n as string);
+    std.io.println((p.x + p.y) as string);
+    0
+}
