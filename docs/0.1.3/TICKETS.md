@@ -5,7 +5,8 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: C-T01 landed (syntax spike); C-T02–C-T13 not started.
+> **Status**: C-T01 (syntax spike) and C-T02 (resolver captures) landed;
+> C-T07 (std.arr higher-order helpers) landed ahead of C-T03–C-T06/C-T08.
 >
 > **Posture reminder**: shape (`shape`/`conform`) remains the interface
 > mechanism — no separate trait layer. Card B (deep `==`, map-key expansion,
@@ -84,13 +85,21 @@ and a recursive struct case pass; direct-recursion invalid fixture fails
 with `RecursiveType`.
 
 ### C-T07 — std.arr higher-order helpers (D7)
-- [ ] Add/adjust std.arr helpers to accept closure/function values (`map`,
+- [x] Add/adjust std.arr helpers to accept closure/function values (`map`,
       `filter`, `foldl`/`foldr` as decided).
-- [ ] Update `std/arr.fln` docs/signatures and compiler builtin/stdlib wiring.
-- [ ] Pin behavior with e2e fixtures (numeric and string element cases).
+- [x] Update `std/arr.fln` docs/signatures and compiler builtin/stdlib wiring.
+- [x] Pin behavior with e2e fixtures (numeric and string element cases).
 
 **Acceptance**: `std.arr.map/filter/foldl` e2e fixtures green; existing
 `foldl`/`foldr` behavior unchanged (or migrated per D7 decision, recorded).
+
+> **As built (C-T07)**: added `std.arr.map/filter/foldl/foldr` as schematic
+> builtins sharing `std.collection.iter.*` signatures and `InlineIter`
+> lowering; `std.collection.iter.foldl/foldr` unchanged (D7 As built in
+> `PLAN.md`). Closure literals await C-T03/C-T04; the `Type::Func` slots
+> are already wired to receive them. Pinned by
+> `tests/e2e/valid/arr_helpers.fln`, `tests/e2e/invalid/arr_helpers_bad_fn.fln`,
+> and `typeck::tests::arr_helpers_*`.
 
 ### C-T08 — Closure e2e fixtures + regression
 - [ ] Valid: capture copy, capture move, nested closure, closure as arg,

@@ -1,8 +1,8 @@
 // 0.0.6 std library: `arr` module — array helpers.
 //
-// All six helpers are schematic — the single type variable `[T]` is the
-// bounded polymorphism of 0.0.3 (resolved per call site by the compiler,
-// never spelled by the user). They are VM intrinsics:
+// The six schematic element helpers (`[T]` is the bounded polymorphism of
+// 0.0.3, resolved per call site by the compiler, never spelled by the user)
+// are VM intrinsics:
 //
 //     std.arr.len(a)         // -> int
 //     std.arr.get(a, i)      // -> Result<T, string>  (Ok(T) in bounds, Err otherwise)
@@ -19,3 +19,31 @@
 // `flatten` removes **one** level of nesting only: `flatten(xss)` on
 // `[[[T]]]` yields `[[T]]` — chain `flatten` to reach deeper layers
 // explicitly (PLAN 0.0.6 D5).
+//
+// 0.1.3 C-T07 (D7): four higher-order helpers take a function value
+// (`T0` = element type, `T1` = mapped/accumulator type):
+//
+//     std.arr.map(arr, f)             // ([T0], (T0) -> T1) -> [T1]
+//     std.arr.filter(arr, pred)       // ([T0], (T0) -> bool) -> [T0]
+//     std.arr.foldl(arr, init, f)     // ([T0], T1, (T1, T0) -> T1) -> T1
+//     std.arr.foldr(arr, init, f)     // ([T0], T1, (T0, T1) -> T1) -> T1
+//
+// Example (with an ordinary `func`; a closure value reaches the same
+// `Type::Func` slots once C-T03/C-T04 land):
+//
+//     import std.arr;
+//     func inc(x: int): int = x + 1;
+//     xs = std.arr.map([1, 2, 3], inc);             // [2, 3, 4]
+//     ys = std.arr.filter([-1, 1, 2], is_pos);      // [1, 2]
+//     total = std.arr.foldl([1, 2, 3], 0, add);     // 6
+//
+// `foldl` calls `f(acc, elem)` left to right; `foldr` calls `f(elem, acc)`
+// right to left (backward by index, no reverse copy). On an empty array both
+// folds return `init`. All four are eager (arrays in, arrays out or a scalar
+// for the folds), compile inline into a loop with no runtime call or iterator
+// object, and share the signatures and semantics of `std.collection.iter.*`
+// (whose `foldl`/`foldr` behavior is unchanged).
+//
+// The function argument's arity, parameter types and return type must match
+// the schema exactly after type-variable substitution; elements are read as
+// bounds-checked copies, so the source array is never consumed.

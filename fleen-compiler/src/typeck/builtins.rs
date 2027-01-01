@@ -103,6 +103,9 @@ pub struct BuiltinSig {
 /// - `std.arr.push`: `[T], T -> [T]`  (returns a new array)
 /// - `std.arr.concat`: `[T], [T] -> [T]`  (0.0.6 T07, D5)
 /// - `std.arr.flatten`: `[[T]] -> [T]`  (one level; 0.0.6 T07, D5)
+/// - `std.arr.map` / `filter` / `foldl` / `foldr` (0.1.3 C-T07, D7):
+///   higher-order helpers taking a function value; same signatures and
+///   inline lowering as `std.collection.iter.*`.
 /// - `std.collection.iter.*` (0.0.3 V07): `map` / `filter` / `foldl` /
 ///   `foldr` (0.0.6 T07, D5 — `fold` renamed) / `take` — two type
 ///   variables where needed; each call is expanded inline by `lower`
@@ -396,6 +399,48 @@ pub fn builtins() -> Vec<BuiltinSig> {
             },
             ret: arr_t0(),
             lowering: BuiltinLowering::Intrinsic,
+        },
+        // 0.1.3 C-T07 (D7): higher-order array helpers taking a function
+        // value (named `func`, partial application, or closure once C-T03/
+        // C-T04 land). Their signatures mirror `std.collection.iter.*` and
+        // they expand inline through the same `InlineIter` lowering — no new
+        // opcode, bytecode stays v10 (D1). `std.collection.iter.foldl/foldr`
+        // keep their existing behavior unchanged.
+        BuiltinSig {
+            name: "std.arr.map",
+            param: BuiltinParam::Schematic {
+                params: vec![arr_t0(), Type::Func(vec![t0()], Box::new(t1()))],
+                ret: arr_t1(),
+            },
+            ret: arr_t1(),
+            lowering: BuiltinLowering::InlineIter,
+        },
+        BuiltinSig {
+            name: "std.arr.filter",
+            param: BuiltinParam::Schematic {
+                params: vec![arr_t0(), Type::Func(vec![t0()], Box::new(bool()))],
+                ret: arr_t0(),
+            },
+            ret: arr_t0(),
+            lowering: BuiltinLowering::InlineIter,
+        },
+        BuiltinSig {
+            name: "std.arr.foldl",
+            param: BuiltinParam::Schematic {
+                params: vec![arr_t0(), t1(), Type::Func(vec![t1(), t0()], Box::new(t1()))],
+                ret: t1(),
+            },
+            ret: t1(),
+            lowering: BuiltinLowering::InlineIter,
+        },
+        BuiltinSig {
+            name: "std.arr.foldr",
+            param: BuiltinParam::Schematic {
+                params: vec![arr_t0(), t1(), Type::Func(vec![t0(), t1()], Box::new(t1()))],
+                ret: t1(),
+            },
+            ret: t1(),
+            lowering: BuiltinLowering::InlineIter,
         },
         // std.collection.iter — schematic iterator helpers (0.0.3 V07,
         // F4). Each call is expanded inline by `lower` (`InlineIter`) into

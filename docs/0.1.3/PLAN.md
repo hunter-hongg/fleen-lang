@@ -196,6 +196,24 @@ std.arr.foldl(arr, 0, |acc, x| acc + x);
 - A closure passed where a function type is expected must match arity and
   (after inference) parameter/return types exactly.
 
+### D7 — As built (C-T07)
+
+- Added four schematic builtins `std.arr.map`, `std.arr.filter`,
+  `std.arr.foldl`, `std.arr.foldr` with the same signatures as
+  `std.collection.iter.*` and `InlineIter` lowering (no new opcode;
+  bytecode stays v10 per D1). `std.collection.iter.foldl`/`foldr`
+  behavior is **unchanged** — no migration, no breaking change.
+- The function argument is an ordinary `Type::Func` slot. Named `func`s,
+  partial applications, and (once C-T03/C-T04 land) closure values all
+  pass through it; D7's exact arity/parameter/return match is enforced by
+  the existing schematic `collect_bindings` + `unify_arg_ref_aware` path.
+- `std/arr.fln` documents the four signatures, fold directions, and the
+  ownership/copy contract. All four calls expand inline in `lower`, so no
+  VM change is required; bytecode stays v10 (D1).
+- **Dependency**: closure *literals* (`|x| x + 1`) still fail in typeck
+  until C-T03/C-T04 land; C-T07 delivers the std surface and wiring they
+  will consume.
+
 ---
 
 ## 2. Work items (Card A — Closures)

@@ -2153,6 +2153,95 @@ fn iter_map_function_arg_type_mismatch_does_not_compile() {
 }
 
 #[test]
+fn arr_helpers_match_iter_signatures() {
+    // 0.1.3 C-T07 (D7): std.arr exposes the same schematic higher-order
+    // signatures as std.collection.iter, so any function/closure value valid
+    // for one is valid for the other.
+    use crate::typeck::builtins::{find_builtin, resolve_schematic_call};
+    use crate::typeck::typed_hir::Type;
+
+    for name in ["map", "filter", "foldl", "foldr"] {
+        let arr = format!("std.arr.{name}");
+        let iter = format!("std.collection.iter.{name}");
+        let arr_sig = find_builtin(&arr).unwrap_or_else(|| panic!("{arr} must be a builtin"));
+        let iter_sig = find_builtin(&iter).unwrap_or_else(|| panic!("{iter} must be a builtin"));
+        use crate::typeck::builtins::BuiltinParam;
+        let (
+            BuiltinParam::Schematic {
+                params: arr_params,
+                ret: arr_param_ret,
+            },
+            BuiltinParam::Schematic {
+                params: iter_params,
+                ret: iter_param_ret,
+            },
+        ) = (&arr_sig.param, &iter_sig.param)
+        else {
+            panic!("{arr} and {iter} must both be schematic");
+        };
+        assert_eq!(arr_params, iter_params, "{arr} parameter schema mismatch");
+        assert_eq!(
+            arr_param_ret, iter_param_ret,
+            "{arr} schematic ret mismatch"
+        );
+        assert_eq!(arr_sig.ret, iter_sig.ret, "{arr} return type mismatch");
+        assert!(
+            matches!(
+                arr_sig.lowering,
+                crate::typeck::builtins::BuiltinLowering::InlineIter
+            ),
+            "{arr} must use inline lowering"
+        );
+    }
+
+    let map = find_builtin("std.arr.map").expect("std.arr.map must be a builtin");
+    let resolved = resolve_schematic_call(
+        &map,
+        &[
+            Type::Array(Box::new(Type::Int)),
+            Type::Func(vec![Type::Int], Box::new(Type::String)),
+        ],
+    )
+    .expect("map resolves arity-wise");
+    assert_eq!(resolved.ret_type, Type::Array(Box::new(Type::String)));
+    assert!(resolved.conflict.is_none());
+
+    let foldl = find_builtin("std.arr.foldl").expect("std.arr.foldl must be a builtin");
+    let resolved = resolve_schematic_call(
+        &foldl,
+        &[
+            Type::Array(Box::new(Type::String)),
+            Type::String,
+            Type::Func(vec![Type::String, Type::String], Box::new(Type::String)),
+        ],
+    )
+    .expect("foldl resolves arity-wise");
+    assert_eq!(resolved.ret_type, Type::String);
+    assert!(resolved.conflict.is_none());
+}
+
+#[test]
+fn arr_helpers_accept_function_values_in_inline_loops() {
+    // Direct calls inline into loops; a function value in a binding takes
+    // the CallValue path — both must reach codegen cleanly.
+    let bc = crate::compile(
+        "import std.arr;\n\
+         func inc(x: int): int = x + 1;\n\
+         func pos(x: int): bool = x > 0;\n\
+         func add(a: int, b: int): int = a + b;\n\
+         func main(): int {\n    \
+             f = inc;\n    \
+             xs = std.arr.map([1, 2], f);\n    \
+             ys = std.arr.filter(xs, pos);\n    \
+             n = std.arr.foldl(ys, 0, add);\n    \
+             m = std.arr.foldr(ys, 0, add);\n    \
+             n + m\n}\n",
+    )
+    .expect("std.arr higher-order helpers should compile through the full pipeline");
+    let _ = bc;
+}
+
+#[test]
 fn range_wrong_arity_at_typeck_level() {
     let errs = compile_err("func main(): int {\n    range(5, 6);\n    0\n}\n");
     assert!(
