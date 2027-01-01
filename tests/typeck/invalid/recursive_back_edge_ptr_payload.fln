@@ -1,0 +1,5 @@
+// 0.1.3 C-T06 (D3, review round 2): back-edge placeholder payloads must
+// still re-run PtrNotStorable on the substituted arguments.
+// expect-typeck: PtrNotStorable
+enum E<T> { V(T), R(box<E<ptr<int>>>), N }
+func main(): int = 0

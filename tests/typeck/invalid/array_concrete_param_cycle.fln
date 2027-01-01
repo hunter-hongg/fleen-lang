@@ -1,0 +1,5 @@
+// 0.1.3 C-T06 (D3, review round 2): `[E<int>]` wraps a concrete-arg
+// application, which is not D3 type-parameter indirection (`RecursiveType`).
+// expect-typeck: RecursiveType
+enum E<T> { V(T), R([E<int>]), N }
+func main(): int = 0

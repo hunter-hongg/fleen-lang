@@ -323,23 +323,34 @@ unchanged; per `TICKETS.md` rule refinements are recorded as an addendum):
     unchanged: `ptr` struct fields and enum payloads still fail with
     `PtrNotStorable` (pinned by
     `c_t06_ptr_and_array_unindirected_cycles_stay_rejected`).
-  - A type application `N<...>` whose arguments are **all bare type
-    parameters of the enclosing declaration** (`List<T>`, `Pair<T, U>`) is
-    the "type parameter" path: no inline edge to `N` itself. Applications
-    with concrete or composite arguments (`B<int>`, `Foo<List<T>>`) are
-    **not** type-param indirection and emit an inline edge to `N` (plus
-    walking their args), so `A { b: B<int> }` / `B<T> { a: A, tag: T }`
-    fails with `RecursiveType` (`A → B → A`) and growing self-applications
-    like `Foo<List<T>>` are conservatively rejected. Type-parameter
+  - Type references emit **labelled edges** (`CycleEdgeKind`, refined in
+    review round 2 below): a type application `N<...>` whose arguments are
+    **all bare type parameters of the enclosing declaration** (`List<T>`,
+    `Pair<T, U>`) emits a `ParamIndirection` edge; bare monomorphic `N` or an
+    application with concrete/composite arguments (`B<int>`, `Foo<List<T>>`)
+    emits an `Inline` edge. A cycle is rejected (`RecursiveType`) iff it
+    contains **at least one `Inline` edge** (`find_unindirected_cycles` runs
+    BFS reachability from `v` to `u` over all edges for each `Inline` edge
+    `u → v`). Pure `ParamIndirection` cycles (`List<T>` self-reference, or
+    mutual `MA<T> { b: MB<T> }` / `MB<T> { a: MA<T> }`) are permitted;
+    `A { b: B<int> }` / `B<T> { a: A, tag: T }` and growing self-applications
+    like `Foo<List<T>>` fail with `RecursiveType`. Type-parameter
     identifiers themselves (`T`) never match an unrelated struct/enum of
     the same name. (Cycles expressible only after substituting a type
     argument into a generic wrapper's `Param` field, such as
-    `struct W<T> { v: T } struct S<T> { w: W<S<T>> }`, are finite `Type`
-    trees via back-edge placeholders and conservatively non-Copy; Fleen
-    runtime `Value` storage is heap-vectored as noted below.)
-  - Other composites (`[T]`, `Result`, tuple, `map`, `ref`, `Func`) do NOT
-    break inline cycles for D3: `enum E { A, B([E]) }` and bare struct
-    cycles (`Node { next: Node }`, `A ↔ B`) remain rejected.
+    `struct W<T> { v: T } struct S<T> { w: W<S<T>> }`, emit one `Inline` edge
+    `S → W` with no return path and are finite `Type` trees via back-edge
+    placeholders, conservatively non-Copy; Fleen runtime `Value` storage is
+    heap-vectored as noted below. Nested type arguments do not emit separate
+    edges.)
+  - Containers (`[...]`, `Result`, tuple, `map`, `ref`, `Func`) do not create
+    their own edges — the walk recurses through them and emits the inner
+    reference's edge kind. So a bare monomorphic `[E]` (`enum E { A, B([E]) }`)
+    still emits an `Inline` edge and is rejected, while `[E<T>]` (and
+    `[Forest<T>]` as in `tests/e2e/valid/recursive_struct.fln`) emits the same
+    `ParamIndirection` edge as `E<T>` itself; `[E<int>]` with a concrete arg
+    emits `Inline` and is rejected. Bare struct cycles (`Node { next: Node }`,
+    `A ↔ B`) remain rejected.
 - **Diagnostic**: disallowed unindirected cycles now report
   `TypeckErrorKind::RecursiveType { path }` (e.g. `Bad → Bad`,
   `A → B → A`), superseding and removing `RecursiveStruct` and
@@ -420,6 +431,72 @@ unchanged; per `TICKETS.md` rule refinements are recorded as an addendum):
   - Extended `c_t06_ptr_and_array_unindirected_cycles_stay_rejected` to also
     assert `ptr` enum payload `PtrNotStorable` (matching the PLAN bullet
     above).
+- **Review round 2 fixes (second two-axis review, all reproduced pre-fix and
+  re-run post-fix with project `CARGO_HOME` offline)**:
+  - *Deliberate deviations from original D3 text reaffirmed*:
+    (1) Original D3's `box/pointer` wording: `ptr` positions stay a cycle
+    barrier only and remain sealed by `PtrNotStorable` per the 0.0.5 storage
+    rule (pinned by `c_t06_ptr_and_array_unindirected_cycles_stay_rejected`);
+    permitting `ptr` fields would weaken SPEC pointer safety, so D3 lifts
+    recursion behind `box` and bare type-param applications only.
+    (2) Original D3's "type-level fixpoint ... stops when the concrete
+    argument is fully applied": implemented via finite `Type` trees
+    (`back_edge` + `PartialEq` by declaration `id`) with conservative
+    `RecursiveType` rejection of growing self-applications (`Foo<List<T>>`),
+    rather than materializing infinitely nested type arguments; monomorphization
+    keeps 0.1.1 D8 caps unchanged (`mono.rs` untouched).
+  - *Back-edge storage-seal bypass* (`infer.rs`): pre-fix,
+    `enum E<T> { V(T), R(box<E<ptr<int>>>), N }`, its struct analogue
+    `struct S<T> { v: T, next: box<S<ptr<int>>> }`, `box<E<channel<int>>>`
+    and `box<S<Future<int>>>` all compiled with **exit 0** — the back-edge
+    `EnumInfo.payloads` / `StructInfo.field_skeleton` were empty placeholders,
+    and outer `box<...>` stops `contains_*`. Now `build_enum_app` /
+    `build_struct_app` queue back-edge use sites in
+    `pending_enum_app_storable` / `pending_struct_app_storable` and
+    `check_deferred_app_storable` (run after struct and enum phase 3 in
+    `typeck`) substitutes `conv_args` into the final converted skeletons.
+    Post-fix all four probes exit **1** with `PtrNotStorable` ("pointers
+    cannot be stored..."), `ChannelNotStorable` ("channels cannot be stored...")
+    and `FutureNotStorable` ("a Future cannot be stored...") respectively
+    (pinned by `c_t06_back_edge_applications_rerun_storage_seals`,
+    `recursive_back_edge_ptr_payload.fln`,
+    `recursive_back_edge_channel_field.fln`). Non-back-edge non-recursive
+    `E<ptr<int>>` already exited 1 before and after.
+  - *Mixed bare-param / concrete cycle escape* (`collect_inline_cycle_refs`
+    dropped `B<T>` edges): pre-fix `struct A<T> { b: B<T> }` with
+    `struct B<T> { a: A<int>, tag: T }` and `func f(x: B<int>): B<int> { x.a.b }`
+    compiled with **exit 0** (and `enum A<T>{V(B<T>)} enum B<T>{W(A<int>),U(T)}`
+    ran and printed `99`), leaving `B<int>` inline-containing `B<int>` with no
+    `box`. Post-fix both report **exit 1** `RecursiveType` ("recursive type is
+    not allowed: B → A → B"); pinned by
+    `c_t06_mixed_param_and_concrete_cycles_are_rejected`,
+    `struct_recursive_mixed_param_args.fln`, and e2e
+    `tests/e2e/invalid/recursive_type_mixed_args.{fln,exit,stderr}` (exit 1,
+    stderr needle `recursive type is not allowed: B → A → B`).
+  - *Container rule consistency*: pre-fix `enum E<T> { V(T), R([E<T>]), N }`
+    compiled (exit 0) while `struct F<T> { children: [F<int>] }` was rejected
+    and the old prose said "`[T]` never breaks inline cycles". Now the rule is
+    one consistent sentence — containers recurse and inherit the inner
+    reference's edge kind (`[E]` bare `Inline` rejected, `[E<T>]`
+    `ParamIndirection` allowed like `Forest<T>`'s `[Forest<T>]` in
+    `recursive_struct.fln`, `[E<int>]` concrete `Inline` rejected, and growing
+    `Foo<List<T>>` rejected with `RecursiveType: Foo → Foo` exit 1) — pinned by
+    `c_t06_container_wrapped_param_apps_and_growth_rule`,
+    `struct_recursive_container_param_app.fln` (valid) and
+    `array_concrete_param_cycle.fln` (invalid).
+  - *Standards cleanups*: `convert_struct_fields` reuses
+    `check_payload_storable` instead of inlining the three `contains_*` arms;
+    `exhaustiveness_enum_entry` / `enum_variant_skeleton` centralize the
+    repeated `enum_entries.get(...).and_then(...)` lookups; updated stale doc
+    comments on `convert_enum_payloads` and `EnumTable::converting`.
+  - *Non-recursive `PartialEq` / forward-reference scope note (Spec axis
+    (b)1)*: comparing `EnumInfo`/`StructInfo` by declaration `id` (with
+    `Type::App`/`StructApp` comparing `args`) and save/restore `param_scope`
+    are intrinsic to finite skeleton trees, not accidental scope creep — they
+    only turn pre-C-T06 crashes/mismatches (`box<C>` false type mismatch,
+    `Later<T>` debug panic) into compiling code. Non-recursive bytecode and
+    behavior remain pinned by `fleen-vm/tests/std_byte_identity.rs` and the
+    full workspace test suite (all green).
 
 ### D4 — Deep `==`
 

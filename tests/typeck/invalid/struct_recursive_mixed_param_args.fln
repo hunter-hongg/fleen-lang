@@ -1,0 +1,6 @@
+// 0.1.3 C-T06 (D3, review round 2): bare-param `B<T>` and concrete `A<int>`
+// cannot combine to hide an unboxed inline cycle.
+// expect-typeck: RecursiveType
+struct A<T> { b: B<T> }
+struct B<T> { a: A<int>, tag: T }
+func main(): int = 0

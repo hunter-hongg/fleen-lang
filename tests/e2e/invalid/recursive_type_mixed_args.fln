@@ -1,0 +1,8 @@
+// 0.1.3 C-T06 (D3, review round 2): mixing bare-param `B<T>` and concrete
+// `A<int>` along an unboxed cycle is still `RecursiveType`.
+struct A<T> { b: B<T> }
+struct B<T> { a: A<int>, tag: T }
+
+func f(x: B<int>): B<int> { x.a.b }
+
+func main(): int = 0

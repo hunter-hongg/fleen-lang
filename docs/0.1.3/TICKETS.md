@@ -269,9 +269,15 @@ with `RecursiveType`.
   replaces `RecursiveEnum`/`RecursiveStruct`). Recursive declarations are
   owned (non-Copy). No VM, verifier, opcode, or bytecode-version changes.
 - **Representation & consumers**: finite `Type` trees via `back_edge`
-  placeholders   (`is_copy` stops there as non-Copy; type-param cycle path applies to
-  applications with bare type-parameter args `N<T>`, while concrete-arg
-  cycles like `B<int>` still fail with `RecursiveType`),
+  placeholders (`is_copy` stops there as non-Copy). Cycle detection uses
+  labelled edges (`CycleEdgeKind`): bare-param applications `N<T>` emit
+  `ParamIndirection`, bare monomorphic / concrete-arg references emit
+  `Inline` (`box`/`ptr` emit none, containers recurse); only cycles with at
+  least one `Inline` edge fail with `RecursiveType`, so mixed `B<T>`/`A<int>`
+  cycles are caught while pure param cycles and `Forest<T>`'s `[Forest<T>]`
+  stay legal. Back-edge applications queue substituted storage-seal checks
+  (`check_deferred_app_storable`) so `box<E<ptr<int>>>` cannot slip through
+  an empty placeholder `payloads` vector.
   `EnumInfo`/`StructInfo` `PartialEq` by declaration `id`, skeleton lookup by `EnumId` in
   exhaustiveness (`infer.rs`) and pattern lowering (`LowerCtx.enum_payloads`),
   and all-wildcard column short-circuit in `pattern_rows_cover` for
@@ -294,16 +300,22 @@ with `RecursiveType`.
     and verified by `fleen-vm/tests/e2e.rs::valid_programs_print_expected_output`.
   - `tests/e2e/invalid/recursive_type_direct.{fln,exit,stderr}` (`enum Bad
     { A(Bad) }`, exit 1, stderr contains `recursive type is not allowed:
-    Bad → Bad`) and updated `enum_recursive` stderr; obsolete
-    `recursive_param_enum.*` removed from invalid. `enum_param_recursive`,
-    `enum_recursive_via_box`, `struct_recursive_via_box` moved to
-    `tests/typeck/valid/`; four remaining invalid typeck fixtures carry
-    `// expect-typeck: RecursiveType`.
+    Bad → Bad`) and updated `enum_recursive` stderr; review round 2 adds
+    e2e invalid `recursive_type_mixed_args.{fln,exit,stderr}` (`B → A → B`,
+    exit 1). Obsolete `recursive_param_enum.*` removed from invalid.
+    `enum_param_recursive`, `enum_recursive_via_box`, `struct_recursive_via_box`
+    moved to `tests/typeck/valid/` (plus round-2 valid
+    `struct_recursive_container_param_app.fln`); four original invalid typeck
+    fixtures plus round-2 `struct_recursive_mixed_param_args`,
+    `array_concrete_param_cycle` carry `// expect-typeck: RecursiveType`, and
+    round-2 `recursive_back_edge_ptr_payload` / `recursive_back_edge_channel_field`
+    carry `// expect-typeck: PtrNotStorable` / `ChannelNotStorable`.
   - `cargo test --offline -p fleen-compiler --test typeck_integration`
-    (34 tests incl. 8 new `c_t06_*` tests — 6 initial plus 2 two-axis review
-    regressions pinning the `Tree<T>` non-exhaustive stack overflow fix and
-    concrete-arg cycle rejection; PLAN `D3 — As built (C-T06)` review round 1)
-    and `cargo test --offline -p fleen-compiler` all green.
+    (37 tests incl. 11 `c_t06_*` tests — 8 from initial + review round 1 plus
+    3 review round 2 regressions pinning mixed param/concrete cycles,
+    back-edge storage seals, and container/growth rule consistency; PLAN
+    `D3 — As built (C-T06)` review round 2) and `cargo test --offline -p
+    fleen-compiler` all green.
   - Full gates with project `CARGO_HOME` offline: `cargo test --offline
     --workspace` all green, `cargo clippy --offline --workspace --all-targets
     -- -D warnings` clean, `cargo fmt --all -- --check` clean.

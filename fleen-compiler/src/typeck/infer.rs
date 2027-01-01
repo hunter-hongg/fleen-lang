@@ -19,7 +19,7 @@ use crate::typeck::typed_hir::{
     visit_params,
 };
 use crate::typeck::unify::{as_func_type, as_result_type, unify, unify_arg, unify_assign};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// One struct-table entry (0.0.3 V02). Built in three phases by
 /// [`TypeChecker::collect_structs`]: names registered, copy-ness computed
@@ -141,28 +141,55 @@ struct EnumVariantEntry {
     payload_types: Vec<Type>,
 }
 
-/// Collect the inline (unindirected) named type references in a field or
-/// payload type for cycle detection (0.1.3 C-T06, D3). `type_params` are the
-/// enclosing declaration's type-parameter names so `T` itself never names
-/// an unrelated declaration of the same name.
+/// Kind of reference edge in the cycle-detection graph (0.1.3 C-T06 D3,
+/// refined in review round 2). Keeping bare-parameter applications as
+/// *labelled edges* instead of dropping them prevents a mixed graph such as
+/// `A<T> { b: B<T> }` + `B<T> { a: A<int> }` from hiding the cycle behind the
+/// dropped `A → B` edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CycleEdgeKind {
+    /// Unindirected edge: a bare `N` or a concrete/composite application
+    /// `N<int>` / `Foo<List<T>>`. A cycle containing at least one `Inline`
+    /// edge is not D3-permitted and reports `RecursiveType`.
+    Inline,
+    /// Type-parameter application `N<T, U>` with non-empty arguments all of
+    /// which are bare type parameters of the enclosing declaration. Cycles
+    /// consisting solely of `ParamIndirection` edges are permitted by D3.
+    ParamIndirection,
+}
+
+/// Collect the named declaration references in a field or payload type for
+/// cycle detection (0.1.3 C-T06, D3; labelled-edge form in review round 2).
+/// `type_params` are the enclosing declaration's type-parameter names so
+/// `T` itself never names an unrelated declaration of the same name.
 ///
 /// - `box<T>` (and pointer position `ptr<T>`, which storage rules seal
-///   separately) is a finite indirection barrier: the walk stops.
+///   separately) is an indirection barrier: the walk stops and emits no edge.
 /// - A type application `N<...>` whose arguments are ALL bare type
-///   parameters of the enclosing declaration (`List<T>`, `Pair<T, U>`) is
-///   the type-param indirection permitted by D3: no inline edge to `N`.
-///   Applications with concrete or composite arguments (`B<int>`,
-///   `Foo<List<T>>`) are NOT type-param indirection and emit an inline edge
-///   to `N` (and walk their arguments).
-/// - Other containers (`[T]`, `Result`, tuple, `map`, `ref`, `Func`, …) carry
-///   their payloads by value for this rule and recurse.
-fn collect_inline_cycle_refs(ty: &ast::Type, type_params: &[String], f: &mut impl FnMut(&str)) {
+///   parameters of the enclosing declaration (`List<T>`, `Pair<T, U>`) emits
+///   a `ParamIndirection` edge to `N` and does not walk its arguments.
+/// - Any other application with arguments (`B<int>`, `Foo<List<T>>`) emits an
+///   `Inline` edge to `N` and does not emit separate edges for nested
+///   arguments (wrapper-`Param` substitution shapes such as `W<S<T>>` are
+///   finite `Type` trees via back-edge placeholders; see PLAN D3 As built).
+/// - Bare monomorphic `N` emits an `Inline` edge.
+/// - Containers (`[T]`, `Result`, tuple, `map`, `ref`, `Func`, …) recurse into
+///   their element types; they do not themselves create edges, so `[E]`
+///   (bare `E`) still yields an `Inline` edge while `[E<T>]` yields the same
+///   `ParamIndirection` edge as `E<T>` (matching `Forest<T>`'s
+///   `children: [Forest<T>]` in `tests/e2e/valid/recursive_struct.fln`).
+fn collect_cycle_refs(
+    ty: &ast::Type,
+    type_params: &[String],
+    f: &mut impl FnMut(&str, CycleEdgeKind),
+) {
     match ty {
         ast::Type::Named { name, args, .. } => {
+            if type_params.iter().any(|p| p == name) {
+                return;
+            }
             if args.is_empty() {
-                if !type_params.iter().any(|p| p == name) {
-                    f(name);
-                }
+                f(name, CycleEdgeKind::Inline);
             } else {
                 let type_param_app = args.iter().all(|a| {
                     matches!(
@@ -171,11 +198,10 @@ fn collect_inline_cycle_refs(ty: &ast::Type, type_params: &[String], f: &mut imp
                             if args.is_empty() && type_params.iter().any(|p| p == name)
                     )
                 });
-                if !type_param_app {
-                    f(name);
-                    for a in args {
-                        collect_inline_cycle_refs(a, type_params, f);
-                    }
+                if type_param_app {
+                    f(name, CycleEdgeKind::ParamIndirection);
+                } else {
+                    f(name, CycleEdgeKind::Inline);
                 }
             }
         }
@@ -183,27 +209,103 @@ fn collect_inline_cycle_refs(ty: &ast::Type, type_params: &[String], f: &mut imp
         ast::Type::Array(el)
         | ast::Type::Ref(el)
         | ast::Type::Future(el)
-        | ast::Type::Channel(el) => collect_inline_cycle_refs(el, type_params, f),
+        | ast::Type::Channel(el) => collect_cycle_refs(el, type_params, f),
         ast::Type::Tuple(elems) => {
             for e in elems {
-                collect_inline_cycle_refs(e, type_params, f);
+                collect_cycle_refs(e, type_params, f);
             }
         }
         ast::Type::Result(ok, err) => {
-            collect_inline_cycle_refs(ok, type_params, f);
-            collect_inline_cycle_refs(err, type_params, f);
+            collect_cycle_refs(ok, type_params, f);
+            collect_cycle_refs(err, type_params, f);
         }
         ast::Type::Func(params, ret) => {
             for p in params {
-                collect_inline_cycle_refs(p, type_params, f);
+                collect_cycle_refs(p, type_params, f);
             }
-            collect_inline_cycle_refs(ret, type_params, f);
+            collect_cycle_refs(ret, type_params, f);
         }
         ast::Type::Map { key, value } => {
-            collect_inline_cycle_refs(key, type_params, f);
-            collect_inline_cycle_refs(value, type_params, f);
+            collect_cycle_refs(key, type_params, f);
+            collect_cycle_refs(value, type_params, f);
         }
         ast::Type::Base(_) | ast::Type::Range => {}
+    }
+}
+
+/// Find cycles containing at least one `Inline` edge in the declaration
+/// reference graph (0.1.3 C-T06 review round 2, D3). A cycle whose edges are
+/// all `ParamIndirection` is D3's permitted type-parameter path and is not
+/// returned. For each `Inline` edge `u → v` we check by BFS whether `v`
+/// reaches `u` over *all* edges (inline and param-indirection); a reachable
+/// `u` yields the closed index sequence `[u, v, ..., u]` (last element equals
+/// `u`), so the cycle is guaranteed to contain the `Inline` edge `u → v`.
+/// Overlapping cycles over the same participant set are reported once;
+/// disjoint bad cycles each report. Deterministic for deterministic `adj`.
+fn find_unindirected_cycles(adj: &[Vec<(usize, CycleEdgeKind)>]) -> Vec<Vec<usize>> {
+    let n = adj.len();
+    let mut cycles = Vec::new();
+    let mut reported_sets: HashSet<Vec<usize>> = HashSet::new();
+    for u in 0..n {
+        for &(v, kind) in &adj[u] {
+            if kind != CycleEdgeKind::Inline {
+                continue;
+            }
+            let mut prev: Vec<Option<usize>> = vec![None; n];
+            let mut visited = vec![false; n];
+            let mut queue = VecDeque::new();
+            visited[v] = true;
+            queue.push_back(v);
+            while let Some(cur) = queue.pop_front() {
+                if cur == u {
+                    break;
+                }
+                for &(next, _) in &adj[cur] {
+                    if !visited[next] {
+                        visited[next] = true;
+                        prev[next] = Some(cur);
+                        queue.push_back(next);
+                    }
+                }
+            }
+            if !visited[u] {
+                continue;
+            }
+            // Follow `prev` from `u` back to `v`: that sequence is already
+            // forward cycle order starting at `u` and ending at `v`.
+            let mut cycle = vec![u];
+            let mut cur = u;
+            while cur != v {
+                match prev[cur] {
+                    Some(p) => {
+                        cur = p;
+                        cycle.push(cur);
+                    }
+                    None => break,
+                }
+            }
+            let mut key = cycle.clone();
+            key.sort_unstable();
+            key.dedup();
+            if !reported_sets.insert(key) {
+                continue;
+            }
+            cycle.push(u);
+            cycles.push(cycle);
+        }
+    }
+    cycles
+}
+
+/// Deduplicated adjacency push for cycle graphs (keeps BFS queues small).
+fn push_cycle_edge(
+    adj: &mut [Vec<(usize, CycleEdgeKind)>],
+    from: usize,
+    to: usize,
+    kind: CycleEdgeKind,
+) {
+    if !adj[from].contains(&(to, kind)) {
+        adj[from].push((to, kind));
     }
 }
 
@@ -236,7 +338,9 @@ struct EnumTable {
     /// `Type::Param(i)`; outside the scope it never does.
     param_scope: Vec<String>,
     /// Enums whose payload conversion is in flight (`convert_enum_payloads`
-    /// re-entry guard; a re-entry means an enum cycle, already reported).
+    /// re-entry guard; a re-entry is a cycle back-edge — either D3-permitted
+    /// type-param indirection or a cycle phase 2a reported — and produces a
+    /// `back_edge: true` placeholder snapshot).
     converting: HashSet<usize>,
     /// Raw payload shapes kept from `collect_enums` phase 1 for the
     /// on-demand conversion (`convert_enum_payloads`); drained once every
@@ -471,6 +575,29 @@ fn patterns_are_total(enum_entries: &[EnumEntry], ps: &[&TypedPatternHir], ty: &
     }
 }
 
+/// Look up an enum table entry for exhaustiveness (invariant lookup shared
+/// by the coverage functions so the table index and diagnostic text live
+/// once — C-T06 review round 2).
+fn exhaustiveness_enum_entry(enum_entries: &[EnumEntry], enum_id: EnumId) -> &EnumEntry {
+    match enum_entries.get(enum_id.0 as usize) {
+        Some(entry) => entry,
+        None => unreachable!("enum id in exhaustiveness indexes the enum table"),
+    }
+}
+
+/// Payload skeleton slice of variant `idx` of enum `enum_id`, or `None` when
+/// either index is out of range.
+fn enum_variant_skeleton(
+    enum_entries: &[EnumEntry],
+    enum_id: EnumId,
+    idx: usize,
+) -> Option<&[Type]> {
+    enum_entries
+        .get(enum_id.0 as usize)
+        .and_then(|e| e.variants.get(idx))
+        .map(|v| v.payload_types.as_slice())
+}
+
 /// Whether a group of patterns jointly covers every declared variant of an
 /// enum type. A binding (via or/type-guard) covers the whole type — e.g.
 /// `Some(inner)` binds the entire `Pair<int, string>` payload — otherwise
@@ -484,9 +611,7 @@ fn enum_group_covers(
     if ps.iter().any(|p| is_binding_pattern(p)) {
         return true;
     }
-    let Some(entry) = enum_entries.get(enum_id.0 as usize) else {
-        unreachable!("enum scrutinee id always indexes the typeck enum table");
-    };
+    let entry = exhaustiveness_enum_entry(enum_entries, enum_id);
     let count = entry.variants.len();
     (0..count).all(|idx| {
         ps.iter()
@@ -559,10 +684,8 @@ fn pattern_covers_variant(
         } => {
             *variant_index as usize == idx
                 && payloads.iter().enumerate().all(|(i, sub)| {
-                    match enum_entries
-                        .get(enum_id.0 as usize)
-                        .and_then(|e| e.variants.get(idx))
-                        .and_then(|v| v.payload_types.get(i))
+                    match enum_variant_skeleton(enum_entries, enum_id, idx)
+                        .and_then(|skel| skel.get(i))
                     {
                         Some(skel) => {
                             patterns_are_total(enum_entries, &[sub], &substitute_params(skel, args))
@@ -605,11 +728,7 @@ fn variant_arms_jointly_total(
     args: &[Type],
     idx: usize,
 ) -> bool {
-    let Some(skel) = enum_entries
-        .get(enum_id.0 as usize)
-        .and_then(|e| e.variants.get(idx))
-        .map(|v| v.payload_types.as_slice())
-    else {
+    let Some(skel) = enum_variant_skeleton(enum_entries, enum_id, idx) else {
         unreachable!("variant index comes from iterating the enum table");
     };
     let mut rows: Vec<CoverageRow<'_>> = Vec::new();
@@ -680,9 +799,7 @@ fn pattern_rows_cover(
                 Type::App(_, args) => args,
                 _ => &[],
             };
-            let Some(entry) = enum_entries.get(info.id.0 as usize) else {
-                unreachable!("enum type id in exhaustiveness indexes the enum table");
-            };
+            let entry = exhaustiveness_enum_entry(enum_entries, info.id);
             entry.variants.iter().enumerate().all(|(v, variant)| {
                 // The matched constructor's payloads become the next columns.
                 let ptys: Vec<Type> = variant
@@ -969,6 +1086,14 @@ pub struct TypeChecker {
     /// Enum table: entries, name index, and the two conversion-state
     /// fields the on-demand payload pass uses (0.0.6 T04, 0.0.7 T04).
     enums: EnumTable,
+    /// Back-edge `Type::App` / `Type::StructApp` use sites built while the
+    /// target declaration was still mid-conversion (empty placeholder
+    /// skeletons). Drained against final converted skeletons by
+    /// `check_deferred_app_storable` after phase 3 so a recursive
+    /// `box<E<ptr<int>>>` cannot bypass `PtrNotStorable` / channel / Future
+    /// seals on the placeholder's empty `payloads` (0.1.3 C-T06 review 2).
+    pending_enum_app_storable: Vec<(EnumId, Vec<Type>, Span)>,
+    pending_struct_app_storable: Vec<(StructId, Vec<Type>, Span)>,
     /// Function name → (is_unsafe, is_trusted) mapping. Built during typeck.
     func_flags: HashMap<String, (bool, bool)>,
     /// The program's per-file `#feature` sets (0.0.8 T05, D1). Typeck runs
@@ -1115,6 +1240,8 @@ impl TypeChecker {
             struct_converting: HashSet::new(),
             structs_raw: Vec::new(),
             enums: EnumTable::default(),
+            pending_enum_app_storable: Vec::new(),
+            pending_struct_app_storable: Vec::new(),
             func_flags: HashMap::new(),
             features: crate::FeatureTable::empty(),
             shape_decls: HashMap::new(),
@@ -1454,10 +1581,17 @@ impl TypeChecker {
         let conv_args: Vec<Type> = args.iter().map(|a| self.convert_type(a, span)).collect();
         self.convert_enum_payloads(id.0 as usize);
         let info = self.enum_info_for(id);
-        for payloads in &info.payloads {
-            for p in payloads {
-                let sub = substitute_params(p, &conv_args);
-                self.check_payload_storable(&sub, span);
+        if info.back_edge {
+            // Placeholder `payloads` is empty; defer until the declaration's
+            // real skeletons are final (C-T06 review round 2).
+            self.pending_enum_app_storable
+                .push((id, conv_args.clone(), span));
+        } else {
+            for payloads in &info.payloads {
+                for p in payloads {
+                    let sub = substitute_params(p, &conv_args);
+                    self.check_payload_storable(&sub, span);
+                }
             }
         }
         Type::App(Box::new(info), conv_args)
@@ -1494,9 +1628,16 @@ impl TypeChecker {
         // self`) and before the error-reporting phase (which does too), so
         // the two `&self`-free phases are separated by one `&self` borrow.
         let entry_snapshot = self.structs[id.0 as usize].clone();
-        for f in &entry_snapshot.fields {
-            let sub = substitute_params(&f.1, &conv_args);
-            self.check_payload_storable(&sub, span);
+        if !entry_snapshot.converted {
+            // Back-edge placeholder: `field_skeleton`/`fields` are still
+            // empty, so defer the seal to final fields (C-T06 review 2).
+            self.pending_struct_app_storable
+                .push((id, conv_args.clone(), span));
+        } else {
+            for f in &entry_snapshot.fields {
+                let sub = substitute_params(&f.1, &conv_args);
+                self.check_payload_storable(&sub, span);
+            }
         }
         let info = StructInfo {
             id,
@@ -1561,6 +1702,36 @@ impl TypeChecker {
             self.add_error(TypeckErrorKind::FutureNotStorable, span);
         } else if ty.contains_ptr() {
             self.add_error(TypeckErrorKind::PtrNotStorable, span);
+        }
+    }
+
+    /// Re-run the storable seals for back-edge applications recorded while
+    /// their target declaration was mid-conversion (0.1.3 C-T06 review 2).
+    /// Called once after struct phase 3 and enum phase 3 complete, when every
+    /// converted entry carries its full skeletons. Substitution uses the
+    /// use-site `conv_args` just like the non-back-edge loops in
+    /// `build_enum_app` / `build_struct_app`.
+    fn check_deferred_app_storable(&mut self) {
+        for (id, conv_args, span) in std::mem::take(&mut self.pending_enum_app_storable) {
+            let subs: Vec<Type> = self.enums.entries[id.0 as usize]
+                .variants
+                .iter()
+                .flat_map(|v| v.payload_types.iter())
+                .map(|p| substitute_params(p, &conv_args))
+                .collect();
+            for sub in subs {
+                self.check_payload_storable(&sub, span);
+            }
+        }
+        for (id, conv_args, span) in std::mem::take(&mut self.pending_struct_app_storable) {
+            let subs: Vec<Type> = self.structs[id.0 as usize]
+                .fields
+                .iter()
+                .map(|(_, ty, _)| substitute_params(ty, &conv_args))
+                .collect();
+            for sub in subs {
+                self.check_payload_storable(&sub, span);
+            }
         }
     }
 
@@ -1649,10 +1820,12 @@ impl TypeChecker {
     /// T04): a parameterized payload naming an enum declared *later* must
     /// find converted skeletons to substitute into, so `build_enum_app`
     /// enters here on demand and the declaration-order loop below just
-    /// forces every enum. The `type_param_scope`-style single-setter rule
-    /// applies: the scope is installed around exactly one enum's conversion
-    /// and cleared before this returns. Re-entry on the same enum (an enum
-    /// cycle that phase 2a already reported) degrades to an empty skeleton.
+    /// forces every enum. The enclosing `param_scope` is saved and restored
+    /// around this enum's conversion (0.1.3 C-T06). Re-entry on an enum
+    /// already mid-conversion on the current stack returns immediately via
+    /// the `converting` guard; callers then read `enum_info_for`, which
+    /// yields a `back_edge: true` snapshot with empty `payloads` and keeps
+    /// `Type` trees finite.
     fn convert_enum_payloads(&mut self, id: usize) {
         if self.enums.entries[id].converted {
             return;
@@ -1743,13 +1916,30 @@ impl TypeChecker {
             self.struct_by_name.insert(decl.name.clone(), id);
         }
 
-        // Phase 2a: unindirected cycle detection (C-T06, D3: `box` and
-        // type-parameter applications break inline cycles and are legal).
-        let mut color: Vec<u8> = vec![0; self.structs.len()]; // 0 white, 1 gray, 2 black
-        for start in 0..self.structs.len() {
-            if color[start] == 0 {
-                self.detect_struct_cycle(start, &raw, &mut color, &mut Vec::new());
+        // Phase 2a: unindirected cycle detection (C-T06, D3; review round 2):
+        // `box`/`ptr` emit no edge, bare-param applications emit
+        // `ParamIndirection`, and any cycle with an `Inline` edge is rejected.
+        let mut adj: Vec<Vec<(usize, CycleEdgeKind)>> = vec![Vec::new(); self.structs.len()];
+        for (i, fields) in raw.iter().enumerate() {
+            let type_params = &self.structs[i].type_params;
+            for (_, ty, _) in fields {
+                collect_cycle_refs(ty, type_params, &mut |name, kind| {
+                    if let Some(&target) = self.struct_by_name.get(name) {
+                        push_cycle_edge(&mut adj, i, target.0 as usize, kind);
+                    }
+                });
             }
+        }
+        for cycle in find_unindirected_cycles(&adj) {
+            let path = cycle
+                .iter()
+                .map(|&i| self.structs[i].name.as_str())
+                .collect::<Vec<_>>()
+                .join(" → ");
+            self.add_error(
+                TypeckErrorKind::RecursiveType { path },
+                self.structs[cycle[0]].decl_span,
+            );
         }
 
         // Phase 2b: copy-ness in dependency order (memoized DFS).
@@ -1787,13 +1977,7 @@ impl TypeChecker {
             .into_iter()
             .map(|(name, ty, span)| {
                 let conv = self.convert_type(&ty, span);
-                if conv.contains_channel() {
-                    self.add_error(TypeckErrorKind::ChannelNotStorable, span);
-                } else if conv.contains_future() {
-                    self.add_error(TypeckErrorKind::FutureNotStorable, span);
-                } else if conv.contains_ptr() {
-                    self.add_error(TypeckErrorKind::PtrNotStorable, span);
-                }
+                self.check_payload_storable(&conv, span);
                 (name, conv, span)
             })
             .collect();
@@ -1808,7 +1992,9 @@ impl TypeChecker {
     /// Three phases, mirroring [`Self::collect_structs`]:
     /// 1. register every declaration's name (duplicates reported);
     /// 2. unindirected cycle detection (`RecursiveType` since C-T06, D3:
-    ///    `box`/pointer barriers and type-param applications are permitted)
+    ///    `box`/`ptr` emit no edge and cycles made only of bare type-param
+    ///    applications `N<T>` are permitted; any cycle containing an `Inline`
+    ///    edge is rejected)
     ///    — then copy-ness (`is_copy(E)` = every variant payload is Copy,
     ///    D1). Enum verdicts may depend on struct verdicts (an enum payload
     ///    may name a struct), so this pass runs **after**
@@ -1861,16 +2047,33 @@ impl TypeChecker {
         // payload conversion can re-enter for a later-declared enum.
         self.enums.raw = raw.clone();
 
-        // Phase 2a: unindirected cycle detection (C-T06, D3). Only
-        // enum-to-enum inline edges close an enum cycle; the struct side
-        // has no unindirected cycles (`RecursiveType` already ran) and
-        // cannot name enums back, so a payload reaching a struct
-        // terminates there.
-        let mut color: Vec<u8> = vec![0; self.enums.entries.len()]; // 0 white, 1 gray, 2 black
-        for start in 0..self.enums.entries.len() {
-            if color[start] == 0 {
-                self.detect_enum_cycle(start, &raw, &mut color, &mut Vec::new());
+        // Phase 2a: unindirected cycle detection (C-T06, D3; review round 2).
+        // Only enum-to-enum edges close an enum cycle; struct references
+        // terminate there (struct fields cannot name enums, and a struct
+        // field naming an enum is an `unknown type` resolve/typeck error).
+        let mut adj: Vec<Vec<(usize, CycleEdgeKind)>> = vec![Vec::new(); self.enums.entries.len()];
+        for (i, variants) in raw.iter().enumerate() {
+            let type_params = &self.enums.entries[i].type_params;
+            for (_, payloads) in variants {
+                for (ty, _) in payloads {
+                    collect_cycle_refs(ty, type_params, &mut |name, kind| {
+                        if let Some(&target) = self.enums.by_name.get(name) {
+                            push_cycle_edge(&mut adj, i, target.0 as usize, kind);
+                        }
+                    });
+                }
             }
+        }
+        for cycle in find_unindirected_cycles(&adj) {
+            let path = cycle
+                .iter()
+                .map(|&i| self.enums.entries[i].name.as_str())
+                .collect::<Vec<_>>()
+                .join(" → ");
+            self.add_error(
+                TypeckErrorKind::RecursiveType { path },
+                self.enums.entries[cycle[0]].decl_span,
+            );
         }
 
         // Phase 2b: copy-ness in dependency order (memoized DFS over enum
@@ -1893,71 +2096,6 @@ impl TypeChecker {
         }
         // Drained by the conversions (each took its slot); ensure clean.
         self.enums.raw = Vec::new();
-    }
-
-    /// DFS cycle detection over unindirected enum payload references
-    /// (0.0.6 D2; narrowed by 0.1.3 C-T06 D3 to edges not passing through
-    /// `box`/pointer or type-parameter application). `path` carries the
-    /// current stack of enum names; a gray hit closes a cycle and reports
-    /// `RecursiveType` with the full path. Struct references terminate
-    /// (structs cannot name enums back).
-    fn detect_enum_cycle(
-        &mut self,
-        id: usize,
-        raw: &[RawEnumVariants],
-        color: &mut [u8],
-        path: &mut Vec<String>,
-    ) {
-        if color[id] == 1 {
-            // Cycle closes here: render from the first occurrence of `id`.
-            let start = path
-                .iter()
-                .position(|n| *n == self.enums.entries[id].name)
-                .unwrap_or(0);
-            let mut cycle: Vec<String> = path[start..].to_vec();
-            cycle.push(self.enums.entries[id].name.clone());
-            let span = self.enums.entries[id].decl_span;
-            self.add_error(
-                TypeckErrorKind::RecursiveType {
-                    path: cycle.join(" → "),
-                },
-                span,
-            );
-            return;
-        }
-        if color[id] == 2 {
-            return;
-        }
-        color[id] = 1;
-        path.push(self.enums.entries[id].name.clone());
-        let refs =
-            self.enum_payload_enum_refs(&raw[id], &self.enums.entries[id].type_params.clone());
-        for r in refs {
-            self.detect_enum_cycle(r, raw, color, path);
-        }
-        path.pop();
-        color[id] = 2;
-    }
-
-    /// Enum ids directly referenced by enum `raw` payload types (via `Named`
-    /// names resolved through the enum table; struct names and unknown names
-    /// are skipped — they get their own error at conversion time).
-    fn enum_payload_enum_refs(
-        &self,
-        variants: &RawEnumVariants,
-        type_params: &[String],
-    ) -> Vec<usize> {
-        let mut refs = Vec::new();
-        for (_, payloads) in variants {
-            for (ty, _) in payloads {
-                collect_inline_cycle_refs(ty, type_params, &mut |name| {
-                    if let Some(&r) = self.enums.by_name.get(name) {
-                        refs.push(r.0 as usize);
-                    }
-                });
-            }
-        }
-        refs
     }
 
     /// D1 copy verdict for enum `id`: Copy iff every variant payload type is
@@ -2028,66 +2166,6 @@ impl TypeChecker {
             // now keeps its struct Copy.
             ast::Type::Tuple(elems) => elems.iter().all(|e| self.ast_type_is_copy_with_enums(e)),
         }
-    }
-
-    /// DFS cycle detection over unindirected struct field references
-    /// (0.1.3 C-T06 D3). `path` carries the current stack of struct names;
-    /// a gray hit closes a cycle and reports `RecursiveType` with the full
-    /// path.
-    fn detect_struct_cycle(
-        &mut self,
-        id: usize,
-        raw: &[Vec<(String, ast::Type, Span)>],
-        color: &mut [u8],
-        path: &mut Vec<String>,
-    ) {
-        if color[id] == 1 {
-            // Cycle closes here: render from the first occurrence of `id`.
-            let start = path
-                .iter()
-                .position(|n| *n == self.structs[id].name)
-                .unwrap_or(0);
-            let mut cycle: Vec<String> = path[start..].to_vec();
-            cycle.push(self.structs[id].name.clone());
-            let span = self.structs[id].decl_span;
-            self.add_error(
-                TypeckErrorKind::RecursiveType {
-                    path: cycle.join(" → "),
-                },
-                span,
-            );
-            return;
-        }
-        if color[id] == 2 {
-            return;
-        }
-        color[id] = 1;
-        path.push(self.structs[id].name.clone());
-        let refs = self.struct_field_struct_refs(&raw[id], &self.structs[id].type_params.clone());
-        for r in refs {
-            self.detect_struct_cycle(r, raw, color, path);
-        }
-        path.pop();
-        color[id] = 2;
-    }
-
-    /// Struct ids directly referenced by `raw` field types (via `Named`
-    /// names resolved through the table; unknown names are skipped here —
-    /// they get their own error at conversion time).
-    fn struct_field_struct_refs(
-        &self,
-        fields: &[(String, ast::Type, Span)],
-        type_params: &[String],
-    ) -> Vec<usize> {
-        let mut refs = Vec::new();
-        for (_, ty, _) in fields {
-            collect_inline_cycle_refs(ty, type_params, &mut |name| {
-                if let Some(&r) = self.struct_by_name.get(name) {
-                    refs.push(r.0 as usize);
-                }
-            });
-        }
-        refs
     }
 
     /// D2 copy verdict for struct `id`: Copy iff every field type is Copy.
@@ -2420,6 +2498,9 @@ impl TypeChecker {
         // 0.0.6 T04: enums after structs — an enum payload may name a struct,
         // so struct copy verdicts must be final first (D1).
         self.collect_enums(&hir);
+        // C-T06 review 2: all phase-3 skeletons are now final, so back-edge
+        // applications recorded during conversion can run their storage seals.
+        self.check_deferred_app_storable();
         // 0.1.2 S-T03: shapes/conforms before signatures so conform method
         // sigs and shape bounds are available during body checking.
         self.collect_shapes(&hir);

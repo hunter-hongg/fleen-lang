@@ -1,0 +1,5 @@
+// 0.1.3 C-T06 (D3, review round 2): struct back-edge placeholder fields
+// must still re-run ChannelNotStorable on the substituted arguments.
+// expect-typeck: ChannelNotStorable
+struct S<T> { v: T, next: box<S<channel<int>>> }
+func main(): int = 0

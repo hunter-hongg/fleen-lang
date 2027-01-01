@@ -414,6 +414,115 @@ fn c_t06_concrete_type_arg_cycles_are_not_type_param_indirection() {
 }
 
 #[test]
+fn c_t06_mixed_param_and_concrete_cycles_are_rejected() {
+    // C-T06 review round 2: dropping the bare-param `B<T>` edge used to hide
+    // the concrete return edge `A<int>` (`B<int>` inline-contained `B<int>`).
+    let bad_struct = "struct A<T> { b: B<T> }\n\
+                      struct B<T> { a: A<int>, tag: T }\n\
+                      func f(x: B<int>): B<int> { x.a.b }\n\
+                      func main(): int = 0";
+    let errs = typeck_str(bad_struct).expect_err("mixed struct param/concrete cycle must fail");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveType { path } if path.contains('B')
+        )),
+        "expected RecursiveType for mixed struct cycle, got {errs:?}"
+    );
+
+    let bad_enum = "enum A<T> { V(B<T>) }\n\
+                    enum B<T> { W(A<int>), U(T) }\n\
+                    func main(): int = 0";
+    let errs = typeck_str(bad_enum).expect_err("mixed enum param/concrete cycle must fail");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveType { .. }
+        )),
+        "expected RecursiveType for mixed enum cycle, got {errs:?}"
+    );
+
+    // Positive control: a cycle made only of bare type-parameter applications
+    // is D3's param-indirection path and still typechecks (and is non-Copy).
+    let ok_mutual = "struct MA<T> { b: MB<T> }\n\
+                     struct MB<T> { a: MA<T> }\n\
+                     func main(): int = 0";
+    typeck_str(ok_mutual).expect("pure mutual bare-param applications stay permitted");
+}
+
+#[test]
+fn c_t06_back_edge_applications_rerun_storage_seals() {
+    // C-T06 review round 2: `box<E<ptr<int>>>` reaches `E<ptr<int>>` while
+    // `E` is mid-conversion; the placeholder `EnumInfo` has `payloads: []`
+    // (and `StructInfo.field_skeleton` is empty), which used to skip the
+    // use-site storage seal. Both enum and struct back-edges must re-run the
+    // substituted payload/field seal once phase 3 completes.
+    use fleen_compiler::typeck::error::TypeckErrorKind;
+
+    let cases: Vec<(&str, &str)> = vec![
+        (
+            "enum E<T> { V(T), R(box<E<ptr<int>>>), N }\nfunc main(): int = 0",
+            "PtrNotStorable",
+        ),
+        (
+            "struct S<T> { v: T, next: box<S<ptr<int>>> }\nfunc main(): int = 0",
+            "PtrNotStorable",
+        ),
+        (
+            "enum E<T> { V(T), R(box<E<channel<int>>>), N }\nfunc main(): int = 0",
+            "ChannelNotStorable",
+        ),
+        (
+            "struct S<T> { v: T, next: box<S<Future<int>>> }\nfunc main(): int = 0",
+            "FutureNotStorable",
+        ),
+    ];
+    for (src, expected) in cases {
+        let errs = typeck_str(src).expect_err(expected);
+        let hit = errs.iter().any(|e| {
+            matches!(
+                (&e.kind, expected),
+                (TypeckErrorKind::PtrNotStorable, "PtrNotStorable")
+                    | (TypeckErrorKind::ChannelNotStorable, "ChannelNotStorable")
+                    | (TypeckErrorKind::FutureNotStorable, "FutureNotStorable")
+            )
+        });
+        assert!(hit, "expected {expected}, got {errs:?}");
+    }
+
+    // Positive control: a recursive instantiation with storable arguments
+    // must not trigger any deferred storable error.
+    typeck_str("enum L<T> { Cons(T, box<L<T>>), Nil }\nfunc main(): int = 0")
+        .expect("storable box-indirected generic payload must stay accepted");
+}
+
+#[test]
+fn c_t06_container_wrapped_param_apps_and_growth_rule() {
+    // Bare-param application `E<T>` remains param indirection under a
+    // container (same rule as `Forest<T>`'s `children: [Forest<T>]` fixture),
+    // while bare `[E]` and concrete-arg `[E<int>]` stay unindirected cycles.
+    typeck_str("enum E<T> { V(T), R([E<T>]), N }\nfunc main(): int = 0")
+        .expect("array of bare-param application follows E<T> rule");
+    typeck_str("struct F<T> { children: [F<T>], tag: T }\nfunc main(): int = 0")
+        .expect("array of bare-param struct app follows F<T> rule");
+
+    for bad in [
+        "enum E { A, B([E]) }\nfunc main(): int = 0",
+        "enum E<T> { V(T), R([E<int>]), N }\nfunc main(): int = 0",
+        "enum Foo<T> { F(Foo<List<T>>), N }\nenum List<T> { Cons(T, List<T>), Nil }\nfunc main(): int = 0",
+    ] {
+        let errs = typeck_str(bad).expect_err(bad);
+        assert!(
+            errs.iter().any(|e| matches!(
+                e.kind,
+                fleen_compiler::typeck::error::TypeckErrorKind::RecursiveType { .. }
+            )),
+            "expected RecursiveType for {bad}, got {errs:?}"
+        );
+    }
+}
+
+#[test]
 fn ptr_enum_payload_is_not_storable() {
     // 0.0.6 T04 (D1): payload storage follows the struct-field rules — a
     // `ptr<T>` payload is rejected (`PtrNotStorable` family).

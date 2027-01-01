@@ -1,0 +1,5 @@
+// 0.1.3 C-T06 (D3, review round 2): a container wrapping a bare-param
+// application `[F<T>]` follows the same rule as `F<T>` itself; bare `[F]`
+// and concrete `[F<int>]` stay rejected (see invalid fixtures).
+struct F<T> { children: [F<T>], tag: T }
+func main(): int = 0
