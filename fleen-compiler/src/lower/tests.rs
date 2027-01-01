@@ -4809,14 +4809,17 @@ fn closure_owned_capture_moves_local_into_env() {
 }
 
 #[test]
-fn closure_global_and_function_captures_are_not_env_parameters() {
+fn closure_global_copy_capture_snapshots_into_env_and_function_names_stay_direct() {
     let mir = lower_src(
         "g = 10;\nfunc helper(x: int): int = x * 2;\nfunc main(): int { f = |x: int| helper(x) + g; f(3) }",
     );
     let closures = closure_funcs(&mir);
     assert_eq!(closures.len(), 1);
     let cf = closures[0];
-    assert_eq!(cf.params, 1, "only closure param x is a parameter slot");
+    assert_eq!(
+        cf.params, 2,
+        "leading env slot for snapshot of g plus closure param x"
+    );
 
     let helper_fid = find_func(&mir, "helper").func_id;
     let body_kinds: Vec<&MirInstrKind> = cf
@@ -4827,13 +4830,15 @@ fn closure_global_and_function_captures_are_not_env_parameters() {
         .collect();
     assert!(
         body_kinds.contains(&&MirInstrKind::Call(helper_fid)),
-        "function-name capture calls directly by FuncId: {body_kinds:?}"
+        "function-name capture is not in env; calls directly by FuncId: {body_kinds:?}"
     );
     assert!(
-        body_kinds
-            .iter()
-            .any(|k| matches!(k, MirInstrKind::LoadGlobal(_))),
-        "global capture reads the global directly in the body: {body_kinds:?}"
+        body_kinds.contains(&&MirInstrKind::LoadLocal(0))
+            && !body_kinds.iter().any(|k| matches!(
+                k,
+                MirInstrKind::LoadGlobal(_) | MirInstrKind::CloneGlobal(_)
+            )),
+        "body reads the captured global snapshot from leading slot 0: {body_kinds:?}"
     );
 
     let main_kinds: Vec<&MirInstrKind> = flat(find_func(&mir, "main"))
@@ -4841,16 +4846,51 @@ fn closure_global_and_function_captures_are_not_env_parameters() {
         .map(|i| &i.kind)
         .collect();
     assert!(
-        main_kinds
+        main_kinds.windows(2).any(|w| matches!(
+            w,
+            [MirInstrKind::LoadGlobal(_), MirInstrKind::PartialApply(1)]
+        )) && main_kinds
             .iter()
-            .any(|k| matches!(k, MirInstrKind::LoadFunc(fid) if *fid == cf.func_id))
-            && !main_kinds
-                .iter()
-                .any(|k| matches!(k, MirInstrKind::PartialApply(_))),
-        "global/function captures need no PartialApply at creation: {main_kinds:?}"
+            .any(|k| matches!(k, MirInstrKind::LoadFunc(fid) if *fid == cf.func_id)),
+        "Copy global is loaded into env and bound via PartialApply(1): {main_kinds:?}"
     );
     assert_consistent_stack_depths(&mir);
-    crate::codegen::codegen(mir).expect("global/function capture closure encodes");
+    crate::codegen::codegen(mir).expect("global snapshot closure encodes");
+}
+
+#[test]
+fn closure_owned_global_capture_snapshots_via_clone_global_at_creation() {
+    let mir = lower_src("arr = [10, 20];\nfunc main(): int { f = |x: int| arr[x]; f(1) }");
+    let closures = closure_funcs(&mir);
+    assert_eq!(closures.len(), 1);
+    let cf = closures[0];
+    assert_eq!(cf.params, 2, "env slot for arr snapshot plus param x");
+    let body_kinds: Vec<&MirInstrKind> = cf
+        .blocks
+        .iter()
+        .flat_map(|b| b.instrs.iter())
+        .map(|i| &i.kind)
+        .collect();
+    assert!(
+        !body_kinds.iter().any(|k| matches!(
+            k,
+            MirInstrKind::CloneGlobal(_) | MirInstrKind::LoadGlobal(_)
+        )),
+        "body reads the captured array snapshot slot, not the live global: {body_kinds:?}"
+    );
+    let main_kinds: Vec<&MirInstrKind> = flat(find_func(&mir, "main"))
+        .iter()
+        .map(|i| &i.kind)
+        .collect();
+    assert!(
+        main_kinds.windows(2).any(|w| matches!(
+            w,
+            [MirInstrKind::CloneGlobal(_), MirInstrKind::PartialApply(1)]
+        )),
+        "owned global snapshot deep-copies via CloneGlobal before PartialApply(1): {main_kinds:?}"
+    );
+    assert_consistent_stack_depths(&mir);
+    crate::codegen::codegen(mir).expect("owned global snapshot closure encodes");
 }
 
 #[test]
@@ -4915,4 +4955,32 @@ fn global_initializer_closure_lowers_to_load_func_without_call() {
     ));
     assert_consistent_stack_depths(&mir);
     crate::codegen::codegen(mir).expect("global closure initializer encodes");
+}
+
+#[test]
+fn global_initializer_closure_captures_global_snapshot_via_partial_apply() {
+    let mir =
+        lower_src("base = 5;\ngmul: (int) -> int = |x| x * base;\nfunc main(): int { gmul(3) }");
+    let closures = closure_funcs(&mir);
+    assert_eq!(closures.len(), 1);
+    assert_eq!(
+        closures[0].params, 2,
+        "leading global capture slot + param x"
+    );
+    let gmul = mir
+        .globals
+        .iter()
+        .find(|g| g.name == "gmul")
+        .expect("gmul global");
+    let init_kinds: Vec<&MirInstrKind> = gmul.init.iter().map(|i| &i.kind).collect();
+    assert!(
+        matches!(
+            init_kinds.as_slice(),
+            [MirInstrKind::LoadFunc(fid), MirInstrKind::LoadGlobal(_), MirInstrKind::PartialApply(1)]
+                if *fid == closures[0].func_id
+        ),
+        "global-init closure snapshots global into env: {init_kinds:?}"
+    );
+    assert_consistent_stack_depths(&mir);
+    crate::codegen::codegen(mir).expect("capturing global closure initializer encodes");
 }

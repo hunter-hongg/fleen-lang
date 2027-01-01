@@ -118,9 +118,10 @@ card refines a decision only by adding a decision entry here.
   appended to `Mir::funcs` during `lower` on the post-monomorphization
   `TypedHir`, so nested closures and each monomorphized instance of a generic
   function body synthesize their own function with a stable `FuncId`).
-  Its parameter list is the local captures in capture-list order as **leading
-  parameters** (`slots 0..k`), followed by the closure's parameters (`slots
-  k..k+n`). Its return type is the closure `Func` type's return type.
+  Its parameter list is the variable captures (local and global) in
+  capture-list order as **leading parameters** (`slots 0..k`), followed by
+  the closure's parameters (`slots k..k+n`). Its return type is the closure
+  `Func` type's return type.
 - **Capture environment carrier**: instead of registering a `struct_defs`
   anonymous-struct type and passing a `Value::Struct` for field access, the
   capture record is carried by the existing `Value::Func` `captures` list
@@ -134,22 +135,33 @@ card refines a decision only by adding a decision entry here.
   parameter type is `Func` (its indirect call emits `CallValue`), so
   `Value::Func` is what makes "first-class (`Func`-like) and callable"
   (C-T04 checkbox 3) hold everywhere without closure-specific trampolines.
-- **Which captures are stored in env**: only local variable captures (a slot
-  exists for `cap.binding_id` in the enclosing function's `SlotAlloc`). Copy
-  captures (`cap.copy || cap.ty.is_copy()`) load with `LoadLocal`; owned
-  non-Copy local captures move with `MoveLocal` (matching ownership's
-  `register_moved`). Global captures and function/builtin-name captures are
-  not stored in env: inside the synthesized body they resolve through the
-  normal global table (`LoadGlobal`/`CloneGlobal`) and direct `Call(fid)`
-  (`is_function_binding`) paths. A capture-free closure emits a bare
-  `LoadFunc` and no `PartialApply`. Global-initializer closures have no
-  enclosing local frame and lower to a bare `LoadFunc` (global/function
-  captures read directly in the body).
+- **Which captures are stored in env (updated by C-T04 review fix)**: all
+  *variable* captures — local variable captures (holding a slot in the
+  enclosing `SlotAlloc`) and global variable captures. Local Copy captures
+  load with `LoadLocal`; owned non-Copy local captures move with `MoveLocal`
+  (matching ownership's `register_moved`). Global captures are **snapshotted
+  at closure creation** (`LoadGlobal` for Copy types, `CloneGlobal` deep-copy
+  for non-Copy types) and bound via `PartialApply` into leading slots — this
+  matches typeck's `TypedCaptureHir::is_copy_capture` rule (`is_global` sets
+  `copy = true`) and C-T03's "a captured global is a snapshot" contract.
+  Preloading global capture `binding_id`s into the synthesized frame's
+  `SlotAlloc` makes body identifiers resolve to the snapshot slot
+  (`Location::Local`) rather than `LoadGlobal`/`CloneGlobal` live reads.
+  Function/builtin-name captures are **not** stored in env: function names
+  resolve via `LoadFunc` / direct `Call(fid)` and builtins (`print`, `Ok`,
+  `Err`, `range`, …) resolve by name through typeck's builtin/ctor paths (and
+  `BindingKind::Builtin` bindings are skipped during capture classification).
+  A closure with no variable captures emits a bare `LoadFunc` and no
+  `PartialApply`. Global-initializer closures lower through
+  `lower_global_init` in the `__init__` frame using the same env snapshot
+  sequence (a global-init closure with no variable captures likewise emits a
+  bare `LoadFunc`).
 - **Body slot isolation**: `allocate_closure_slots` preloads capture slots
-  `0..k` and parameter slots `k..k+n` in a fresh `SlotAlloc`, then runs the
-  ordinary body slot collector on the closure body only. Nested closure
-  bodies reserve no slots in the enclosing frame (`collect_expr`'s
-  `Closure` arm is `{}` in enclosing functions and nested closures).
+  `0..k` and parameter slots `k..k+n` in a fresh `SlotAlloc` (via `slot_for`),
+  then runs the ordinary body slot collector on the closure body only.
+  Nested closure bodies reserve no slots in the enclosing frame
+  (`collect_expr`'s `Closure` arm is `{}` in enclosing functions and nested
+  closures).
 - **Bytecode version lock**: no new opcode family, no v11, no new table or
   layout change, no `fleen-vm` or `fleen-verify` code change. `PartialApply`
   (`0xCE`) is the existing v8 opcode already accepted by `fleen-verify` and
@@ -158,9 +170,33 @@ card refines a decision only by adding a decision entry here.
   (`MODULE_VERSION`/`MODULE_VERSION_V8`), one with v9/v10 triggers still
   lifts content-driven to `9`/`10`, and a closure-free module is
   byte-identical to before (verified by the full workspace suite, including
-  `std_byte_identity` and the 0.1.2 e2e suite). C-T05 is closed as N/A and D1
-  fallback (a) was not needed for C-T04's scope (recursive self-capturing
-  closures are not claimed supported).
+  `std_byte_identity` and the 0.1.2 e2e suite). C-T05 is closed as N/A; the
+  D1 recursive-closure fallback condition is explicitly revised below.
+
+- **D1 fallback revision (C-T04 review decision entry — narrows D1's
+  planning-level fallback rule)**: D1's original decision text above
+  ("Fall back to (a) … only if (b) cannot express recursive closures or
+  mutual recursion through closures") and `TICKETS.md`'s posture reminder
+  are **revised** by this entry rather than silently bypassed. By-value /
+  move capture binds env values at closure creation time, while a local
+  binding in Fleen is not in scope inside its own initializer (the same
+  three-way binding rule as `x = x + 1`), so a local closure value cannot
+  capture *itself* by value (`f = |n| ... f(n-1)`), nor mutually capture a
+  sibling local closure that is declared later, without mutable reference
+  cells or a new recursive closure ABI. Switching to fallback (a) (a new
+  opcode family, VM value/upvalue representation, verifier rules, and
+  content-driven v11) solely for self/mutually-recursive *local closure
+  values* would discard C-T04's zero-opcode v10 carrier for cases Fleen can
+  already express without new opcodes. **Decision**: recursive and mutually
+  recursive call patterns use named `func` declarations / top-level
+  functions (which support recursion natively in v8/v10 bytecode). Recursive
+  local closures do **not** trigger D1 fallback (a) in 0.1.3; fallback (a)
+  is retired for this release unless a future board reopens D1 with a new
+  decision entry. Self-reference to the local name inside the assigned
+  closure initializer fails cleanly at resolve with `UndeclaredVariable`
+  (pinned by `closure_self_reference_in_own_initializer_is_undeclared_variable`
+  in `fleen-compiler/tests/resolver_integration.rs`); C-T08's invalid
+  fixture for recursive self-capture should pin `undeclared variable`.
 
 ### D2 — Closure syntax
 
@@ -179,14 +215,19 @@ greet = |name| { std.io.println(name); };
 - A closure captures by **move** any free variable it references that is not
   `Copy`; `Copy` free variables are captured by copy. This matches 0.0.4's
   ownership boundary (no borrow crosses a closure boundary).
+
+> Boundary note (C-T04 D2 addendum): `ref` captures and fork-handle captures
+> (types containing `channel` / `Future` / `ptr`) are statically rejected
+> (`RefCapturedByClosure` / `ForkHandleCapturedByClosure`) rather than moved;
+> other owned non-Copy values move-capture as stated above.
 - Captured variables are **frozen** for the closure's lifetime: the enclosing
   function may not mutate a captured mutable binding after the closure is
   created (mirrors Rust's borrow checker at the single point of capture).
 - **Locks**: `|...|` becomes a new expression form. No new reserved word.
 
-### D2 — Addendum (C-T04): fork-handle captures and unknown capture names
+### D2 — Addendum (C-T04): capture boundaries, diagnostics, and frame rules
 
-Two boundary clarifications from C-T04 implementation and its two-axis review:
+Boundary clarifications from C-T04 implementation and its reviews:
 
 - **Fork-handle captures are rejected statically**: `ref` captures were
   already rejected by C-T02 (`RefCapturedByClosure`). C-T04 adds typeck
@@ -216,6 +257,47 @@ Two boundary clarifications from C-T04 implementation and its two-axis review:
   removed (`UnknownCapture` in C-T02's "name TBD" diagnostic line is
   superseded by `UndeclaredVariable`; C-T08's "unknown capture" invalid
   fixture should pin `undeclared variable` stderr).
+- **Free-variable collection soundness (C-T04 review fixes)**: free-variable
+  collection mirrors lexical scopes exactly so `captures` matches what
+  `resolve_expr` binds in the body:
+  - `bound` inserts inside a block are removed on block exit (tracking only
+    names absent on entry), so inner-block / `if`-branch shadowing never
+    hides an outer variable referenced after the block. Pattern bindings in
+    `choose` arms are added to the arm's `bound` *before* walking the guard
+    (guards can reference pattern bindings, as `resolve_choose_expr` binds).
+  - `Expr::Select` walks each arm's channel expression and body plus the
+    `otherwise` block (previously `{}`), so `select` bodies cannot hide
+    captures from the `ForkHandleCapturedByClosure` check or slot table.
+  - `BindingKind::Builtin` bindings (`print`, `range`, `range_from`, and the
+    prelude `Ok`/`Err` builtins seeded in the resolver's global scope) are
+    skipped from `captures` like function/module names: typeck resolves
+    builtins and prelude constructors by name and has no value binding for
+    the resolver's builtin IDs (previously `|v: int| Ok(v)` produced a
+    phantom `Ok` capture and failed typeck with `undefined variable Ok`).
+  - Closure parameter type annotations run `resolve_type` in the resolver
+    (like `func` parameters) so `|o: Result<int, string>|` maps onto internal
+    `Type::Result` before typeck's `convert_type`.
+- **Closure function-frame context (C-T04 review fixes)**: `typeck_closure`
+  types its body as its own function frame — `with_loop_depth(0, …)` (loops
+  do not cross closure boundaries) plus push/pop around body typeck (popped
+  before any early return, matching `typeck_func_decl`) of:
+  - `fn_ret_stack`: closure's expected `Func` return type (`Some(ret)` when
+    an expected `Func` context supplies one, `None` otherwise). Since
+    `lower_question` emits `Terminator::Return` in the *synthesized* function,
+    `?` checks that return type against D6's declared-`Result` rule: `?` is
+    legal when the closure has an expected `Result` return context (e.g.
+    annotated `f: (T) -> Result<U, E>` binding or typed `Func` parameter/
+    return position) and propagates `Err` out of the closure, never out of
+    the outer function. In a closure without an expected `Result` return
+    context `?` is rejected with `QuestionOutsideResultFn` (matching an
+    unannotated `func` declaration under D6). Previously `?` borrowed the
+    outer function's return type and could emit `Return(Err)` inside an
+    `int`-returning closure.
+  - `fn_unsafe_stack` / `fn_trusted_stack`: pushed `false` — closures do not
+    inherit an enclosing `unsafe`/`trusted` declaration's capability flags
+    (same lexical rule as nested `func` declarations; SPEC §14).
+  (`fn_async_stack` intentionally stays outer-inheriting per D4's
+  `ref`/pointer-in-async rule, and `typeck_await` is legal in sync frames.)
 
 ### D3 — Recursive generic types
 

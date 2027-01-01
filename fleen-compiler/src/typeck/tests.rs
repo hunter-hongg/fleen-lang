@@ -6633,3 +6633,105 @@ fn closure_fork_handle_capture_is_rejected_statically() {
         assert!(!e.to_string().is_empty());
     }
 }
+
+// ---- 0.1.3 C-T04 review fixes: closure function-frame context ----
+
+#[test]
+fn closure_question_rejected_in_non_result_closure_even_inside_result_fn() {
+    let src = r#"
+func div(a: int, b: int): Result<int, string> {
+    if b == 0 { Err("zero") } else { Ok(a / b) }
+}
+func outer(): Result<int, string> {
+    f = |x: int| {
+        v = div(x, 0)?;
+        v
+    };
+    g = f(1);
+    Ok(g)
+}
+func main(): int { 0 }
+"#;
+    let errs = compile_err(src);
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::QuestionOutsideResultFn)),
+        "expected QuestionOutsideResultFn inside non-Result closure, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_question_uses_closure_expected_result_return_inside_int_fn() {
+    let src = r#"
+func main(): int {
+    f: (Result<int, string>) -> Result<int, string> = |r| {
+        v = r?;
+        Ok(v + 1)
+    };
+    0
+}
+"#;
+    compile_ok(src);
+}
+
+#[test]
+fn closure_question_error_type_checked_against_closure_return_not_outer() {
+    // Outer function returns Result<int, int>, closure's expected return is
+    // Result<int, string>; `?` on Result<_, int> inside the closure must fail
+    // against the closure's E = string, not the outer E = int.
+    let src = r#"
+func main(): Result<int, int> {
+    f: (Result<int, string>) -> Result<int, string> = |r| {
+        e: Result<int, int> = Err(1);
+        v = e?;
+        r
+    };
+    Err(0)
+}
+"#;
+    let errs = compile_err(src);
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::QuestionTypeMismatch { .. })),
+        "expected QuestionTypeMismatch for closure's own error type, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_does_not_inherit_trusted_or_unsafe_context() {
+    let src = "trusted func main(): int { x = 42; f = |y: int| addr x; 0 }";
+    let errs = compile_err(src);
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::UnsafeOpOutsideUnsafe)),
+        "expected UnsafeOpOutsideUnsafe for addr inside non-trusted closure, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_param_prelude_result_annotation_and_ctor_resolve() {
+    // Closure param annotation `Result<int, string>` must run `resolve_type`
+    // (else `Result` reaches typeck unqualified), and `Ok`/`Err` ctor names in
+    // the body must not be collected as captures.
+    let src = r#"
+func main(): int {
+    f = |o: Result<int, string>| {
+        choose clone o {
+            when Ok(v) if v > 0 { v }
+            when Ok(v) { v + 1 }
+            when Err(e) { 0 }
+        }
+    };
+    a: Result<int, string> = Ok(5);
+    f(clone a)
+}
+"#;
+    let hir = compile_ok(src);
+    let TypedExprHir::Closure { captures, .. } = main_var_init(&hir, "f") else {
+        panic!("expected closure for f");
+    };
+    assert!(
+        captures.is_empty(),
+        "prelude Result ctors in body are not value captures: {captures:?}"
+    );
+}

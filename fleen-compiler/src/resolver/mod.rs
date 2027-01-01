@@ -1851,21 +1851,25 @@ impl Resolver {
                 for (name, ty, param_span) in &closure.params {
                     let binding_id = self.next_binding_id();
                     let hir_id = self.next_hir_id();
+                    // Run the same `resolve_type` pass as function params so
+                    // prelude/enum/module names (e.g. `Result<int, string>`)
+                    // reach typeck's `convert_type` already qualified.
+                    let ty_resolved = ty.as_ref().map(|t| self.resolve_type(t, *param_span));
                     let binding = Binding {
                         id: binding_id,
                         kind: BindingKind::Parameter,
                         mutable: false,
                         builtin: false,
-                        ref_param: matches!(ty, Some(Type::Ref(_))),
+                        ref_param: matches!(&ty_resolved, Some(Type::Ref(_))),
                         span: *param_span,
                         hir_id,
                         global_name: None,
-                        ty: ty.clone(),
+                        ty: ty_resolved.clone(),
                     };
                     let _ = self.scopes.declare(name.clone(), binding);
                     params_hir.push(ClosureParamHir {
                         name: name.clone(),
-                        ty: ty.clone(),
+                        ty: ty_resolved,
                         binding_id,
                         hir_id,
                         span: *param_span,
@@ -1903,6 +1907,15 @@ impl Resolver {
                             // undeclared identifiers before reaching here),
                             // so these resolve through module/variant tables
                             // rather than a captured local binding — skip.
+                            continue;
+                        }
+                        Some(b) if b.kind == BindingKind::Builtin => {
+                            // Builtins (`print`, `range`, `Ok`/`Err` prelude
+                            // ctors, ...) have a resolver builtin binding but
+                            // no typeck value binding: they are resolved by
+                            // name through typeck's builtin/ctor paths, never
+                            // stored in a closure env. Skip them like module
+                            // path roots instead of emitting a phantom capture.
                             continue;
                         }
                         Some(b) if b.ref_param => {
@@ -3866,17 +3879,37 @@ fn collect_free_vars_block(
     bound: &mut HashSet<String>,
     out: &mut Vec<(String, Span)>,
 ) {
+    // Block-local bindings shadow outer names only for the rest of this
+    // block. Record the names that were absent on entry and remove them on
+    // exit so shadowing never leaks into sibling blocks or the outer tail
+    // (a shadowed outer name stays present in `bound` throughout).
+    let mut added: Vec<String> = Vec::new();
     for stmt in &block.stmts {
         match stmt {
             Stmt::Decl(Decl::Var(v)) => {
                 collect_free_vars_expr(&v.init, bound, out);
-                bound.insert(v.name.clone());
+                if bound.insert(v.name.clone()) {
+                    added.push(v.name.clone());
+                }
             }
             Stmt::Decl(Decl::Const(c)) => {
                 collect_free_vars_expr(&c.init, bound, out);
-                bound.insert(c.name.clone());
+                if bound.insert(c.name.clone()) {
+                    added.push(c.name.clone());
+                }
             }
-            Stmt::Decl(Decl::Func(_)) => {}
+            // Function/type/enum/shape declarations do not bind a local
+            // value name in `bound` (and nested named functions do not
+            // capture from the enclosing closure frame).
+            Stmt::Decl(
+                Decl::Func(_)
+                | Decl::CurriedSignature(_)
+                | Decl::CurriedBody(_)
+                | Decl::Struct(_)
+                | Decl::Enum(_)
+                | Decl::Shape(_)
+                | Decl::Conform(_),
+            ) => {}
             Stmt::Expr(e, _) => collect_free_vars_expr(e, bound, out),
             Stmt::Break(_) | Stmt::Continue(_) => {}
             Stmt::Destructure(ds) => {
@@ -3884,14 +3917,18 @@ fn collect_free_vars_block(
                 let mut names = Vec::new();
                 collect_pattern_bindings(&ds.pattern, &mut names);
                 for n in names {
-                    bound.insert(n);
+                    if bound.insert(n.clone()) {
+                        added.push(n);
+                    }
                 }
             }
-            _ => {}
         }
     }
     if let Some(tail) = &block.tail_expr {
         collect_free_vars_expr(tail, bound, out);
+    }
+    for name in added {
+        bound.remove(&name);
     }
 }
 
@@ -4005,14 +4042,16 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
         Expr::Choose(e) => {
             collect_free_vars_expr(&e.scrutinee, bound, out);
             for arm in &e.arms {
-                if let Some(g) = &arm.guard {
-                    collect_free_vars_expr(g, bound, out);
-                }
                 let mut names = Vec::new();
                 collect_pattern_bindings(&arm.pattern, &mut names);
                 let mut arm_bound = bound.clone();
                 for n in names {
                     arm_bound.insert(n);
+                }
+                // Pattern bindings are in scope in both the guard and the
+                // arm body (see `resolve_choose_expr`).
+                if let Some(g) = &arm.guard {
+                    collect_free_vars_expr(g, &mut arm_bound, out);
                 }
                 collect_free_vars_block(&arm.body, &mut arm_bound, out);
             }
@@ -4025,7 +4064,15 @@ fn collect_free_vars_expr(expr: &Expr, bound: &mut HashSet<String>, out: &mut Ve
             }
             collect_free_vars_expr(&c.body, &mut cb, out);
         }
-        Expr::Select(_) => { /* deferred */ }
+        Expr::Select(e) => {
+            for arm in &e.arms {
+                collect_free_vars_expr(&arm.channel, bound, out);
+                collect_free_vars_block(&arm.body, bound, out);
+            }
+            if let Some(otherwise) = &e.otherwise {
+                collect_free_vars_block(otherwise, bound, out);
+            }
+        }
         Expr::Int(_, _) | Expr::Float(_, _) | Expr::Bool(_, _) | Expr::Str(_, _) => {}
     }
 }

@@ -1,0 +1,53 @@
+// 0.1.3 C-T04 review regressions: shadowed block/branch bindings do not hide
+// outer captures; builtin ctors/functions are not captured; `?` propagates
+// from the closure's own Result return; global captures snapshot into env;
+// global-initializer closures capture globals through env too.
+import std.io;
+import std.str;
+
+base = 5;
+gmul: (int) -> int = |x| x * base;
+
+func main(): int {
+    // Block and if-branch shadowing: inner `x` bindings are local to their
+    // blocks; tail reads outer `x = 10`.
+    x = 10;
+    shadow = |y: int| { { x = 1; x }; x + y };
+    std.io.println(shadow(0) as string);
+    std.io.println(shadow(5) as string);
+    branch = |y: int| { if y > 0 { x = 1; 0 } else { 0 }; x };
+    std.io.println(branch(1) as string);
+    std.io.println(branch(0) as string);
+
+    // Builtin `Ok` / `print` names inside a closure body are not captures.
+    p = |v: int| { print((v as string)); res: Result<int, string> = Ok(v); v * 2 };
+    std.io.println(p(21) as string);
+
+    // `?` inside a closure whose expected return is Result returns from the
+    // closure (main continues to handle both Ok and Err arms).
+    f: (Result<int, string>) -> Result<int, string> = |r| {
+        v = r?;
+        Ok(v + 1)
+    };
+    a: Result<int, string> = Ok(41);
+    b: Result<int, string> = Err("boom");
+    choose f(move a) {
+        when Ok(v) { std.io.println(v as string); }
+        when Err(e) { std.io.println(e); }
+    };
+    choose f(move b) {
+        when Ok(v) { std.io.println(v as string); }
+        when Err(e) { std.io.println(e); }
+    };
+
+    // Owned non-Copy global capture snapshots via CloneGlobal into env and
+    // is readable across repeated calls.
+    arr = [7, 9];
+    pick = |i: int| arr[i];
+    std.io.println(pick(1) as string);
+    std.io.println(pick(0) as string);
+
+    // Global-initializer closure captured `base` into env.
+    std.io.println(gmul(4) as string);
+    0
+}

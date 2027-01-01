@@ -3596,7 +3596,23 @@ impl TypeChecker {
         // D4 lexical containment rule as a nested `func` declaration. Without
         // this reset a `break` inside a loop-contained closure would pass
         // typeck and reach lower with no enclosing loop to jump to.
+        //
+        // C-T04 review fix: `?` and unsafe/trusted flags are per-frame too.
+        // `lower_question` emits `Terminator::Return` in the synthesized
+        // closure, so `?` must check the closure's expected return type
+        // (`None` when no `Func` context supplies one, matching an unannotated
+        // `func` whose return type is undeclared per D6) rather than borrowing
+        // the outer function's return type. Closures likewise do not inherit
+        // an enclosing `unsafe`/`trusted` declaration's flags (nested `func`
+        // rule, SPEC §14). Pop all three before any early return so an error
+        // never leaks a stale frame flag into a later function.
+        self.fn_ret_stack.push(expected_ret.cloned());
+        self.fn_unsafe_stack.push(false);
+        self.fn_trusted_stack.push(false);
         let body_result = self.with_loop_depth(0, |s| s.typeck_expr(body, expected_ret));
+        self.fn_ret_stack.pop();
+        self.fn_unsafe_stack.pop();
+        self.fn_trusted_stack.pop();
         let typed_body = match body_result {
             Ok(b) => b,
             Err(e) => {

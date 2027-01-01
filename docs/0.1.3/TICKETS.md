@@ -13,9 +13,10 @@
 > mechanism — no separate trait layer. Card B (deep `==`, map-key expansion,
 > file I/O) is zero-opcode work. Card A (closures) prefers desugaring to
 > struct + top-level function (D1, bytecode stays v10); a new closure opcode
-> family is allowed only if desugaring cannot express recursive/mutual
-> closure cases, and must be content-driven (v11 only when a closure is
-> encoded). Every card touching a shared path keeps non-closure / non-`==`
+> family was originally allowed if desugaring could not express recursive/
+> mutual closure cases (narrowed by the C-T04 D1 fallback revision in
+> `PLAN.md`: recursive/mutual local call patterns use named `func` functions;
+> fallback (a) is retired for 0.1.3, keeping zero new opcodes and v10 ceiling). Every card touching a shared path keeps non-closure / non-`==`
 > behavior byte-identical; the full 0.1.2 e2e suite is the standing
 > regression net.
 
@@ -39,7 +40,8 @@
 - [ ] Resolver: collect free variables referenced by the closure body;
       classify each capture as `Copy`-capture or move-capture; reject
       capture of `ref` bindings across the closure boundary.
-- [ ] Error diagnostics: `UnknownCapture`, `RefCapturedByClosure` (name TBD).
+- [ ] Error diagnostics: `UnknownCapture` (removed by C-T04, superseded by
+      `UndeclaredVariable` — see Diagnostic note below), `RefCapturedByClosure` (name TBD).
 
 **Acceptance**: resolver unit tests pin free-variable set and capture kind;
 existing resolver tests green.
@@ -119,20 +121,24 @@ reservation; C-T04 below replaced that rejection with the desugaring.)
   synthesize one function per instantiated use with concrete parameter,
   capture, and return types and no `binding_id` collisions across frames.
   Codegen and `MirInstrKind` are unchanged: lowering emits existing
-  `LoadFunc`, `LoadLocal`/`MoveLocal`, `PartialApply(k)` (`k` in leading
-  capture order), and existing `CallValue` at call sites. Synthesized
-  `MirFunc`s take captures as leading parameters (`slots 0..k`), then
-  closure parameters (`slots k..k+n`), with body locals starting at `k+n`.
+  `LoadFunc`, `LoadLocal`/`MoveLocal`, `LoadGlobal`/`CloneGlobal` (for global
+  env snapshots), `PartialApply(k)` (`k` in leading capture order), and
+  existing `CallValue` at call sites. Synthesized `MirFunc`s take variable
+  captures as leading parameters (`slots 0..k`), then closure parameters
+  (`slots k..k+n`), with body locals starting at `k+n`.
 - **Capture record carrier (D1 refinement, added to `PLAN.md`)**: the
   capture-field record lives in the existing `Value::Func` `captures`
   `Box<[Value]>` rather than a new `struct_defs` anonymous-struct entry —
-  documented in `PLAN.md` `D1 — As built (C-T04)`. Copy captures load via
-  `LoadLocal`; owned local non-Copy captures move via `MoveLocal` (matching
-  ownership's move verdict); owned globals and function/builtin names are
-  skipped from env and read/called directly inside the closure body via the
-  ordinary global/function tables. Capture-free closures and global-init
-  closures emit a bare `LoadFunc` (no `PartialApply`); global-init closures
-  go through `lower_global_init` (now `&mut LowerCtx`).
+  documented in `PLAN.md` `D1 — As built (C-T04)`. Local Copy captures load
+  via `LoadLocal`; owned local non-Copy captures move via `MoveLocal`
+  (matching ownership's move verdict); global variable captures snapshot at
+  creation (`LoadGlobal` for Copy, `CloneGlobal` deep-copy for non-Copy) into
+  leading slots so the body reads the snapshot slot (matching C-T03's
+  `is_copy_capture` global-snapshot rule); function/builtin names are skipped
+  from env and called/resolved by name inside the body. Closures with no
+  variable captures emit a bare `LoadFunc` (no `PartialApply`); global-init
+  closures go through `lower_global_init` (now `&mut LowerCtx`) with the same
+  env snapshot sequence.
 - **First-class & callable**: closure values are `Type::Func` and
   `Value::Func`, so they work as local bindings called repeatedly, call
   arguments to user higher-order functions (indirect `CallValue`), return
@@ -156,7 +162,46 @@ reservation; C-T04 below replaced that rejection with the desugaring.)
      `UnknownCapture` in `resolver/error.rs` became unconstructible and was
      removed. Undeclared identifiers still fail earlier in `resolve_expr`
      with `UndeclaredVariable`.
-  3. **Review fix — fork-handle captures**: the two-axis Spec review probed
+  3. **Review round 2 fixes (C-T04 post-landing review, all in `PLAN.md`
+     C-T04 addenda)**:
+     - Resolver free-var collection: block-local `bound` inserts are removed
+       on block exit (block/`if` shadowing no longer drops outer captures);
+       `choose` pattern bindings apply in guards too; `Expr::Select` arm
+       channels/bodies and `otherwise` are walked; `BindingKind::Builtin`
+       bindings are skipped (fixes phantom `Ok`/`print` captures failing
+       typeck with `undefined variable`); closure param annotations run
+       `resolve_type` (fixes `Result<…>` param annotation). Self-capture in
+       own initializer stays `UndeclaredVariable` (pinned by test).
+     - Typeck closure function-frame context: `fn_ret_stack` pushed with the
+       closure's expected return type (`?` returns from the closure and never
+       borrows outer `Result` type; non-`Result`/unannotated-return closures
+       reject `?` with `QuestionOutsideResultFn`); `fn_unsafe_stack` /
+       `fn_trusted_stack` pushed `false` (closures inside `unsafe`/`trusted`
+       functions cannot do pointer ops); all three popped before early
+       return.
+     - Lower invariants & cleanup: non-`Func` closure `ty` and non-`Closure`
+       node hit `unreachable!` with why-comments per SPEC §4 (no silent
+       fallback); placeholder `get_mut` skip replaced by indexed fill in
+       shared `lower_fn_body_into`; `stub_mir_func` deduplicates stub bodies;
+       `allocate_closure_slots` reuses `slot_for`; `lower_closure` and
+       `synthesize_closure_fn` pass the `Closure` node instead of repacking
+       five fields; unused closure `param_types` insertion and `ret_type`
+       double-clone removed.
+     - D1 fallback decision explicitly revised in `PLAN.md` (D1 C-T04
+       addendum): recursive/mutually-recursive local closures use named
+       `func` declarations; fallback (a) retired for 0.1.3, keeping C-T05
+       closed as N/A and v10 ceiling intact. D2 and C-T02 texts cross-reference
+       the fork-handle rejection and `UnknownCapture` removal.
+     - New tests: lower unit tests (global Copy/owned snapshot env, global-init
+       capture env, updated function-name direct call test), typeck unit tests
+       (`?` rejection in non-`Result` closure, `?` acceptance + error-type
+       check against closure's own `Result` return, unsafe non-inheritance,
+       `Result` param annotation + `Ok` body without captures), resolver
+       integration tests (block/branch shadowing, `choose` guard pattern,
+       `select` free vars, builtin skip, self-capture `UndeclaredVariable`),
+       and e2e fixture `tests/e2e/valid/closure_capture_edges.{fln,expected}`
+       (verified + executed end-to-end on `fleen-vm`).
+  4. **Review fix — fork-handle captures**: the two-axis Spec review probed
      `ch = channel<int>(2); f = |x: int| { ch.send(x); ch };` and found it
      passed typeck (channel moved) then failed at runtime on `PartialApply`
      with `a channel cannot be copied — split is the only fork point` (we

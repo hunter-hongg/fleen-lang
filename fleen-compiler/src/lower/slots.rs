@@ -80,10 +80,7 @@ pub fn allocate_closure_slots(
         .map(|cap| cap.binding_id)
         .chain(params.iter().map(|p| p.binding_id))
     {
-        if !alloc.slot_of.contains_key(&id) {
-            alloc.slot_of.insert(id, alloc.next);
-            alloc.next += 1;
-        }
+        alloc.slot_for(id);
     }
     collect_expr(&mut alloc, body);
     alloc

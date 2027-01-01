@@ -3415,3 +3415,111 @@ fn closure_module_path_root_is_not_a_free_variable_capture() {
         "module path root `lib` is not a captured variable: {captures:?}"
     );
 }
+
+// ---- 0.1.3 C-T04 review fixes: free-variable collection soundness ----
+
+fn first_closure_captures(src: &str) -> Vec<String> {
+    let hir = resolve_str(src).expect("should resolve");
+    let func = hir
+        .items
+        .iter()
+        .find_map(|item| match item {
+            fleen_compiler::resolver::hir::HirItem::Decl(DeclHir::Func(f)) => Some(f),
+            _ => None,
+        })
+        .expect("expected function");
+    let fleen_compiler::resolver::hir::FuncBodyHir::Block(block) = &func.body else {
+        panic!("expected block body");
+    };
+    let stmt = block
+        .stmts
+        .iter()
+        .find_map(|s| match s {
+            fleen_compiler::resolver::hir::StmtHir::Decl(DeclHir::Var(v)) if v.name == "f" => {
+                Some(v)
+            }
+            _ => None,
+        })
+        .expect("expected var binding");
+    let ExprHir::Closure { captures, .. } = &*stmt.init else {
+        panic!("expected closure initializer");
+    };
+    captures.iter().map(|c| c.name.clone()).collect()
+}
+
+#[test]
+fn closure_block_and_branch_shadowing_do_not_hide_outer_captures() {
+    // Inner `x = 1` binds a new block-local `x`; after the block closes, outer
+    // `x` is free again and must appear in `captures`.
+    let names = first_closure_captures(
+        "func main(): int { x = 10; f = |y: int| { { x = 1; x }; x + y }; f(0) }",
+    );
+    assert_eq!(
+        names,
+        vec!["x".to_string()],
+        "block shadow must not leak: {names:?}"
+    );
+
+    let names_if = first_closure_captures(
+        "func main(): int { x = 10; f = |y: int| { if y > 0 { x = 1; 0 } else { 0 }; x }; f(0) }",
+    );
+    assert_eq!(
+        names_if,
+        vec!["x".to_string()],
+        "if-branch shadow must not leak past the branch: {names_if:?}"
+    );
+}
+
+#[test]
+fn closure_choose_guard_pattern_binding_is_not_a_free_variable() {
+    // Pattern `v` is in scope in the guard `v > 0`, so outer `v = 999` must
+    // not be captured on account of the guard reference.
+    let names = first_closure_captures(
+        "func main(): int { v = 999; f = |o: Result<int, string>| { choose clone o { when Ok(v) if v > 0 { v } when Ok(v) { v + 1 } when Err(e) { 0 } } }; 0 }",
+    );
+    assert!(
+        names.is_empty(),
+        "guard pattern binding is local: {names:?}"
+    );
+}
+
+#[test]
+fn closure_select_collects_free_vars_from_channel_bodies_and_otherwise() {
+    let names = first_closure_captures(
+        "func main(): int { a = channel<int>(1); x = 5; f = |y: int| { r = 0; select { when a { r = a.recv(); } otherwise { r = x; } }; r + y }; f(1) }",
+    );
+    assert!(
+        names.iter().any(|n| n == "a")
+            && names.iter().any(|n| n == "x")
+            && !names.iter().any(|n| n == "r"),
+        "select arms/otherwise free vars a and x collected, local r excluded: {names:?}"
+    );
+}
+
+#[test]
+fn closure_builtin_bindings_are_not_variable_captures() {
+    let names = first_closure_captures(
+        "func main(): int { f = |x: int| { print((x as string)); res: Result<int, string> = Ok(x); range(0, 3); 0 }; f(1) }",
+    );
+    assert!(
+        names.is_empty(),
+        "builtins (print, Ok, range) resolve by name, never captured: {names:?}"
+    );
+}
+
+#[test]
+fn closure_self_reference_in_own_initializer_is_undeclared_variable() {
+    // D1 C-T04 decision revision: by-value capture cannot capture a local
+    // binding inside its own initializer; fails cleanly with the ordinary
+    // `UndeclaredVariable` diagnostic rather than a partial capture.
+    let errs = resolve_str(
+        "func main(): int { f = |n: int| { if n <= 1 { 1 } else { f(n - 1) } }; f(5) }",
+    )
+    .expect_err("self-capturing local closure initializer must fail resolve");
+    assert!(
+        errs.iter().any(
+            |e| matches!(e.kind, ResolveErrorKind::UndeclaredVariable { ref name } if name == "f")
+        ),
+        "expected UndeclaredVariable for self-reference f, got {errs:?}"
+    );
+}
