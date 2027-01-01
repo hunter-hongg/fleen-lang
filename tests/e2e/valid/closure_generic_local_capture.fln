@@ -1,0 +1,16 @@
+// 0.1.3 C-T08: a closure inside a generic function captures locals whose type
+// mentions a declaration type parameter; monomorphization substitutes the
+// concrete type in both the capture list and the closure body.
+import std.io;
+
+func wrap<T>(x: T, show: (T) -> string): string {
+    y = clone x;
+    f = |z: int| show(y);
+    f(0)
+}
+
+func main(): int {
+    std.io.println(wrap(42, |v: int| v as string));
+    std.io.println(wrap("hi", |v: string| v));
+    0
+}

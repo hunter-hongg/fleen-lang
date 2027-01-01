@@ -1968,18 +1968,10 @@ impl Resolver {
                 // function declaration, reinterpret as `Index` before
                 // resolving the bracket as a type (which would reject
                 // lowercase variable names).
-                if g.type_args.len() == 1
-                    && let crate::parser::ast::Type::Named {
-                        name: idx_name,
-                        args,
-                        span: idx_span,
-                    } = &g.type_args[0]
-                    && args.is_empty()
-                    && !self.generic_args_base_is_generic_func(g.base.as_ref())
-                {
+                if let Some((idx_name, idx_span)) = self.generic_args_as_index(&g) {
                     return self.resolve_expr(Expr::Index(
                         g.base.clone(),
-                        Box::new(Expr::Ident(idx_name.clone(), *idx_span)),
+                        Box::new(Expr::Ident(idx_name.to_string(), idx_span)),
                         g.span,
                     ));
                 }
@@ -2448,6 +2440,25 @@ impl Resolver {
     /// Try to interpret a dotted expression as a module-qualified item
     /// (m.items). Returns None when the expression is not a pure identifier
     /// chain or when the first segment is shadowed by a local binding.
+    /// The `[Ident]` index-candidate reading of a `GenericArgs` node: returns
+    /// the subscript name and span when `resolve_expr` will reinterpret the
+    /// node as `Index` rather than a generic type application. Shared with
+    /// closure free-variable collection so both walks agree on captures.
+    fn generic_args_as_index<'a>(
+        &self,
+        g: &'a crate::parser::ast::ExprGenericArgs,
+    ) -> Option<(&'a str, Span)> {
+        if g.type_args.len() == 1
+            && let crate::parser::ast::Type::Named { name, args, span } = &g.type_args[0]
+            && args.is_empty()
+            && !self.generic_args_base_is_generic_func(g.base.as_ref())
+        {
+            Some((name.as_str(), *span))
+        } else {
+            None
+        }
+    }
+
     /// Whether a `[...]` suffix's base resolves to a generic function
     /// declaration (D2/D7/D10). Pure query: no errors or bindings added.
     fn generic_args_base_is_generic_func(&self, base: &Expr) -> bool {
@@ -3996,18 +4007,10 @@ fn collect_free_vars_expr(
         // as an array subscript would be missed by capture collection.
         Expr::GenericArgs(g) => {
             collect_free_vars_expr(resolver, &g.base, bound, out);
-            if g.type_args.len() == 1
-                && let crate::parser::ast::Type::Named {
-                    name: idx_name,
-                    args,
-                    span: idx_span,
-                } = &g.type_args[0]
-                && args.is_empty()
-                && !resolver.generic_args_base_is_generic_func(g.base.as_ref())
-            {
+            if let Some((idx_name, idx_span)) = resolver.generic_args_as_index(g) {
                 collect_free_vars_expr(
                     resolver,
-                    &Expr::Ident(idx_name.clone(), *idx_span),
+                    &Expr::Ident(idx_name.to_string(), idx_span),
                     bound,
                     out,
                 );

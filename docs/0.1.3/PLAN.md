@@ -278,16 +278,20 @@ Boundary clarifications from C-T04 implementation and its reviews:
     (like `func` parameters) so `|o: Result<int, string>|` maps onto internal
     `Type::Result` before typeck's `convert_type`.
 - **C-T08 e2e fixture fixes (index candidates and generic function names)**:
-  - `collect_free_vars_expr` walks the `[Ident]` index candidate's identifier
-    when the base is not a generic function (mirroring `resolve_expr`'s
-    `GenericArgs` → `Index` reinterpretation); previously a free variable used
-    only as an array subscript (`xs[i]`) was dropped from `captures` and failed
-    lowering with `undeclared binding: i`.
-  - `typeck_closure` omits captures whose concrete type still carries
-    `Param` placeholders (generic function names called inside a closure
-    body). They resolve by name at the call site and never enter the closure
-    env, so keeping them would trip D5's `assert_no_placeholders` during
-    monomorphization.
+  - `Resolver::generic_args_as_index` shares the `[Ident]` index-candidate
+    predicate between `resolve_expr` and `collect_free_vars_expr`; previously
+    a free variable used only as an array subscript (`xs[i]`) was dropped
+    from `captures` and failed lowering with `undeclared binding: i`
+    (pinned by `tests/e2e/valid/closure_capture_move.fln`).
+  - `typeck_closure` omits function-name captures of generic functions (no
+    `binding_types` entry, name in `func_schemes`) called inside a closure
+    body. They resolve by name at each call site and never enter the closure
+    env, so keeping their scheme-typed captures would trip D5's
+    `assert_no_placeholders` during monomorphization (pinned by
+    `tests/e2e/valid/closure_recursive_generic_list.fln`). Local/global
+    captures whose *type* mentions a declaration type parameter are still
+    kept and substituted by monomorphization (pinned by
+    `tests/e2e/valid/closure_generic_local_capture.fln`).
 - **Closure function-frame context (C-T04 review fixes)**: `typeck_closure`
   types its body as its own function frame — `with_loop_depth(0, …)` (loops
   do not cross closure boundaries) plus push/pop around body typeck (popped

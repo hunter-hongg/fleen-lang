@@ -3749,11 +3749,15 @@ impl TypeChecker {
             // A closure body can call a generic function by name (e.g.
             // `fold(xs, f, acc)`). The resolver lists that name as a
             // function-name capture, but `lookup_type` returns the generic
-            // scheme with `Param` placeholders. Generic function names are
-            // resolved by name at each call site and never stored in the
-            // closure env, so omit the capture rather than leaking scheme
-            // placeholders into consumed TypedHir (D5 invariant).
-            if crate::typeck::mono::contains_placeholder(&ty) {
+            // scheme with `Param` placeholders. Such names are resolved by
+            // name at each call site and never stored in the closure env, so
+            // skip them rather than leaking scheme placeholders into consumed
+            // TypedHir (D5 invariant). Local/global bindings whose type
+            // mentions a type parameter are real captures and must be kept
+            // for monomorphization to substitute their type.
+            if !self.binding_types.contains_key(&cap.binding_id)
+                && self.func_schemes.contains_key(&cap.name)
+            {
                 continue;
             }
             // Owned globals are read as deep copies and can never be moved

@@ -6774,7 +6774,7 @@ func main(): int {
 }
 
 #[test]
-fn closure_call_to_generic_function_omits_placeholder_scheme_capture() {
+fn closure_can_call_generic_function() {
     // A generic function name referenced inside a closure body has a scheme
     // signature with `Param` placeholders. It is resolved by name at each
     // call site and never stored in the closure env, so omitting the capture

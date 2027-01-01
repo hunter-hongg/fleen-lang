@@ -3525,7 +3525,7 @@ fn closure_self_reference_in_own_initializer_is_undeclared_variable() {
 }
 
 #[test]
-fn closure_index_candidate_collects_subscript_free_var_without_generic_false_positive() {
+fn closure_captures_variable_used_as_array_index() {
     // `xs[i]` parses as a GenericArgs candidate and `resolve_expr`
     // reinterprets it as Index. Free-variable collection must walk the
     // subscript name too, otherwise a nested closure using an outer closure's

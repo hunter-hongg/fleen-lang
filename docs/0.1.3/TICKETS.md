@@ -342,18 +342,23 @@ with `RecursiveType`.
 `tests/e2e/invalid/closure_*.fln` pinned; full workspace green.
 
 **As built (C-T08)**:
-- **Valid fixtures** (`tests/e2e/valid/closure_*.fln` + `.expected`, all
-  compiled, verified by `fleen-verify` and executed by `fleen-vm`):
+- **Valid fixtures** (`tests/e2e/valid/closure_*.fln` + `.expected`, driven by
+  `fleen-vm/tests/e2e.rs::valid_programs_print_expected_output`, which
+  compiles, verifies via `fleen-verify` and executes each fixture):
   `closure_capture_copy` (int/bool/Copy struct snapshots),
   `closure_capture_move` (string/array/box move captures + nested closure),
   `closure_recursive_generic_list` (generic `fold<T, U>` over D3 `List<T>`
   with closure args and a closure returning a closure),
+  `closure_generic_local_capture` (closure inside a generic function
+  capturing locals whose type mentions a declaration type parameter),
   plus C-T04's `closure_capture`, `closure_capture_edges`,
   `closure_higher_order` (closure as arg) and `closure_nested`
   (nested closure / closure returning closure).
 - **Invalid fixtures** (`tests/e2e/invalid/closure_*.fln` + `.exit` + `.stderr`,
-  all exit 1): `closure_use_after_capture_move` (`use of moved value`),
-  `closure_mutate_captured` (`cannot mutate … after it is captured by a
+  all exit 1, driven by
+  `fleen-vm/tests/e2e.rs::invalid_programs_fail_with_expected_error`):
+  `closure_use_after_capture_move` (`use of moved value \`s\``),
+  `closure_mutate_captured` (`cannot mutate \`n\` after it is captured by a
   closure`), `closure_unknown_capture` (`undeclared variable \`nope\``),
   `closure_self_reference` (`undeclared variable \`f\`` — PLAN D1 C-T04
   revision), `closure_fork_handle_capture`
@@ -361,29 +366,46 @@ with `RecursiveType`.
   `closure_type_mismatch` (`argument 1 type mismatch: expected \`string\`,
   found \`int\``), `closure_direct_recursive_type`
   (`recursive type is not allowed: Bad → Bad`).
-- **Two closure soundness bugs surfaced by the new fixtures and fixed
-  (closure-only, non-closure paths byte-identical)**:
-  1. `resolver/mod.rs` `collect_free_vars_expr`: `[Ident]` index syntax
-     (`xs[i]`) parses as a `GenericArgs` candidate and is reinterpreted as
-     `Index` by `resolve_expr`, while free-var collection walked only `g.base`;
+- **Two closure soundness bugs surfaced by the new fixtures and fixed**:
+  1. `resolver/mod.rs`: `[Ident]` index syntax (`xs[i]`) parses as a
+     `GenericArgs` candidate and is reinterpreted as `Index` by
+     `resolve_expr`, while `collect_free_vars_expr` walked only `g.base`;
      a free variable used solely as an array subscript was missed by capture
-     collection and failed lowering with `undeclared binding: i`. The
-     collector now takes `&Resolver` and walks the index candidate's
-     identifier when `!resolver.generic_args_base_is_generic_func(&g.base)`
-     (genuine generic type applications stay type-only). Pinned by resolver
-     integration test `closure_index_candidate_collects_subscript_free_var_without_generic_false_positive`
-     and by `closure_capture_move` / `closure_recursive_generic_list`.
+     collection and failed lowering with `undeclared binding: i`. Extracted
+     `Resolver::generic_args_as_index` (shared by both walks) and made the
+     collector call it so genuine generic type applications stay type-only.
+     Pinned by resolver integration test
+     `closure_captures_variable_used_as_array_index` and by
+     `closure_capture_move` / `closure_recursive_generic_list`.
   2. `typeck/infer.rs` `typeck_closure`: a closure body calling a generic
      function by name (`fold(...)` / `id[int](x)`) produced a function-name
      capture typed with the scheme's `Param` placeholders, tripping the D5
-     `assert_no_placeholders` panic during monomorphization. Generic function
-     names are resolved by name at each call site and never stored in the
-     closure env, so placeholder-typed captures are omitted. Pinned by typeck
-     unit test `closure_call_to_generic_function_omits_placeholder_scheme_capture`
-     and by `closure_recursive_generic_list`.
-- **Gates**: `CARGO_HOME=.../.cargo-home cargo test --offline --workspace`,
+     `assert_no_placeholders` panic during monomorphization. Such names are
+     resolved by name at each call site and never stored in the closure env,
+     so captures with no `binding_types` entry whose name is in
+     `func_schemes` are omitted — local/global captures whose *type* mentions
+     a type parameter are still kept for monomorphization. Pinned by typeck
+     unit test `closure_can_call_generic_function`, e2e valid
+     `closure_generic_local_capture`, and `closure_recursive_generic_list`.
+- **Probes run (LESSON L14/L15)** (`CARGO_HOME=/home/hunter/projects/fleen/.cargo-home`):
+  - `./target/debug/fleen-vm tests/e2e/valid/closure_capture_copy.fln` →
+    stdout `14`, `15`, `3`, `30`; exit 0, empty stderr.
+  - `./target/debug/fleen-vm tests/e2e/valid/closure_capture_move.fln` →
+    stdout `val:102`, `val:106`, `val:6`; exit 0, empty stderr.
+  - `./target/debug/fleen-vm tests/e2e/valid/closure_recursive_generic_list.fln`
+    → stdout `6`, `123`, `13`; exit 0, empty stderr.
+  - `./target/debug/fleen-vm tests/e2e/valid/closure_generic_local_capture.fln`
+    → stdout `42`, `hi`; exit 0, empty stderr.
+  - `./target/debug/fleen-vm tests/e2e/invalid/closure_*.fln` → each exit 1
+    with stderr containing its `.stderr` needle (see list above).
+  - Pre-fix probes: `func main(): int { xs = [2, 4, 6]; g = |i: int| |j: int| xs[i] + xs[j]; 0 }`
+    printed `Compile error: lower: undeclared binding: i`; `func wrap<T>(x: T): T { y = x; f = |z: int| y; f(0) }`
+    under the intermediate over-broad filter printed the same diagnostic
+    (`y` capture dropped) and now compiles and runs.
+- **Gates**: `cargo fmt --all -- --check`,
   `cargo clippy --offline --workspace --all-targets -- -D warnings`, and
-  `cargo fmt --all -- --check` all green.
+  `cargo test --offline --workspace` (includes the full 0.1.2 e2e suite)
+  all green with project `CARGO_HOME` offline.
 
 ---
 
