@@ -1,0 +1,61 @@
+// 0.1.3 C-T07 (D7): std.arr higher-order helpers over function values.
+// Once C-T03/C-T04 land, closure values reach these helpers through the same
+// Type::Func argument slots.
+import std.io;
+import std.arr;
+import std.str;
+
+func inc(x: int): int = x + 1
+func pos(x: int): bool = x > 0
+func add(a: int, b: int): int = a + b
+func sub(a: int, b: int): int = a - b
+
+func shout(s: string): string {
+    std.str.concat(s, "!")
+}
+
+func has_a(s: string): bool = std.str.contains(s, "a")
+func join(a: string, b: string): string = std.str.concat(a, b)
+
+func main() {
+    // map over [int]: fresh array, source untouched.
+    nums = [1, 2, 3];
+    mapped = std.arr.map(nums, inc);
+    std.io.println(std.arr.len(clone mapped) as string);
+    std.io.println(mapped[0] as string);
+    std.io.println(mapped[2] as string);
+    std.io.println(nums[0] as string);
+
+    // A function value in a binding — the same slot a closure occupies.
+    f = inc;
+    via_value = std.arr.map([10, 20], f);
+    std.io.println(via_value[0] as string);
+    std.io.println(via_value[1] as string);
+
+    // filter over [int].
+    evens = std.arr.filter([-2, 1, -1, 3], pos);
+    std.io.println(std.arr.len(clone evens) as string);
+    std.io.println(evens[0] as string);
+    std.io.println(evens[1] as string);
+
+    // foldl / foldr — direction differential via subtraction.
+    std.io.println(std.arr.foldl([1, 2, 3, 4], 0, add) as string);
+    std.io.println(std.arr.foldl([1, 2, 3, 4], 0, sub) as string);
+    std.io.println(std.arr.foldr([1, 2, 3, 4], 0, sub) as string);
+
+    // Empty-array folds return init.
+    empty: [int] = [];
+    std.io.println(std.arr.foldl(clone empty, 42, add) as string);
+    std.io.println(std.arr.foldr(clone empty, 42, sub) as string);
+
+    // String element cases: owned elements cross the call boundary as copies.
+    loud = std.arr.map(["a", "b", "c"], shout);
+    std.io.println(loud[0]);
+    std.io.println(loud[2]);
+    words = std.arr.filter(["ant", "bee", "cat"], has_a);
+    std.io.println(std.arr.len(clone words) as string);
+    std.io.println(words[0]);
+    std.io.println(words[1]);
+    std.io.println(std.arr.foldl(["a", "b", "c"], "", join));
+    std.io.println(std.arr.foldr(["a", "b", "c"], "", join));
+}

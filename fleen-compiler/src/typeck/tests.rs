@@ -2048,13 +2048,19 @@ fn std_arr_set_type_mismatch_does_not_compile() {
 
 #[test]
 fn std_arr_push_type_mismatch_does_not_compile() {
-    // push(["a"], 1) — element type mismatch.
+    // push(["a"], 1) — element type mismatch. A non-function argument keeps
+    // the element-type wording (`ArrayTypeMismatch`).
     let result = crate::compile(
         "import std.arr;\nfunc main(): int {\n    std.arr.push([\"a\"], 1);\n    0\n}\n",
     );
+    let errs = match result {
+        Err(crate::CompileError::Typeck(errs)) => errs,
+        other => panic!("expected a typeck error, got {other:?}"),
+    };
     assert!(
-        result.is_err(),
-        "std.arr.push with mismatched element type should fail to compile"
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::ArrayTypeMismatch { .. })),
+        "expected ArrayTypeMismatch, got {errs:?}"
     );
 }
 
@@ -2143,8 +2149,7 @@ fn iter_map_compiles_through_full_pipeline() {
 #[test]
 fn iter_map_function_arg_type_mismatch_does_not_compile() {
     // `f` takes a `string`, but the array is `[int]`: Var(0) clashes and
-    // typeck rejects the release — the same `ArrayTypeMismatch` a bad
-    // `std.arr.push` reports.
+    // typeck rejects the release with `ArgTypeMismatch` on the callback.
     let result = crate::compile(
         "import std.collection.iter;\n\
          func f(s: string): string = \"x\";\n\
@@ -2153,6 +2158,161 @@ fn iter_map_function_arg_type_mismatch_does_not_compile() {
     assert!(
         result.is_err(),
         "map([int], (string)->string) should fail to compile"
+    );
+}
+
+#[test]
+fn arr_helpers_bad_callback_reports_arg_type_mismatch() {
+    // `shout` takes a string but the array is `[int]`: the function-typed
+    // argument reports `ArgTypeMismatch` naming the substituted function
+    // parameter type, not the element-type wording.
+    let result = crate::compile(
+        "import std.arr;\n\
+         func shout(s: string): string = s;\n\
+         func main(): int {\n    std.arr.map([1, 2], shout);\n    0\n}\n",
+    );
+    let errs = match result {
+        Err(crate::CompileError::Typeck(errs)) => errs,
+        other => panic!("expected a typeck error, got {other:?}"),
+    };
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::ArgTypeMismatch {
+                index: 1,
+                expected: Type::Func(params, ret),
+                found: Type::Func(_, _),
+            } if *params == vec![Type::Int] && **ret == Type::String
+        )),
+        "expected ArgTypeMismatch for the callback, got {errs:?}"
+    );
+}
+
+#[test]
+fn arr_helpers_resolve_like_iter_helpers() {
+    // 0.1.3 C-T07 (D7): std.arr exposes the same schematic higher-order
+    // signatures as std.collection.iter (one shared schema builder), so any
+    // function value valid for one is valid for the other.
+    use crate::typeck::builtins::{BuiltinLowering, find_builtin, resolve_schematic_call};
+    use crate::typeck::typed_hir::Type;
+
+    let int_arr = || Type::Array(Box::new(Type::Int));
+    let str_arr = || Type::Array(Box::new(Type::String));
+    let func = |ps: Vec<Type>, r: Type| Type::Func(ps, Box::new(r));
+
+    let cases: [(&str, Vec<Type>, Type); 4] = [
+        (
+            "map",
+            vec![int_arr(), func(vec![Type::Int], Type::String)],
+            str_arr(),
+        ),
+        (
+            "filter",
+            vec![int_arr(), func(vec![Type::Int], Type::Bool)],
+            int_arr(),
+        ),
+        (
+            "foldl",
+            vec![
+                int_arr(),
+                Type::Int,
+                func(vec![Type::Int, Type::Int], Type::Int),
+            ],
+            Type::Int,
+        ),
+        (
+            "foldr",
+            vec![
+                int_arr(),
+                Type::Int,
+                func(vec![Type::Int, Type::Int], Type::Int),
+            ],
+            Type::Int,
+        ),
+    ];
+    for (helper, args, expected_ret) in &cases {
+        let arr_name = format!("std.arr.{helper}");
+        let iter_name = format!("std.collection.iter.{helper}");
+        let arr = find_builtin(&arr_name).unwrap_or_else(|| panic!("{arr_name} must be a builtin"));
+        let iter =
+            find_builtin(&iter_name).unwrap_or_else(|| panic!("{iter_name} must be a builtin"));
+        let mut resolved_params = Vec::new();
+        for sig in [&arr, &iter] {
+            assert!(
+                matches!(sig.lowering, BuiltinLowering::InlineIter),
+                "{} must use inline lowering",
+                sig.name
+            );
+            let resolved = resolve_schematic_call(sig, args)
+                .unwrap_or_else(|| panic!("{} resolves arity-wise", sig.name));
+            assert_eq!(resolved.ret_type, *expected_ret, "{} return type", sig.name);
+            assert!(resolved.conflict.is_none(), "{}: no conflict", sig.name);
+            resolved_params.push(resolved.param_types);
+        }
+        assert_eq!(
+            resolved_params[0], resolved_params[1],
+            "{arr_name} and {iter_name} parameter types must agree"
+        );
+    }
+
+    // A mismatched callback reports the same conflict through both names.
+    let bad_args = vec![int_arr(), func(vec![Type::String], Type::String)];
+    let arr_conflict = resolve_schematic_call(
+        &find_builtin("std.arr.map").expect("std.arr.map must be a builtin"),
+        &bad_args,
+    )
+    .and_then(|r| r.conflict);
+    let iter_conflict = resolve_schematic_call(
+        &find_builtin("std.collection.iter.map")
+            .expect("std.collection.iter.map must be a builtin"),
+        &bad_args,
+    )
+    .and_then(|r| r.conflict);
+    assert_eq!(arr_conflict, iter_conflict);
+    assert_eq!(arr_conflict.expect("conflict expected").arg_index, 1);
+}
+
+#[test]
+fn arr_helpers_compile_with_function_values() {
+    // Direct calls inline into loops; a function value in a binding takes
+    // the CallValue path — both must reach codegen cleanly. No v10 trigger
+    // is encoded, so the content-driven rule keeps the module at the v8
+    // baseline, and every user function carries a real body.
+    let bc = crate::compile(
+        "import std.arr;\n\
+         func inc(x: int): int = x + 1;\n\
+         func pos(x: int): bool = x > 0;\n\
+         func add(a: int, b: int): int = a + b;\n\
+         func main(): int {\n    \
+             f = inc;\n    \
+             xs = std.arr.map([1, 2], f);\n    \
+             ys = std.arr.filter(xs, pos);\n    \
+             n = std.arr.foldl(ys, 0, add);\n    \
+             m = std.arr.foldr(ys, 0, add);\n    \
+             n + m\n}\n",
+    )
+    .expect("std.arr higher-order helpers should compile through the full pipeline");
+    assert_eq!(bc.version, crate::codegen::MODULE_VERSION);
+    // The std modules loaded by the import contribute their own functions;
+    // the root file's four functions are the non-builtin, non-`std.*` ones.
+    let mut user_names: Vec<&str> = bc
+        .functions
+        .iter()
+        .filter(|f| !f.is_builtin)
+        .map(|f| match &bc.constants[f.name.0 as usize] {
+            crate::codegen::Const::Str(s) => &**s,
+            other => panic!("function name must be a string constant, got {other:?}"),
+        })
+        .filter(|name| !name.starts_with("std."))
+        .collect();
+    user_names.sort_unstable();
+    assert_eq!(user_names, vec!["add", "inc", "main", "pos"]);
+    assert!(
+        bc.functions
+            .iter()
+            .filter(|f| !f.is_builtin)
+            .all(|f| f.code.len() > 2),
+        "every function must carry a real body"
     );
 }
 

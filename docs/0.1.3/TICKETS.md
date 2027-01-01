@@ -5,9 +5,10 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: C-T03–C-T04, C-T06 and C-T08 landed; C-T05 closed as N/A
-> (D1=desugar); C-T01–C-T02 landed in code (C-T02's resolver unit-test boxes
-> remain open); C-T07, C-T09–C-T13 not started.
+> **Status**: C-T01–C-T04, C-T06–C-T08 landed (C-T07 std.arr higher-order
+> helpers included with review findings folded); C-T05 closed as N/A
+> (D1=desugar); C-T02's resolver unit-test boxes remain open;
+> C-T09–C-T13 not started.
 >
 > **Posture reminder**: shape (`shape`/`conform`) remains the interface
 > mechanism — no separate trait layer. Card B (deep `==`, map-key expansion,
@@ -36,15 +37,25 @@
 `|x: int| x`, `|x| { x }`; non-closure parse fixtures unchanged.
 
 ### C-T02 — Closure AST + resolver capture collection
-- [ ] Add `Expr::Closure` (params, optional type anns, body, span) to AST/HIR.
-- [ ] Resolver: collect free variables referenced by the closure body;
+- [x] Add `Expr::Closure` (params, optional type anns, body, span) to AST/HIR.
+- [x] Resolver: collect free variables referenced by the closure body;
       classify each capture as `Copy`-capture or move-capture; reject
       capture of `ref` bindings across the closure boundary.
 - [ ] Error diagnostics: `UnknownCapture` (removed by C-T04, superseded by
       `UndeclaredVariable` — see Diagnostic note below), `RefCapturedByClosure` (name TBD).
 
 **Acceptance**: resolver unit tests pin free-variable set and capture kind;
-existing resolver tests green.
+existing resolver tests green. *(Outstanding: no resolver unit test yet pins
+the free-variable set or the capture kind — `resolver_integration.rs` and
+`tests/resolver/` carry no closure test.)*
+
+> **As built (C-T02)**: `Expr::Closure` / `ExprHir::Closure { params, captures,
+> body, span }` + `Capture { name, binding_id, copy }` landed; the resolver
+> collects free variables (`collect_free_vars_expr`), classifies `copy` by
+> binding kind (`Function`/`Builtin`, `Int`/`Float`/`Bool`/`Unit` are Copy),
+> and rejects `ref` captures with `RefCapturedByClosure` (unknown names with
+> `UnknownCapture`). The acceptance resolver unit tests are still to be
+> written.
 
 > Diagnostic note (updated by C-T04, PLAN D2 C-T04 addendum): `RefCapturedByClosure`
 > is landed as listed; `UnknownCapture` (name TBD) was superseded by the
@@ -321,13 +332,27 @@ with `RecursiveType`.
     -- -D warnings` clean, `cargo fmt --all -- --check` clean.
 
 ### C-T07 — std.arr higher-order helpers (D7)
-- [ ] Add/adjust std.arr helpers to accept closure/function values (`map`,
-      `filter`, `foldl`/`foldr` as decided).
-- [ ] Update `std/arr.fln` docs/signatures and compiler builtin/stdlib wiring.
-- [ ] Pin behavior with e2e fixtures (numeric and string element cases).
+- [x] Add/adjust std.arr helpers to accept closure/function values (`map`,
+      `filter`, `foldl`/`foldr` as decided). *(Implemented with function
+      values; closure literals consume the same `Type::Func` slots via
+      C-T03/C-T04.)*
+- [x] Update `std/arr.fln` docs/signatures and compiler builtin/stdlib wiring.
+- [x] Pin behavior with e2e fixtures (numeric and string element cases).
 
 **Acceptance**: `std.arr.map/filter/foldl` e2e fixtures green; existing
 `foldl`/`foldr` behavior unchanged (or migrated per D7 decision, recorded).
+
+> **As built (C-T07)**: added `std.arr.map/filter/foldl/foldr` as schematic
+> builtins sharing `std.collection.iter.*` signatures and `InlineIter`
+> lowering (one shared schema builder per helper in
+> `typeck::builtins::builtins()`); `std.collection.iter.foldl/foldr`
+> unchanged (D7 As built in `PLAN.md`). A mismatched function-typed argument
+> now reports `ArgTypeMismatch` naming the substituted parameter type
+> (non-function arguments keep `ArrayTypeMismatch`). Closure literals landed
+> in C-T03/C-T04 on the same `Type::Func` slots.
+> Pinned by `tests/e2e/valid/arr_helpers.fln`,
+> `tests/e2e/invalid/arr_helpers_bad_fn.fln`, and
+> `typeck::tests::arr_helpers_*`.
 
 ### C-T08 — Closure e2e fixtures + regression
 - [x] Valid: capture copy, capture move, nested closure, closure as arg,

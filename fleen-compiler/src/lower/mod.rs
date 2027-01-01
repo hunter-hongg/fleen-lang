@@ -1175,11 +1175,13 @@ impl InlineIterKind {
     /// Classify an inline-lowered helper by its qualified builtin name.
     fn of(name: &str) -> Option<InlineIterKind> {
         match name {
-            "std.collection.iter.map" => Some(Self::Map),
-            "std.collection.iter.filter" => Some(Self::Filter),
+            // 0.1.3 C-T07 (D7): std.arr higher-order helpers share the
+            // std.collection.iter inline loop templates.
+            "std.arr.map" | "std.collection.iter.map" => Some(Self::Map),
+            "std.arr.filter" | "std.collection.iter.filter" => Some(Self::Filter),
             // 0.0.6 T07 (D5/D6): `fold` is now `foldl`, and `foldr` joins.
-            "std.collection.iter.foldl" => Some(Self::Fold),
-            "std.collection.iter.foldr" => Some(Self::FoldR),
+            "std.arr.foldl" | "std.collection.iter.foldl" => Some(Self::Fold),
+            "std.arr.foldr" | "std.collection.iter.foldr" => Some(Self::FoldR),
             "std.collection.iter.take" => Some(Self::Take),
             _ => None,
         }
@@ -2741,7 +2743,8 @@ impl<'a> FnBodyCx<'a> {
         Ok(())
     }
 
-    /// Expand a `std.collection.iter` inline call (0.0.3 V07, F4).
+    /// Expand a `std.collection.iter` / `std.arr` higher-order inline call
+    /// (0.0.3 V07, F4; 0.1.3 C-T07, D7).
     ///
     /// The four schematic helpers lower (in the compiler, with no runtime
     /// iterator objects — PLAN §3.5.2) to the loop their eager semantics
@@ -2768,7 +2771,7 @@ impl<'a> FnBodyCx<'a> {
         let kind = InlineIterKind::of(sig.name).ok_or_else(|| {
             LowerError::new(
                 LowerErrorKind::UnsupportedFeature {
-                    feature: "unknown std.collection.iter inline helper",
+                    feature: "unknown std.arr / std.collection.iter inline helper",
                 },
                 span,
             )
