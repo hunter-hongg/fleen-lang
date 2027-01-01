@@ -222,15 +222,9 @@ pub enum ResolveErrorKind {
         /// Type arguments written at the `conform` site.
         written: usize,
     },
-    /// 0.1.3 C-T01: closure syntax parses (AST shape only); semantic
     /// 0.1.3 C-T02: a closure captures a `ref` binding across its
     /// boundary. Borrow capture is forbidden (0.0.4 ownership boundary).
     RefCapturedByClosure {
-        name: String,
-    },
-    /// 0.1.3 C-T02: a closure captures a binding whose name does not
-    /// resolve to any declaration in enclosing scope.
-    UnknownCapture {
         name: String,
     },
 }
@@ -481,12 +475,6 @@ impl fmt::Display for ResolveErrorKind {
                     f,
                     "closure captures `ref` binding `{name}` — borrows may \
                      not cross a closure boundary"
-                )
-            }
-            ResolveErrorKind::UnknownCapture { name } => {
-                write!(
-                    f,
-                    "closure captures unknown binding `{name}` — declare it in the enclosing scope before the closure"
                 )
             }
         }

@@ -454,6 +454,13 @@ pub enum TypeckErrorKind {
     /// enclosing scope may not mutate the binding afterwards. `captured_span`
     /// is the closure expression that froze it.
     MutationOfCaptured { name: String, captured_span: Span },
+    /// 0.1.3 C-T04: a closure captured a value whose type contains a channel,
+    /// Future, or pointer. Closures are `Func` values (`Copy`), and their
+    /// runtime carrier (`Value::Func` capture list) is deep-copied on closure
+    /// copies; capturing a fork handle would either alias/fork it on copy or
+    /// be refused at runtime by the capture-list backstop (`PartialApply`'s
+    /// unconditional `reject_deep_fork_unconditional`).
+    ForkHandleCapturedByClosure { name: String, ty: Type },
 }
 
 impl TypeckErrorKind {
@@ -1362,6 +1369,18 @@ impl TypeckErrorKind {
                      new value some other way\n\
                      note: captured by the closure at the span {}",
                     captured_span.start
+                )
+            }
+            TypeckErrorKind::ForkHandleCapturedByClosure { name, ty } => {
+                write!(
+                    f,
+                    "cannot capture `{name}` (`{}`) in a closure — a closure is a \
+                     `Func` value and can be copied, which would copy or alias a \
+                     channel, Future, or pointer inside the capture; help: pass \
+                     `{name}` to a function as an ordinary argument (moving it, or \
+                     sharing a channel with `std.concurrent.split`) instead of \
+                     capturing it in a closure",
+                    ty.name_with(curry)
                 )
             }
         }

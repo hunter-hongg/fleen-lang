@@ -1,0 +1,26 @@
+// 0.1.3 C-T04: nested closures capture from their immediate enclosing
+// closure frame; closures in loops and at global scope work end-to-end.
+import std.io;
+
+base = 100;
+gmul: (int) -> int = |x| x * 7;
+
+func helper(v: int): int = v * 10
+
+func main(): int {
+    n = 5;
+    outer = |a: int| |b: int| a + b + n;
+    std.io.println(outer(10)(20) as string);
+    std.io.println(outer(100)(1) as string);
+
+    for i in range(3) {
+        g = |y: int| y + i;
+        std.io.println(g(10) as string);
+    };
+
+    mixed = |x: int| helper(x) + base;
+    std.io.println(mixed(4) as string);
+
+    std.io.println(gmul(3) as string);
+    0
+}

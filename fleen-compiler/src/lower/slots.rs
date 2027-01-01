@@ -62,6 +62,33 @@ impl SlotAlloc {
     }
 }
 
+/// Build the slot table for a synthesized closure function (0.1.3 C-T04).
+/// Slots `0..env_captures.len()` belong to the leading capture parameters
+/// and the next `params.len()` to the closure's own parameters; local
+/// bindings in the closure body take slots after those. The body is walked
+/// with the same collector as ordinary functions so block/pattern bindings
+/// inside it get stable slots, while nested closures reserve nothing here
+/// because their locals live in their own synthesized frame.
+pub fn allocate_closure_slots(
+    env_captures: &[&TypedCaptureHir],
+    params: &[TypedClosureParamHir],
+    body: &TypedExprHir,
+) -> SlotAlloc {
+    let mut alloc = SlotAlloc::default();
+    for id in env_captures
+        .iter()
+        .map(|cap| cap.binding_id)
+        .chain(params.iter().map(|p| p.binding_id))
+    {
+        if !alloc.slot_of.contains_key(&id) {
+            alloc.slot_of.insert(id, alloc.next);
+            alloc.next += 1;
+        }
+    }
+    collect_expr(&mut alloc, body);
+    alloc
+}
+
 /// Walk a function body collecting every local binding (declarations and
 /// pattern identifiers) in first-appearance order, assigning each a slot.
 ///
@@ -301,9 +328,10 @@ fn collect_expr(alloc: &mut SlotAlloc, expr: &TypedExprHir) {
         TypedExprHir::ChannelRecv { channel, .. } => collect_expr(alloc, channel),
         TypedExprHir::ChannelSplit { channel, .. } => collect_expr(alloc, channel),
         TypedExprHir::ChannelClose { channel, .. } => collect_expr(alloc, channel),
-        // 0.1.3 C-T04: a typed closure is still rejected by lowering
-        // (`UnsupportedFeature`), so no slot reservation happens here yet —
-        // the reservation lands together with the desugaring in C-T04.
+        // 0.1.3 C-T04: a closure lowers to its own synthesized top-level
+        // function with its own frame, so its parameters and body locals
+        // reserve nothing in the enclosing function's frame. Local captures
+        // are ordinary enclosing locals and already hold their slots.
         TypedExprHir::Closure { .. } => {}
         // 0.1.0 board D, D-T05/D-T06: select arm channels and bodies (plus
         // the optional otherwise block) reserve their locals like any other

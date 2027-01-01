@@ -3590,7 +3590,14 @@ impl TypeChecker {
         }
 
         let expected_ret = expected_func.as_ref().map(|(_, r)| r);
-        let typed_body = match self.typeck_expr(body, expected_ret) {
+        // 0.1.3 C-T04: a closure body is its own function frame (lowered into
+        // a synthesized top-level function with empty `loop_edges`), so the
+        // enclosing loop context stops at the closure boundary — the same
+        // D4 lexical containment rule as a nested `func` declaration. Without
+        // this reset a `break` inside a loop-contained closure would pass
+        // typeck and reach lower with no enclosing loop to jump to.
+        let body_result = self.with_loop_depth(0, |s| s.typeck_expr(body, expected_ret));
+        let typed_body = match body_result {
             Ok(b) => b,
             Err(e) => {
                 self.scopes.exit_scope();

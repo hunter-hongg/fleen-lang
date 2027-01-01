@@ -1167,7 +1167,9 @@ pub enum TypedExprHir {
     /// the resolved parameter types (annotation or inferred from the expected
     /// function type); `captures` are the free variables snapshotted by the
     /// closure, with `copy` decided against the concrete type (`is_copy`).
-    /// `ty` is `Func(param_tys, body_ty)`. Lowering lands in C-T04.
+    /// `ty` is `Func(param_tys, body_ty)`. Lowering (C-T04) desugars the
+    /// closure to a synthesized top-level function plus a captured
+    /// `Value::Func` (`LoadFunc` + leading capture values + `PartialApply`).
     Closure {
         params: Vec<TypedClosureParamHir>,
         captures: Vec<TypedCaptureHir>,

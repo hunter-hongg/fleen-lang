@@ -1,0 +1,27 @@
+// 0.1.3 C-T04: capturing, move-capturing, non-capturing and module-qualified
+// closures compile, verify, and execute on the existing bytecode (no v11).
+import std.io;
+import std.str;
+
+suffix = "!";
+
+func main(): int {
+    n = 5;
+    add = |x: int| x + n;
+    std.io.println(add(1) as string);
+    std.io.println(add(20) as string);
+
+    s = "ab";
+    cat = |x: string| std.str.concat(s, x);
+    std.io.println(cat("1"));
+    std.io.println(cat("2"));
+
+    double = |x: int| x * 2;
+    std.io.println(double(21) as string);
+
+    // `suffix` is an owned global: captured as a deep-copy snapshot and the
+    // module path `std` inside the body is not a variable capture.
+    greet = |name: string| std.str.concat(name, suffix);
+    std.io.println(greet("hi"));
+    0
+}

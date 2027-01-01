@@ -3342,3 +3342,76 @@ fn resolve_shape_name_clashes_with_other_declarations() {
         );
     }
 }
+
+#[test]
+fn closure_module_path_root_is_not_a_free_variable_capture() {
+    // `lib.get` inside the closure names a module path, not a local `lib`
+    // variable: `lib` must not enter `captures` (nor fail resolution).
+    use fleen_compiler::lexer::Span;
+    use fleen_compiler::parser::ast::ImportDecl;
+    use fleen_compiler::resolver::hir::{ExprHir, FuncBodyHir, HirItem, StmtHir};
+    use fleen_compiler::resolver::modules::{
+        CrateDef, ExportDef, ExportKind, ModuleDef, ModuleTable,
+    };
+    use fleen_compiler::source_map::FileId;
+    use std::collections::HashMap;
+
+    let mut table = ModuleTable::default();
+    table.crates.push(CrateDef::root_crate(FileId(0)));
+    table.modules.push(ModuleDef {
+        file: FileId(0),
+        path: Vec::new(),
+        crate_id: 0,
+        is_crate_root: true,
+        imports: vec![ImportDecl {
+            path: vec!["lib".to_string()],
+            span: Span::SYNTHETIC,
+        }],
+        items: HashMap::new(),
+    });
+    let mut lib_items = HashMap::new();
+    lib_items.insert(
+        "get".to_string(),
+        ExportDef {
+            name: "get".to_string(),
+            is_pub: true,
+            span: Span::SYNTHETIC,
+            kind: ExportKind::Func,
+            enum_variants: Vec::new(),
+            type_param_count: 0,
+        },
+    );
+    table.modules.push(ModuleDef {
+        file: FileId(1),
+        path: vec!["lib".to_string()],
+        crate_id: 0,
+        is_crate_root: false,
+        imports: Vec::new(),
+        items: lib_items,
+    });
+
+    let ast = parse(tokenize("import lib;\nfunc main() { f = |n: int| lib.get(n); }").unwrap())
+        .expect("parser should succeed");
+    let (hir, _, _) = resolve_module_with_table(ast, &table, 0, 0, 0)
+        .expect("module-path call in closure resolves");
+    let main = hir.items.iter().find_map(|item| match item {
+        HirItem::Decl(DeclHir::Func(f)) => Some(f),
+        _ => None,
+    });
+    let Some(main) = main else {
+        panic!("expected main function");
+    };
+    let FuncBodyHir::Block(block) = &main.body else {
+        panic!("expected block body");
+    };
+    let Some(StmtHir::Decl(DeclHir::Var(v))) = block.stmts.first() else {
+        panic!("expected f binding");
+    };
+    let ExprHir::Closure { captures, .. } = &*v.init else {
+        panic!("expected closure initializer");
+    };
+    assert!(
+        captures.is_empty(),
+        "module path root `lib` is not a captured variable: {captures:?}"
+    );
+}

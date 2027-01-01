@@ -6581,3 +6581,55 @@ fn closure_capture_of_owned_global_is_copy_snapshot() {
     assert_eq!(captures[0].name, "s");
     assert!(captures[0].copy, "owned global capture must be a snapshot");
 }
+
+// ---- 0.1.3 C-T04: closure loop-jump boundary ----
+
+#[test]
+fn closure_break_inside_loop_is_break_outside_loop() {
+    let src = "func main(): int { n = 0; while true { f = |x: int| { break; x }; n = n + 1; }; n }";
+    let errs = compile_err(src);
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::BreakOutsideLoop)),
+        "expected BreakOutsideLoop for break crossing a closure boundary, got {errs:?}"
+    );
+}
+
+#[test]
+fn closure_continue_inside_loop_is_continue_outside_loop() {
+    let src =
+        "func main(): int { n = 0; while true { f = |x: int| { continue; x }; n = n + 1; }; n }";
+    let errs = compile_err(src);
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e.kind, TypeckErrorKind::ContinueOutsideLoop)),
+        "expected ContinueOutsideLoop for continue crossing a closure boundary, got {errs:?}"
+    );
+}
+
+#[test]
+fn enclosing_loop_break_after_closure_still_binds_outer_loop() {
+    let src = "func main(): int { n = 5; while true { f = |x: int| x + n; break; }; n }";
+    compile_ok(src);
+}
+
+/// 0.1.3 C-T04 (review fix): a channel is non-Copy and typeck's move rules
+/// alone would let a closure capture it by move, but a closure value is a
+/// `Copy` `Func` backed by a deep-copied capture list (`PartialApply`
+/// refuses channel captures at runtime). The ownership pass rejects it
+/// statically with `ForkHandleCapturedByClosure` instead.
+#[test]
+fn closure_fork_handle_capture_is_rejected_statically() {
+    let src = "func main(): int { ch = channel<int>(2); f = |x: int| { ch.send(x); ch }; 0 }";
+    let errs = compile_err(src);
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            TypeckErrorKind::ForkHandleCapturedByClosure { name, .. } if name == "ch"
+        )),
+        "expected ForkHandleCapturedByClosure for ch, got {errs:?}"
+    );
+    for e in &errs {
+        assert!(!e.to_string().is_empty());
+    }
+}

@@ -534,7 +534,7 @@ pub enum ExprHir {
     /// variables the body references, collected and classified by the
     /// resolver (0.1.3 C-T02: copy vs move, with `ref_param` captures
     /// rejected). The body is a fully resolved expression. Typeck (C-T03)
-    /// consumes it; lowering (C-T04) is not implemented yet.
+    /// types it and lowering (C-T04) desugars it to a synthesized function.
     Closure {
         params: Vec<ClosureParamHir>,
         captures: Vec<Capture>,

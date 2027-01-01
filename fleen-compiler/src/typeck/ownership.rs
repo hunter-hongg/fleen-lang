@@ -696,6 +696,27 @@ impl<'a> Cx<'a> {
                 ..
             } => {
                 for cap in captures.iter() {
+                    // 0.1.3 C-T04: closures are `Copy` `Func` values backed by
+                    // a capture list that is deep-copied on every closure
+                    // copy. A channel/Future/ptr capture would fork or alias
+                    // that handle on copy (`PartialApply` refuses them at
+                    // runtime with `reject_deep_fork_unconditional`), so
+                    // reject statically here — after monomorphization, on
+                    // concrete `cap.ty` — instead of letting a typeck-accepted
+                    // move capture fail at closure-creation time.
+                    if cap.ty.contains_future()
+                        || cap.ty.contains_channel()
+                        || cap.ty.contains_ptr()
+                    {
+                        self.errors.push(TypeckError::new(
+                            TypeckErrorKind::ForkHandleCapturedByClosure {
+                                name: cap.name.clone(),
+                                ty: cap.ty.clone(),
+                            },
+                            *span,
+                        ));
+                        continue;
+                    }
                     let is_global = self.globals.contains(&cap.binding_id)
                         || self.global_names.contains(&cap.name);
                     // `cap.copy` already carries typeck's concrete verdict

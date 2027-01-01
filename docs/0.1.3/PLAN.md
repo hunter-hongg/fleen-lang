@@ -106,6 +106,62 @@ syntax spike:
 - Option (a) remains the fallback only if (b) cannot express recursive or
   mutually recursive closures.
 
+### D1 — As built (C-T04): capture carrier and closure ABI addendum
+
+C-T04 landed D1's desugar path (option (b)) with one explicit refinement of
+the original sketch's runtime carrier. Original D1 text above is unchanged;
+this entry records the locked implementation per `TICKETS.md`'s rule that a
+card refines a decision only by adding a decision entry here.
+
+- **Synthesized top-level function**: each `TypedExprHir::Closure` lowers to a
+  new top-level `MirFunc` named `__closure_<FuncId>` (`is_builtin: false`,
+  appended to `Mir::funcs` during `lower` on the post-monomorphization
+  `TypedHir`, so nested closures and each monomorphized instance of a generic
+  function body synthesize their own function with a stable `FuncId`).
+  Its parameter list is the local captures in capture-list order as **leading
+  parameters** (`slots 0..k`), followed by the closure's parameters (`slots
+  k..k+n`). Its return type is the closure `Func` type's return type.
+- **Capture environment carrier**: instead of registering a `struct_defs`
+  anonymous-struct type and passing a `Value::Struct` for field access, the
+  capture record is carried by the existing `Value::Func` `captures` list
+  (`Box<[Value]>`, already the runtime record of capture values), populated
+  at the closure site by `LoadFunc` + the capture values + `PartialApply(k)`
+  for `k > 0` leading capture parameters. Calls go through the existing
+  `CallValue`: the VM already pushes `captures` ahead of the stack arguments
+  and calls with `k + argc` arguments, which matches the synthesized
+  function's `params = k + n` exactly. A pure `Value::Struct` closure value
+  would *not* be callable by a non-inlined higher-order function whose
+  parameter type is `Func` (its indirect call emits `CallValue`), so
+  `Value::Func` is what makes "first-class (`Func`-like) and callable"
+  (C-T04 checkbox 3) hold everywhere without closure-specific trampolines.
+- **Which captures are stored in env**: only local variable captures (a slot
+  exists for `cap.binding_id` in the enclosing function's `SlotAlloc`). Copy
+  captures (`cap.copy || cap.ty.is_copy()`) load with `LoadLocal`; owned
+  non-Copy local captures move with `MoveLocal` (matching ownership's
+  `register_moved`). Global captures and function/builtin-name captures are
+  not stored in env: inside the synthesized body they resolve through the
+  normal global table (`LoadGlobal`/`CloneGlobal`) and direct `Call(fid)`
+  (`is_function_binding`) paths. A capture-free closure emits a bare
+  `LoadFunc` and no `PartialApply`. Global-initializer closures have no
+  enclosing local frame and lower to a bare `LoadFunc` (global/function
+  captures read directly in the body).
+- **Body slot isolation**: `allocate_closure_slots` preloads capture slots
+  `0..k` and parameter slots `k..k+n` in a fresh `SlotAlloc`, then runs the
+  ordinary body slot collector on the closure body only. Nested closure
+  bodies reserve no slots in the enclosing frame (`collect_expr`'s
+  `Closure` arm is `{}` in enclosing functions and nested closures).
+- **Bytecode version lock**: no new opcode family, no v11, no new table or
+  layout change, no `fleen-vm` or `fleen-verify` code change. `PartialApply`
+  (`0xCE`) is the existing v8 opcode already accepted by `fleen-verify` and
+  executed by `fleen-vm`. "Bytecode stays v10" locks the *ceiling* at v10:
+  a module with capturing closures and no v9/v10 trigger emits version `8`
+  (`MODULE_VERSION`/`MODULE_VERSION_V8`), one with v9/v10 triggers still
+  lifts content-driven to `9`/`10`, and a closure-free module is
+  byte-identical to before (verified by the full workspace suite, including
+  `std_byte_identity` and the 0.1.2 e2e suite). C-T05 is closed as N/A and D1
+  fallback (a) was not needed for C-T04's scope (recursive self-capturing
+  closures are not claimed supported).
+
 ### D2 — Closure syntax
 
 A closure is written with a leading `|` parameter list and a body expression or
@@ -127,6 +183,39 @@ greet = |name| { std.io.println(name); };
   function may not mutate a captured mutable binding after the closure is
   created (mirrors Rust's borrow checker at the single point of capture).
 - **Locks**: `|...|` becomes a new expression form. No new reserved word.
+
+### D2 — Addendum (C-T04): fork-handle captures and unknown capture names
+
+Two boundary clarifications from C-T04 implementation and its two-axis review:
+
+- **Fork-handle captures are rejected statically**: `ref` captures were
+  already rejected by C-T02 (`RefCapturedByClosure`). C-T04 adds typeck
+  (`ownership` sub-pass, after monomorphization so concrete capture types are
+  known) rejection `ForkHandleCapturedByClosure` for any capture whose type
+  `contains_future()`, `contains_channel()`, or `contains_ptr()` — bare or
+  inside a value container. Reason: D2 types closures as `Func`, and
+  `Type::Func::is_copy()` is `true`; a closure value's `Value::Func` capture
+  list is deep-copied on every closure copy, so a channel/ptr/Future inside
+  it would alias or fork on copy (`PartialApply` and `LoadLocal` enforce
+  `reject_deep_fork*` backstops at runtime). Before this rejection, a moved
+  `channel<int>` capture passed typeck and then failed at closure creation
+  with a misleading "channel cannot be copied" runtime error. Other owned
+  non-Copy values (`string`, `[T]`, structs, enums, maps, `box`) move-capture
+  per D2 unchanged. This mirrors partial application D9's ban on `ref`/`ptr`
+  partial parameters.
+- **Unknown capture diagnostic**: `resolve_expr` resolves and checks the
+  closure body *before* the capture-classification loop, so an undeclared
+  value identifier (`|x: int| x + nope`) already fails there with
+  `ResolveErrorKind::UndeclaredVariable` and never reaches capture
+  classification. The remaining `scopes.get(name) == None` names are
+  non-value path roots that `resolve_expr` resolved through module/variant
+  tables (e.g. `std` in `std.str.concat(s, x)`, an enum type segment in
+  `Color.Red`); they are skipped from `captures` rather than reported as
+  captures. C-T02's tentative `UnknownCapture` variant had no reachable
+  construction site once this module-path false positive was fixed and was
+  removed (`UnknownCapture` in C-T02's "name TBD" diagnostic line is
+  superseded by `UndeclaredVariable`; C-T08's "unknown capture" invalid
+  fixture should pin `undeclared variable` stderr).
 
 ### D3 — Recursive generic types
 

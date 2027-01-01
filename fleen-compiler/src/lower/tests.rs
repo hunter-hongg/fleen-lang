@@ -4711,3 +4711,208 @@ fn gt12_monomorphized_func_ids_resolve_load_func_call_and_global_init() {
     assert_consistent_stack_depths(&mir);
     crate::codegen::codegen(mir).expect("monomorphized module must encode");
 }
+
+// ---- 0.1.3 C-T04: closure lowering (D1 option (b)) ----
+
+fn closure_funcs(mir: &Mir) -> Vec<&MirFunc> {
+    mir.funcs
+        .iter()
+        .filter(|f| f.name.starts_with("__closure_"))
+        .collect()
+}
+
+#[test]
+fn closure_copy_capture_lowers_load_func_partial_apply_and_own_function() {
+    let mir = lower_src("func main(): int { n = 5; f = |x: int| x + n; f(1) }");
+    let closures = closure_funcs(&mir);
+    assert_eq!(closures.len(), 1, "one synthesized closure function");
+    let cf = closures[0];
+    assert!(!cf.is_builtin);
+    assert_eq!(cf.params, 2, "capture n + param x");
+    assert_eq!(cf.ret_type, crate::typeck::typed_hir::Type::Int);
+    let body_kinds: Vec<&MirInstrKind> = cf
+        .blocks
+        .iter()
+        .flat_map(|b| b.instrs.iter())
+        .map(|i| &i.kind)
+        .collect();
+    assert!(
+        body_kinds.windows(3).any(|w| matches!(
+            w,
+            [
+                MirInstrKind::LoadLocal(1),
+                MirInstrKind::LoadLocal(0),
+                MirInstrKind::IAdd
+            ]
+        )),
+        "body loads param x from slot 1 and capture n from slot 0, then adds: {body_kinds:?}"
+    );
+
+    let main = find_func(&mir, "main");
+    let main_kinds: Vec<&MirInstrKind> = flat(main).iter().map(|i| &i.kind).collect();
+    let load_pos = main_kinds
+        .iter()
+        .position(|k| matches!(k, MirInstrKind::LoadFunc(fid) if *fid == cf.func_id))
+        .expect("main loads the synthesized closure function");
+    assert!(
+        matches!(main_kinds[load_pos + 1], MirInstrKind::LoadLocal(_))
+            && matches!(main_kinds[load_pos + 2], MirInstrKind::PartialApply(1)),
+        "LoadFunc + capture load + PartialApply(1) at closure creation: {main_kinds:?}"
+    );
+
+    assert_consistent_stack_depths(&mir);
+    let module = crate::codegen::codegen(mir).expect("closure module encodes");
+    // No new bytecode version (D1): PartialApply is an existing v8 opcode and
+    // no v9/v10 trigger is present here, never v11.
+    assert_eq!(module.version, crate::codegen::MODULE_VERSION);
+}
+
+#[test]
+fn closure_without_captures_uses_bare_load_func_without_partial_apply() {
+    let mir = lower_src("func main(): int { f = |x: int| x + 1; f(2) }");
+    let closures = closure_funcs(&mir);
+    assert_eq!(closures.len(), 1);
+    assert_eq!(closures[0].params, 1, "only closure param, no captures");
+    assert!(
+        !mir.funcs.iter().any(|f| {
+            flat(f)
+                .iter()
+                .any(|i| matches!(i.kind, MirInstrKind::PartialApply(_)))
+        }),
+        "non-capturing closure emits no PartialApply"
+    );
+    assert_consistent_stack_depths(&mir);
+    crate::codegen::codegen(mir).expect("non-capturing closure encodes");
+}
+
+#[test]
+fn closure_owned_capture_moves_local_into_env() {
+    let mir = lower_src("func main(): string { s = \"ab\"; f = || s; a = f(); a }");
+    let closures = closure_funcs(&mir);
+    assert_eq!(closures.len(), 1);
+    assert_eq!(
+        closures[0].params, 1,
+        "owned capture s is leading param slot 0"
+    );
+
+    let main = find_func(&mir, "main");
+    let main_kinds: Vec<&MirInstrKind> = flat(main).iter().map(|i| &i.kind).collect();
+    assert!(
+        main_kinds.windows(2).any(|w| matches!(
+            w,
+            [MirInstrKind::MoveLocal(_), MirInstrKind::PartialApply(1)]
+        )),
+        "owned non-Copy capture moves out of the enclosing local slot: {main_kinds:?}"
+    );
+    assert_consistent_stack_depths(&mir);
+    crate::codegen::codegen(mir).expect("move-capture closure encodes");
+}
+
+#[test]
+fn closure_global_and_function_captures_are_not_env_parameters() {
+    let mir = lower_src(
+        "g = 10;\nfunc helper(x: int): int = x * 2;\nfunc main(): int { f = |x: int| helper(x) + g; f(3) }",
+    );
+    let closures = closure_funcs(&mir);
+    assert_eq!(closures.len(), 1);
+    let cf = closures[0];
+    assert_eq!(cf.params, 1, "only closure param x is a parameter slot");
+
+    let helper_fid = find_func(&mir, "helper").func_id;
+    let body_kinds: Vec<&MirInstrKind> = cf
+        .blocks
+        .iter()
+        .flat_map(|b| b.instrs.iter())
+        .map(|i| &i.kind)
+        .collect();
+    assert!(
+        body_kinds.contains(&&MirInstrKind::Call(helper_fid)),
+        "function-name capture calls directly by FuncId: {body_kinds:?}"
+    );
+    assert!(
+        body_kinds
+            .iter()
+            .any(|k| matches!(k, MirInstrKind::LoadGlobal(_))),
+        "global capture reads the global directly in the body: {body_kinds:?}"
+    );
+
+    let main_kinds: Vec<&MirInstrKind> = flat(find_func(&mir, "main"))
+        .iter()
+        .map(|i| &i.kind)
+        .collect();
+    assert!(
+        main_kinds
+            .iter()
+            .any(|k| matches!(k, MirInstrKind::LoadFunc(fid) if *fid == cf.func_id))
+            && !main_kinds
+                .iter()
+                .any(|k| matches!(k, MirInstrKind::PartialApply(_))),
+        "global/function captures need no PartialApply at creation: {main_kinds:?}"
+    );
+    assert_consistent_stack_depths(&mir);
+    crate::codegen::codegen(mir).expect("global/function capture closure encodes");
+}
+
+#[test]
+fn closure_block_body_locals_take_slots_after_params_in_own_frame() {
+    let mir = lower_src("func main(): int { n = 2; f = |x: int| { y = x * 2; y + n }; f(3) }");
+    let cf = closure_funcs(&mir)[0];
+    assert_eq!(cf.params, 2);
+    assert_eq!(
+        cf.locals, 3,
+        "capture n (0) + param x (1) + body local y (2)"
+    );
+    assert!(
+        store_slots(cf).contains(&2),
+        "body local y stores to slot 2 in the closure frame"
+    );
+    assert!(
+        !store_slots(find_func(&mir, "main")).contains(&3),
+        "closure body locals never allocate enclosing-frame slots"
+    );
+    assert_consistent_stack_depths(&mir);
+    crate::codegen::codegen(mir).expect("block-body closure encodes");
+}
+
+#[test]
+fn nested_closure_synthesizes_two_indexed_functions_and_env_chains() {
+    let mir =
+        lower_src("func main(): int { n = 5; outer = |a: int| |b: int| a + b + n; outer(10)(20) }");
+    let closures = closure_funcs(&mir);
+    assert_eq!(
+        closures.len(),
+        2,
+        "outer and inner synthesize distinct functions"
+    );
+    assert_ne!(closures[0].func_id, closures[1].func_id);
+    for (idx, f) in mir.funcs.iter().enumerate() {
+        assert_eq!(f.func_id.0 as usize, idx, "func_id matches Vec index");
+    }
+    let params: Vec<u16> = closures.iter().map(|f| f.params).collect();
+    assert!(
+        params.contains(&2) && params.contains(&3),
+        "outer takes (n, a); inner takes (a, n, b): {params:?}"
+    );
+    assert_consistent_stack_depths(&mir);
+    crate::codegen::codegen(mir).expect("nested closures encode");
+}
+
+#[test]
+fn global_initializer_closure_lowers_to_load_func_without_call() {
+    let mir = lower_src("gmul: (int) -> int = |x| x * 7;\nfunc main(): int { gmul(3) }");
+    let closures = closure_funcs(&mir);
+    assert_eq!(closures.len(), 1);
+    assert_eq!(closures[0].params, 1);
+    let gmul = mir
+        .globals
+        .iter()
+        .find(|g| g.name == "gmul")
+        .expect("gmul global");
+    assert_eq!(gmul.init.len(), 1);
+    assert!(matches!(
+        gmul.init[0].kind,
+        MirInstrKind::LoadFunc(fid) if fid == closures[0].func_id
+    ));
+    assert_consistent_stack_depths(&mir);
+    crate::codegen::codegen(mir).expect("global closure initializer encodes");
+}

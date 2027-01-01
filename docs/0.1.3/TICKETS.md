@@ -5,8 +5,9 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: C-T03 landed; C-T01–C-T02 landed in code (C-T02's resolver
-> unit-test boxes remain open); C-T04–C-T13 not started.
+> **Status**: C-T03–C-T04 landed; C-T05 closed as N/A (D1=desugar); C-T01–C-T02
+> landed in code (C-T02's resolver unit-test boxes remain open);
+> C-T06–C-T13 not started.
 >
 > **Posture reminder**: shape (`shape`/`conform`) remains the interface
 > mechanism — no separate trait layer. Card B (deep `==`, map-key expansion,
@@ -42,6 +43,14 @@
 
 **Acceptance**: resolver unit tests pin free-variable set and capture kind;
 existing resolver tests green.
+
+> Diagnostic note (updated by C-T04, PLAN D2 C-T04 addendum): `RefCapturedByClosure`
+> is landed as listed; `UnknownCapture` (name TBD) was superseded by the
+> resolver's existing `UndeclaredVariable` and removed — `resolve_expr` fails
+> on undeclared value identifiers before capture classification, and
+> non-value module/enum path roots are skipped from `captures` (pinned by
+> `closure_module_path_root_is_not_a_free_variable_capture` in
+> `fleen-compiler/tests/resolver_integration.rs`).
 
 ### C-T03 — Typeck: closure typing + frozen-capture check
 - [x] Infer closure param/return types from expected function type context;
@@ -84,28 +93,116 @@ the **enclosing scope only**: inside the closure body a capture is the
 closure's own local value (moved in or a copy snapshot), so re-binding it
 there is legal; nested closures re-freeze at their own level.
 `MutationOfCaptured` surfaces `captured_span` as a `note:` pointing at the
-closure that froze the binding. Lowering still rejects the typed closure
-node with `UnsupportedFeature` until C-T04 (no slot reservation is emitted
-yet — that lands with the C-T04 desugaring).
+closure that froze the binding. (At C-T03 landing, lowering rejected the
+typed closure node with `UnsupportedFeature` and emitted no slot
+reservation; C-T04 below replaced that rejection with the desugaring.)
 
 ### C-T04 — Lower/codegen path (per D1)
-- [ ] If D1=desugar: lower closure to anonymous struct (capture fields) +
-      synthesized top-level function taking captures as leading arg / `self`.
-- [ ] If D1=opcodes: add MIR nodes + codegen for `ClosureNew`/call/upvalue
-      ops and bump content-driven bytecode version (v11 gate).
-- [ ] Ensure closure values are first-class (`Func`-like) and callable.
+- [x] If D1=desugar: lower closure to anonymous struct (capture fields) +
+      synthesized top-level function taking captures as leading arg / `self`
+      (capture-field record carried in `Value::Func`'s capture list — see
+      As built and PLAN `D1 — As built (C-T04)` addendum).
+- [x] If D1=opcodes: add MIR nodes + codegen for `ClosureNew`/call/upvalue
+      ops and bump content-driven bytecode version (v11 gate) — N/A,
+      D1=desugar landed (no new MIR node, no new opcode, never v11).
+- [x] Ensure closure values are first-class (`Func`-like) and callable.
 
 **Acceptance**: a simple capturing closure compiles and runs end-to-end;
 `cargo test -p fleen-compiler` green.
 
-### C-T05 — VM/runtime support (only if D1=opcodes)
-- [ ] Add closure value representation to `fleen-vm` (env + func ref).
-- [ ] Implement call/dispatch for closure values; keep existing function
-      calls unchanged.
-- [ ] Verify/bytecode reader accept v11 only when closure opcodes present.
+**As built (C-T04)**:
+- **Where lowering happens**: entirely in `lower`
+  (`LowerCtx::synthesize_closure_fn` and `FnBodyCx::lower_closure` in
+  `fleen-compiler/src/lower/mod.rs`, plus `allocate_closure_slots` in
+  `fleen-compiler/src/lower/slots.rs`). Because `lower` runs on the
+  post-monomorphization `TypedHir`, generic bodies containing closures
+  synthesize one function per instantiated use with concrete parameter,
+  capture, and return types and no `binding_id` collisions across frames.
+  Codegen and `MirInstrKind` are unchanged: lowering emits existing
+  `LoadFunc`, `LoadLocal`/`MoveLocal`, `PartialApply(k)` (`k` in leading
+  capture order), and existing `CallValue` at call sites. Synthesized
+  `MirFunc`s take captures as leading parameters (`slots 0..k`), then
+  closure parameters (`slots k..k+n`), with body locals starting at `k+n`.
+- **Capture record carrier (D1 refinement, added to `PLAN.md`)**: the
+  capture-field record lives in the existing `Value::Func` `captures`
+  `Box<[Value]>` rather than a new `struct_defs` anonymous-struct entry —
+  documented in `PLAN.md` `D1 — As built (C-T04)`. Copy captures load via
+  `LoadLocal`; owned local non-Copy captures move via `MoveLocal` (matching
+  ownership's move verdict); owned globals and function/builtin names are
+  skipped from env and read/called directly inside the closure body via the
+  ordinary global/function tables. Capture-free closures and global-init
+  closures emit a bare `LoadFunc` (no `PartialApply`); global-init closures
+  go through `lower_global_init` (now `&mut LowerCtx`).
+- **First-class & callable**: closure values are `Type::Func` and
+  `Value::Func`, so they work as local bindings called repeatedly, call
+  arguments to user higher-order functions (indirect `CallValue`), return
+  values of functions, struct fields of function type, arguments to the
+  inline `std.collection.iter.map` loop expansion (one `CallValue` per
+  element), and nested closures returning closures.
+- **Enclosing-frame slot table**: `collect_expr`'s `Closure` arm stays `{}`
+  — closure parameters and body locals live in the synthesized frame, not
+  the enclosing frame. Enclosing locals that are captured already have
+  their slots.
+- **Enabling boundary fixes (all closure-only, non-closure paths
+  byte-identical)**:
+  1. `typeck/infer.rs` `typeck_closure` types the body inside
+     `with_loop_depth(0, ...)` so `break`/`continue` inside a closure cannot
+     bind to an enclosing loop and hit `lower_loop_jump`'s `unreachable!` in
+     the synthesized function's empty `loop_edges` (outer loop depth is
+     restored after the body).
+  2. `resolver/mod.rs` capture classification skips `scopes.get(name) ==
+     None` names (module-path roots like `std` in `std.str.concat`, enum
+     variant path segments) instead of misreporting `UnknownCapture`;
+     `UnknownCapture` in `resolver/error.rs` became unconstructible and was
+     removed. Undeclared identifiers still fail earlier in `resolve_expr`
+     with `UndeclaredVariable`.
+  3. **Review fix — fork-handle captures**: the two-axis Spec review probed
+     `ch = channel<int>(2); f = |x: int| { ch.send(x); ch };` and found it
+     passed typeck (channel moved) then failed at runtime on `PartialApply`
+     with `a channel cannot be copied — split is the only fork point` (we
+     reproduced this before the fix). Because `Type::Func` is `Copy` and
+     closure copies deep-copy the capture list, channel/Future/ptr captures
+     are now rejected statically in the ownership pass on concrete types
+     with new `TypeckErrorKind::ForkHandleCapturedByClosure` (typeck
+     `error.rs` variant + Display arm + `ownership.rs` check + unit test).
+     After the fix the same probe prints `Compile error: typeck: 1 error(s)`
+     with ``error: cannot capture `ch` (`channel<int>`) in a closure ...`` and
+     exits 1 before codegen. Recorded in `PLAN.md` `D2 — Addendum (C-T04)`.
+- **Bytecode / regression**: `MODULE_VERSION` (default, v8) and content-driven
+  v8/v9/v10 rules are unchanged — `PartialApply` lifts a capture-bearing
+  closure module to v8 when no v9/v10 trigger is present, never v11; no
+  `fleen-vm`, `fleen-verify`, `encoder.rs`, or `bytecode.rs` changes.
+- **Files touched**: `fleen-compiler/src/lower/{mod.rs,slots.rs,tests.rs}`,
+  `fleen-compiler/src/typeck/{infer.rs,ownership.rs,error.rs,tests.rs,typed_hir.rs}`
+  (`typed_hir.rs` doc comment only), `fleen-compiler/src/resolver/{mod.rs,hir.rs,error.rs}`
+  (`hir.rs` doc comment only), `fleen-compiler/tests/resolver_integration.rs`,
+  `tests/e2e/valid/closure_{capture,higher_order,nested}.{fln,expected}`,
+  `docs/0.1.3/PLAN.md`, `docs/0.1.3/TICKETS.md`.
+- **Probes run (LESSON L14/L15)**:
+  - `cargo test --offline -p fleen-compiler`: all green (1172 lib tests +
+    integration targets incl. 7 new lower unit tests, 3 new typeck boundary
+    tests + 1 fork-capture typeck test, 1 new resolver integration test).
+  - `cargo test --offline --workspace` and `cargo clippy --offline --workspace
+    --all-targets -- -D warnings` and `cargo fmt -- --check`: green.
+  - `./target/debug/fleen-vm tests/e2e/valid/closure_*.fln` (each compiles,
+    verifies via `fleen-verify`, and executes): `closure_capture` prints
+    `6, 25, ab1, ab2, 42, hi!`, `closure_higher_order` prints
+    `12, 42, 11, 12, 13, 42`, `closure_nested` prints
+    `35, 106, 10, 11, 12, 140, 21` (line-by-line, exit 0, empty stderr,
+    matching the three `.expected` files; run by
+    `fleen-vm/tests/e2e.rs::valid_programs_print_expected_output`).
+  - Unknown-identifier probe `func main(): int { f = |x: int| x + nope; f(1) }`
+    on `fleen-vm`: exit 1, `Compile error: resolve` printing
+    ``error: undeclared variable `nope` `` (plus recovery's `f` note).
 
-**Acceptance**: VM unit tests for closure call + captured value; verify
-rejects malformed closure payloads. (No-op/closed-as-N/A if D1=desugar.)
+### C-T05 — VM/runtime support (only if D1=opcodes)
+**Closed as N/A (C-T04, D1=desugar)**: closures lower to existing
+`Value::Func` values (env = existing `captures` slice, function ref =
+`FuncId` of the synthesized function), dispatched by existing `CallValue`,
+and created with existing `LoadFunc`/`PartialApply` — no new VM value
+representation, no new call/dispatch path, and no v11 or new opcode for
+`fleen-verify`/bytecode reader to gate. Acceptance is discharged by the
+end-to-end verified-and-executed C-T04 fixtures above.
 
 ### C-T06 — Recursive generic types (D3)
 - [ ] Lift `RecursiveEnum` / recursive-struct rejection when recursion is
@@ -130,8 +227,10 @@ with `RecursiveType`.
 ### C-T08 — Closure e2e fixtures + regression
 - [ ] Valid: capture copy, capture move, nested closure, closure as arg,
       closure returning closure (if supported), recursive generic list.
-- [ ] Invalid: use-after-capture-move, mutate-captured, unknown capture,
-      type mismatch, direct recursive type.
+- [ ] Invalid: use-after-capture-move, mutate-captured, unknown capture
+      (pin `undeclared variable` — see C-T02 diagnostic note / PLAN D2
+      C-T04 addendum), fork-handle capture (`ForkHandleCapturedByClosure`,
+      C-T04), type mismatch, direct recursive type.
 - [ ] `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` green.
 
 **Acceptance**: fixtures under `tests/e2e/valid/closure_*.fln` and

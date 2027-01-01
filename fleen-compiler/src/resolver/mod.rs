@@ -1884,7 +1884,9 @@ impl Resolver {
                 let body_hir = self.resolve_expr(*closure.body)?;
                 self.scopes.exit_scope();
 
-                // Classify captures; reject ref-param and unknown captures.
+                // Classify captures; reject ref-param captures. Genuinely
+                // undeclared value identifiers already failed in `resolve_expr`
+                // above (`UndeclaredVariable`), before this loop.
                 let mut captures: Vec<Capture> = Vec::new();
                 let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
                 for (name, span) in free {
@@ -1893,10 +1895,15 @@ impl Resolver {
                     }
                     match self.scopes.get(&name) {
                         None => {
-                            self.add_error(
-                                ResolveErrorKind::UnknownCapture { name: name.clone() },
-                                span,
-                            );
+                            // Not an enclosing value binding: a module-path
+                            // root (`std` in `std.str.concat(s, x)`), an enum
+                            // type segment in `Color.Red`, or an unshadowed
+                            // variant name. `resolve_expr` above already
+                            // resolved `body` (and failed on genuinely
+                            // undeclared identifiers before reaching here),
+                            // so these resolve through module/variant tables
+                            // rather than a captured local binding — skip.
+                            continue;
                         }
                         Some(b) if b.ref_param => {
                             self.add_error(

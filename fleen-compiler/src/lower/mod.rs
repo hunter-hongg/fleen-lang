@@ -14,7 +14,7 @@ mod tests;
 
 use self::cfg::FnBuilder;
 use self::mir::*;
-use self::slots::{SlotAlloc, allocate_slots};
+use self::slots::{SlotAlloc, allocate_closure_slots, allocate_slots};
 use crate::lexer::Span;
 use crate::parser::ast::ResultCtor;
 use crate::resolver::hir::{BindingId, DestructureMode};
@@ -319,6 +319,86 @@ impl LowerCtx {
         Ok(())
     }
 
+    /// Synthesize the top-level function for a closure expression (0.1.3
+    /// C-T04, D1 desugar path as recorded in `PLAN.md` "D1 — As built (C-T04)").
+    /// Its parameter list is the leading environment captures
+    /// (`env_captures`, in capture order) followed by the closure's
+    /// parameters; the closure's runtime representation is the existing
+    /// `Value::Func` whose capture list carries the capture record and
+    /// supplies those leading parameters at `CallValue` time, so no struct
+    /// table entry or new opcode is needed.
+    ///
+    /// Global and function-name captures are deliberately absent from
+    /// `env_captures`: inside the body they resolve through the closure
+    /// frame's global table / function table just like in any other function.
+    ///
+    /// A placeholder `MirFunc` reserves the `FuncId` before lowering the body
+    /// so nested closures push their own synthesized functions after this
+    /// one without shifting indices; the body then replaces the placeholder.
+    fn synthesize_closure_fn(
+        &mut self,
+        env_captures: &[&TypedCaptureHir],
+        params: &[TypedClosureParamHir],
+        body: &TypedExprHir,
+        ty: &Type,
+        span: Span,
+    ) -> Result<FuncId, LowerError> {
+        let total_params = env_captures.len() + params.len();
+        let params_u16 = u16::try_from(total_params).map_err(|_| {
+            LowerError::new(
+                LowerErrorKind::UnsupportedFeature {
+                    feature: "closure with more than 65535 parameters (captures included)",
+                },
+                span,
+            )
+        })?;
+        let ret_type = match ty {
+            Type::Func(_, ret) => (**ret).clone(),
+            _ => body.ty(),
+        };
+        let id = FuncId(self.funcs.len() as u32);
+        self.funcs.push(MirFunc {
+            func_id: id,
+            name: format!("__closure_{}", id.0),
+            params: params_u16,
+            locals: params_u16,
+            entry: BlockId(0),
+            blocks: vec![MirBlock {
+                id: BlockId(0),
+                instrs: vec![MirInstr::new(MirInstrKind::Unit, Span::SYNTHETIC)],
+                terminator: Terminator::Return,
+            }],
+            is_builtin: false,
+            ret_type: ret_type.clone(),
+        });
+        let mut full_param_tys: Vec<Type> = Vec::with_capacity(total_params);
+        full_param_tys.extend(env_captures.iter().map(|cap| cap.ty.clone()));
+        full_param_tys.extend(params.iter().map(|p| p.ty.clone()));
+        self.param_types.insert(id, full_param_tys);
+
+        let slots = allocate_closure_slots(env_captures, params, body);
+        let mut fb = FnBuilder::new();
+        let mut bcx = FnBodyCx {
+            lcx: &mut *self,
+            slots,
+            // Closure bodies are synchronous function bodies; an enclosing
+            // `async func` does not make the closure frame itself async.
+            is_async: false,
+            loop_edges: Vec::new(),
+        };
+        bcx.lower_expr_into(&mut fb, body)?;
+        fb.end(Terminator::Return);
+        let locals = bcx.slots.total();
+        let (entry, blocks) = fb.finish();
+
+        if let Some(func) = self.funcs.get_mut(id.0 as usize) {
+            func.locals = locals;
+            func.entry = entry;
+            func.blocks = blocks;
+        }
+        Ok(id)
+    }
+
     fn lower_funcs(&mut self, items: &[TypedHirItem]) -> Result<(), LowerError> {
         for item in items {
             let TypedHirItem::Decl(TypedDeclHir::Func(f)) = item else {
@@ -390,7 +470,7 @@ fn emit_partial_capture_args(
 /// Control-flow-bearing initializers are rejected: 0.0.1 requires global
 /// initializers to be "simple" (literals, arithmetic, calls, identifiers).
 fn lower_global_init(
-    lcx: &LowerCtx,
+    lcx: &mut LowerCtx,
     expr: &TypedExprHir,
     out: &mut Vec<MirInstr>,
 ) -> Result<(), LowerError> {
@@ -621,6 +701,16 @@ fn lower_global_init(
                 lower_global_init(lcx, e, out)?;
             }
             out.push(MirInstr::new(MirInstrKind::TupleNew(n), *span));
+        }
+        // 0.1.3 C-T04: a global-initializer closure has no enclosing local
+        // frame, so its captures can only be globals/functions — neither is
+        // stored in an env capture list. It lowers to a bare `LoadFunc` of
+        // its synthesized function (which reads globals directly).
+        TypedExprHir::Closure {
+            params, body, ty, ..
+        } => {
+            let fid = lcx.synthesize_closure_fn(&[], params, body, ty, expr.span())?;
+            out.push(MirInstr::new(MirInstrKind::LoadFunc(fid), expr.span()));
         }
         _ => {
             return Err(LowerError::new(
@@ -2072,17 +2162,18 @@ impl<'a> FnBodyCx<'a> {
             TypedExprHir::GenericArgs(g) => {
                 self.lower_expr_into(fb, &g.base)?;
             }
-            // 0.1.3 C-T03 types closures; the lowering path lands in C-T04.
-            // Reject explicitly so a typed closure can never be silently
-            // dropped or miscompiled before then.
-            TypedExprHir::Closure { span, .. } => {
-                return Err(LowerError::new(
-                    LowerErrorKind::UnsupportedFeature {
-                        feature: "closure lowering is not implemented yet",
-                    },
-                    *span,
-                ));
-            }
+            // 0.1.3 C-T04 (D1 desugar path, PLAN "D1 — As built (C-T04)"):
+            // a closure lowers to a synthesized top-level function whose
+            // leading parameters are the local captures, plus a `LoadFunc` /
+            // capture-values / `PartialApply k` sequence producing an
+            // ordinary first-class `Value::Func`.
+            TypedExprHir::Closure {
+                params,
+                captures,
+                body,
+                ty,
+                span,
+            } => self.lower_closure(fb, params, captures, body, ty, *span)?,
             // 0.0.3 V03: one-level element write. Mirrors `AssignField`:
             // evaluate the RHS, duplicate it (the assignment expression's
             // value), then evaluate the index and store — the old element
@@ -2279,6 +2370,65 @@ impl<'a> FnBodyCx<'a> {
         }
         let instr = emit_partial_capture_args(args, span, |a| self.lower_expr_into(fb, a))?;
         fb.emit(instr);
+        Ok(())
+    }
+
+    /// Lower a closure expression (0.1.3 C-T04, D2, D1 C-T04 addendum).
+    ///
+    /// The environment stores only local variable captures (an enclosing
+    /// slot exists for them in `self.slots`). Copy captures are loaded by
+    /// value (`LoadLocal`) and owned local captures are moved out
+    /// (`MoveLocal`, matching the ownership pass's `register_moved` verdict
+    /// and global-capture snapshot rule). The leading captures plus the
+    /// closure's own parameters form the synthesized function's parameter
+    /// list; `PartialApply k` binds exactly those `k` leading parameters
+    /// into `Value::Func::captures`, leaving a function value of the
+    /// closure's `Func` type that existing `CallValue` dispatches through.
+    /// A non-capturing closure needs no `PartialApply` — a bare `LoadFunc`
+    /// already produces a `Value::Func` with an empty capture list and
+    /// avoids lifting the bytecode version for a capture-free closure.
+    /// Captures containing a channel/Future/ptr are rejected earlier by
+    /// typeck (`ForkHandleCapturedByClosure`, D2 C-T04 decision addendum in
+    /// `PLAN.md`), so `PartialApply`'s fork-handle backstop never fires.
+    fn lower_closure(
+        &mut self,
+        fb: &mut FnBuilder,
+        params: &[TypedClosureParamHir],
+        captures: &[TypedCaptureHir],
+        body: &TypedExprHir,
+        ty: &Type,
+        span: Span,
+    ) -> Result<(), LowerError> {
+        let env_captures: Vec<&TypedCaptureHir> = captures
+            .iter()
+            .filter(|cap| self.slots.get(cap.binding_id).is_some())
+            .collect();
+        let fid = self
+            .lcx
+            .synthesize_closure_fn(&env_captures, params, body, ty, span)?;
+        fb.emit(MirInstr::new(MirInstrKind::LoadFunc(fid), span));
+        for cap in &env_captures {
+            // Every `env_captures` entry matched a local slot in `filter`
+            // above and no slot was removed in between; report defensively
+            // rather than unwrap (SPEC §11).
+            let slot = self.slots.get(cap.binding_id).ok_or_else(|| {
+                LowerError::new(
+                    LowerErrorKind::UndeclaredBinding {
+                        name: cap.name.clone(),
+                    },
+                    span,
+                )
+            })?;
+            let kind = if cap.copy || cap.ty.is_copy() {
+                MirInstrKind::LoadLocal(slot)
+            } else {
+                MirInstrKind::MoveLocal(slot)
+            };
+            fb.emit(MirInstr::new(kind, span));
+        }
+        if !env_captures.is_empty() {
+            fb.emit(partial_apply_instr(env_captures.len(), span)?);
+        }
         Ok(())
     }
 
