@@ -2228,6 +2228,7 @@ fn gt13_version_constants_opcodes_tags_and_v10_triggers_are_unchanged() {
                 copy: true,
                 type_param_count: 2,
                 field_skeleton: vec![Type::Param(0), Type::Param(1)],
+                back_edge: false,
             }),
             vec![Type::Int, Type::String],
         )),

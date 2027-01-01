@@ -1008,6 +1008,7 @@ fn is_copy_exhaustive() {
         copy: true,
         type_param_count: 0,
         field_skeleton: Vec::new(),
+        back_edge: false,
     }));
     let owned_info = Type::Struct(Box::new(StructInfo {
         id: StructId(1),
@@ -1015,6 +1016,7 @@ fn is_copy_exhaustive() {
         copy: false,
         type_param_count: 0,
         field_skeleton: Vec::new(),
+        back_edge: false,
     }));
     assert!(copy_info.is_copy());
     assert!(!copy_info.is_owned());
@@ -1028,6 +1030,7 @@ fn is_copy_exhaustive() {
         copy: true,
         type_param_count: 0,
         payloads: Vec::new(),
+        back_edge: false,
     }));
     let owned_enum = Type::Enum(Box::new(EnumInfo {
         id: EnumId(1),
@@ -1035,6 +1038,7 @@ fn is_copy_exhaustive() {
         copy: false,
         type_param_count: 0,
         payloads: Vec::new(),
+        back_edge: false,
     }));
     assert!(copy_enum.is_copy());
     assert!(!copy_enum.is_owned());
@@ -3328,14 +3332,44 @@ fn param_too_few_args_t04() {
 }
 
 #[test]
-fn param_recursive_list_rejected_t04() {
-    // D3 carries forward: `List<T>` naming itself through its parameter is
-    // still a recursive enum.
-    let errs = compile_err("enum List<T> { Cons(T, List<T>), Nil, }");
+fn c_t06_param_recursive_list_and_monomorphization_fixpoint() {
+    // 0.1.3 C-T06 (D3): `List<T>` is permitted and a recursive generic
+    // function over it monomorphizes to one instance per concrete argument
+    // (the D8 worklist deduplicates on `(scheme, concrete args)`).
+    let hir = compile_ok(
+        "enum List<T> { Cons(T, List<T>), Nil }\n\
+         func count<T>(l: List<T>): int {\n\
+             choose move l {\n\
+                 when Nil { 0 }\n\
+                 when Cons(_, rest) { 1 + count(move rest) }\n\
+             }\n\
+         }\n\
+         func main(): int {\n\
+             xs: List<int> = List.Cons(1, List.Nil);\n\
+             print(count(move xs) as string);\n\
+             0\n\
+         }",
+    );
+    crate::typeck::mono::assert_no_placeholders(&hir);
+    let names: Vec<&str> = hir
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            TypedHirItem::Decl(TypedDeclHir::Func(f)) => Some(f.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        names.contains(&"count<int>") && names.iter().filter(|n| **n == "count<int>").count() == 1,
+        "expected one monomorphized count<int> instance: {names:?}"
+    );
+
+    // Bare monomorphic direct recursion stays rejected (`RecursiveType`).
+    let errs = compile_err("enum Bad { A(Bad) }");
     assert!(
         errs.iter()
-            .any(|e| matches!(e.kind, TypeckErrorKind::RecursiveEnum { .. })),
-        "expected recursive enum, got {errs:?}"
+            .any(|e| matches!(e.kind, TypeckErrorKind::RecursiveType { .. })),
+        "expected RecursiveType, got {errs:?}"
     );
 }
 
@@ -4086,6 +4120,7 @@ fn map_is_copy_exhaustive_matrix() {
         copy: false,
         type_param_count: 0,
         field_skeleton: Vec::new(),
+        back_edge: false,
     }));
     assert!(!map_ty(Type::String, s).is_copy());
     // an enum value inside a whitelist key
@@ -4095,6 +4130,7 @@ fn map_is_copy_exhaustive_matrix() {
         copy: false,
         type_param_count: 0,
         payloads: Vec::new(),
+        back_edge: false,
     }));
     assert!(!map_ty(Type::String, e).is_copy());
     // a nested map is still a map — always owned.
@@ -5747,6 +5783,7 @@ fn gt09_struct_app_copy_verdict_is_argument_dependent() {
         copy: false,
         type_param_count: 2,
         field_skeleton: vec![Type::Param(0), Type::Param(1)],
+        back_edge: false,
     });
     assert!(Type::StructApp(info.clone(), vec![Type::Int, Type::Bool]).is_copy());
     assert!(!Type::StructApp(info, vec![Type::String, Type::Int]).is_copy());

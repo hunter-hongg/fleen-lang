@@ -25,7 +25,7 @@ pub struct EnumId(pub u32);
 /// `name` renders error messages without access to the enum table; `copy`
 /// is the cached D2 verdict (an enum is Copy iff every variant payload is
 /// Copy) so the pure `Type::is_copy` stays total.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct EnumInfo {
     pub id: EnumId,
     pub name: Box<str>,
@@ -39,7 +39,22 @@ pub struct EnumInfo {
     /// [`Type::App`] substitute the use-site arguments into these skeletons
     /// and re-run the rule (D2); for a monomorphic enum the skeletons are
     /// simply the concrete payload types.
+    /// Empty when `back_edge` is set (0.1.3 C-T06): pattern/exhaustiveness
+    /// and lowering look up skeletons in the enum table by `id`, never here.
     pub payloads: Vec<Vec<Type>>,
+    /// 0.1.3 C-T06: `true` on a cycle back-edge placeholder inside a
+    /// recursive skeleton, keeping embedded `Type` trees finite. A back-edge
+    /// application is conservatively non-Copy (`is_copy` stops there).
+    pub back_edge: bool,
+}
+
+/// Type identity is the declaration `id`: embedded skeleton snapshots may be
+/// cycle back-edge placeholders, so `payloads` never participates in equality
+/// (0.1.3 C-T06). `Type::App` compares `args` alongside `EnumInfo`.
+impl PartialEq for EnumInfo {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
 }
 
 /// Shared per-declaration struct data carried inside `Type::Struct`
@@ -56,7 +71,7 @@ pub struct EnumInfo {
 /// `is_owned` on a `StructApp` substitute the use-site arguments into the
 /// skeleton and re-run the rule (D4), exactly as `EnumInfo`'s payloads
 /// drive `app_is_copy` (0.0.7 D2).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct StructInfo {
     pub id: StructId,
     pub name: Box<str>,
@@ -68,8 +83,17 @@ pub struct StructInfo {
     /// by [`Type::Param(i)`](Type::Param). `Type::is_copy` / `is_owned` on
     /// a [`Type::StructApp`] substitute the use-site arguments into these
     /// skeletons and re-run the rule (D4); for a monomorphic struct the
-    /// skeletons are simply the concrete field types.
+    /// skeletons are simply the concrete field types. Empty when `back_edge`.
     pub field_skeleton: Vec<Type>,
+    /// 0.1.3 C-T06: cycle back-edge placeholder (mirrors `EnumInfo::back_edge`).
+    pub back_edge: bool,
+}
+
+/// Declaration `id` identity, mirroring [`EnumInfo`]'s `PartialEq`.
+impl PartialEq for StructInfo {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
 }
 
 /// A type in the Fleen type system (0.0.2).
@@ -488,6 +512,11 @@ pub(crate) fn substitute_params(ty: &Type, args: &[Type]) -> Type {
 /// D2 verdict for a fully applied enum type: Copy iff every
 /// argument-substituted variant payload is Copy.
 fn app_is_copy(info: &EnumInfo, args: &[Type]) -> bool {
+    // C-T06: a recursive back-edge is conservatively owned (non-Copy), which
+    // both terminates `is_copy` on recursive types and keeps them move-only.
+    if info.back_edge {
+        return false;
+    }
     info.payloads
         .iter()
         .all(|payload| payload.iter().all(|p| substitute_params(p, args).is_copy()))
@@ -499,6 +528,9 @@ fn app_is_copy(info: &EnumInfo, args: &[Type]) -> bool {
 /// skeleton. The bare `StructInfo.copy` verdict is the monomorphic one and is
 /// not consulted here: the arguments decide.
 fn struct_app_is_copy(info: &StructInfo, args: &[Type]) -> bool {
+    if info.back_edge {
+        return false;
+    }
     info.field_skeleton
         .iter()
         .all(|f| substitute_params(f, args).is_copy())

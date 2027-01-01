@@ -38,6 +38,8 @@ struct StructEntry {
     /// `Param(i)` conversion of field types, mirroring the 0.0.7 enum
     /// mechanism (`EnumEntry::type_params` + `convert_enum_payloads`).
     type_params: Vec<String>,
+    /// `true` once phase-3 field conversion has completed for this struct.
+    converted: bool,
 }
 
 impl StructEntry {
@@ -139,46 +141,67 @@ struct EnumVariantEntry {
     payload_types: Vec<Type>,
 }
 
-/// Collect the names of every named (struct/enum) type mentioned anywhere in
-/// `ty` (recursing through composites and type args) and feed them to `f`.
-fn collect_named_type_refs(ty: &ast::Type, f: &mut impl FnMut(&str)) {
+/// Collect the inline (unindirected) named type references in a field or
+/// payload type for cycle detection (0.1.3 C-T06, D3). `type_params` are the
+/// enclosing declaration's type-parameter names so `T` itself never names
+/// an unrelated declaration of the same name.
+///
+/// - `box<T>` (and pointer position `ptr<T>`, which storage rules seal
+///   separately) is a finite indirection barrier: the walk stops.
+/// - A type application `N<...>` whose arguments are ALL bare type
+///   parameters of the enclosing declaration (`List<T>`, `Pair<T, U>`) is
+///   the type-param indirection permitted by D3: no inline edge to `N`.
+///   Applications with concrete or composite arguments (`B<int>`,
+///   `Foo<List<T>>`) are NOT type-param indirection and emit an inline edge
+///   to `N` (and walk their arguments).
+/// - Other containers (`[T]`, `Result`, tuple, `map`, `ref`, `Func`, …) carry
+///   their payloads by value for this rule and recurse.
+fn collect_inline_cycle_refs(ty: &ast::Type, type_params: &[String], f: &mut impl FnMut(&str)) {
     match ty {
         ast::Type::Named { name, args, .. } => {
-            f(name);
-            for a in args {
-                collect_named_type_refs(a, f);
+            if args.is_empty() {
+                if !type_params.iter().any(|p| p == name) {
+                    f(name);
+                }
+            } else {
+                let type_param_app = args.iter().all(|a| {
+                    matches!(
+                        a,
+                        ast::Type::Named { name, args, .. }
+                            if args.is_empty() && type_params.iter().any(|p| p == name)
+                    )
+                });
+                if !type_param_app {
+                    f(name);
+                    for a in args {
+                        collect_inline_cycle_refs(a, type_params, f);
+                    }
+                }
             }
         }
-        ast::Type::Array(el) | ast::Type::Box(el) | ast::Type::Ref(el) => {
-            collect_named_type_refs(el, f)
-        }
+        ast::Type::Box(_) | ast::Type::Ptr(_) => {}
+        ast::Type::Array(el)
+        | ast::Type::Ref(el)
+        | ast::Type::Future(el)
+        | ast::Type::Channel(el) => collect_inline_cycle_refs(el, type_params, f),
         ast::Type::Tuple(elems) => {
-            // 0.1.0 board A (A-T05): recurse into every element; a tuple
-            // carrying a named type reference is exactly as unusable as any
-            // other declared-before-use violation. (The recursion walk is
-            // A-T05's; the real element typing that would make this a no-op
-            // for valid source is A-T07, and the binding/ownership
-            // disambiguation is A-T08.)
             for e in elems {
-                collect_named_type_refs(e, f);
+                collect_inline_cycle_refs(e, type_params, f);
             }
         }
         ast::Type::Result(ok, err) => {
-            collect_named_type_refs(ok, f);
-            collect_named_type_refs(err, f);
+            collect_inline_cycle_refs(ok, type_params, f);
+            collect_inline_cycle_refs(err, type_params, f);
         }
         ast::Type::Func(params, ret) => {
             for p in params {
-                collect_named_type_refs(p, f);
+                collect_inline_cycle_refs(p, type_params, f);
             }
-            collect_named_type_refs(ret, f);
+            collect_inline_cycle_refs(ret, type_params, f);
         }
-        ast::Type::Future(inner) => collect_named_type_refs(inner, f),
-        ast::Type::Channel(inner) => collect_named_type_refs(inner, f),
-        ast::Type::Ptr(inner) => collect_named_type_refs(inner, f),
         ast::Type::Map { key, value } => {
-            collect_named_type_refs(key, f);
-            collect_named_type_refs(value, f);
+            collect_inline_cycle_refs(key, type_params, f);
+            collect_inline_cycle_refs(value, type_params, f);
         }
         ast::Type::Base(_) | ast::Type::Range => {}
     }
@@ -401,10 +424,16 @@ fn for_each_binding_mut(p: &mut TypedPatternHir, f: &mut impl FnMut(&str, &mut B
 /// cannot be enumerated), and a constructor pattern covers a composite type
 /// only if it covers every declared variant with total payloads.
 /// Conservative: anything not provably total counts as not total.
-fn patterns_are_total(ps: &[&TypedPatternHir], ty: &Type) -> bool {
+/// All enum lookups below read the declaration table by `EnumId` rather than
+/// the embedded `EnumInfo` (which may be a back-edge placeholder with empty
+/// `payloads`, 0.1.3 C-T06). A missing `EnumId` or out-of-range `idx` is a
+/// compiler invariant breach — `enum_id` and `idx` always come from the same
+/// table — so it is reported with `unreachable!` (SPEC §4), never degraded
+/// to `0` variants (which would vacuously cover everything).
+fn patterns_are_total(enum_entries: &[EnumEntry], ps: &[&TypedPatternHir], ty: &Type) -> bool {
     match ty {
-        Type::Enum(info) => enum_group_covers(ps, info, &[]),
-        Type::App(info, args) => enum_group_covers(ps, info, args),
+        Type::Enum(info) => enum_group_covers(enum_entries, ps, info.id, &[]),
+        Type::App(info, args) => enum_group_covers(enum_entries, ps, info.id, args),
         Type::Result(t, e) => {
             let mut ok_payloads: Vec<&TypedPatternHir> = Vec::new();
             let mut err_payloads: Vec<&TypedPatternHir> = Vec::new();
@@ -412,7 +441,8 @@ fn patterns_are_total(ps: &[&TypedPatternHir], ty: &Type) -> bool {
                 collect_result_side_payloads(p, true, &mut ok_payloads);
                 collect_result_side_payloads(p, false, &mut err_payloads);
             }
-            patterns_are_total(&ok_payloads, t) && patterns_are_total(&err_payloads, e)
+            patterns_are_total(enum_entries, &ok_payloads, t)
+                && patterns_are_total(enum_entries, &err_payloads, e)
         }
         // 0.1.0 board A (A-T08): a tuple pattern is total over the tuple
         // type iff every element pattern is total over the matching element
@@ -431,11 +461,13 @@ fn patterns_are_total(ps: &[&TypedPatternHir], ty: &Type) -> bool {
                 elems
                     .iter()
                     .zip(elem_tys)
-                    .all(|(e, t)| patterns_are_total(&[e], t))
+                    .all(|(e, t)| patterns_are_total(enum_entries, &[e], t))
             }
-            _ => non_tuple_pattern_is_total(p, ty),
+            _ => non_tuple_pattern_is_total(enum_entries, p, ty),
         }),
-        _ => ps.iter().any(|p| non_tuple_pattern_is_total(p, ty)),
+        _ => ps
+            .iter()
+            .any(|p| non_tuple_pattern_is_total(enum_entries, p, ty)),
     }
 }
 
@@ -443,13 +475,22 @@ fn patterns_are_total(ps: &[&TypedPatternHir], ty: &Type) -> bool {
 /// enum type. A binding (via or/type-guard) covers the whole type — e.g.
 /// `Some(inner)` binds the entire `Pair<int, string>` payload — otherwise
 /// each variant must be matched by some pattern with total payloads.
-fn enum_group_covers(ps: &[&TypedPatternHir], info: &EnumInfo, args: &[Type]) -> bool {
+fn enum_group_covers(
+    enum_entries: &[EnumEntry],
+    ps: &[&TypedPatternHir],
+    enum_id: EnumId,
+    args: &[Type],
+) -> bool {
     if ps.iter().any(|p| is_binding_pattern(p)) {
         return true;
     }
-    (0..info.payloads.len()).all(|idx| {
+    let Some(entry) = enum_entries.get(enum_id.0 as usize) else {
+        unreachable!("enum scrutinee id always indexes the typeck enum table");
+    };
+    let count = entry.variants.len();
+    (0..count).all(|idx| {
         ps.iter()
-            .any(|p| pattern_covers_variant(p, info, args, idx))
+            .any(|p| pattern_covers_variant(enum_entries, p, enum_id, args, idx))
     })
 }
 
@@ -503,7 +544,13 @@ fn collect_result_side_payloads<'a>(
 /// sub-pattern is itself total over its payload type — `when Pair(1, x)`
 /// does not cover `Pair`, because a `Pair(2, _)` value would fall through
 /// to lower's defensive tail at runtime.
-fn pattern_covers_variant(p: &TypedPatternHir, info: &EnumInfo, args: &[Type], idx: usize) -> bool {
+fn pattern_covers_variant(
+    enum_entries: &[EnumEntry],
+    p: &TypedPatternHir,
+    enum_id: EnumId,
+    args: &[Type],
+    idx: usize,
+) -> bool {
     match p {
         TypedPatternHir::Enum {
             variant_index,
@@ -512,8 +559,14 @@ fn pattern_covers_variant(p: &TypedPatternHir, info: &EnumInfo, args: &[Type], i
         } => {
             *variant_index as usize == idx
                 && payloads.iter().enumerate().all(|(i, sub)| {
-                    match info.payloads.get(idx).and_then(|v| v.get(i)) {
-                        Some(skel) => patterns_are_total(&[sub], &substitute_params(skel, args)),
+                    match enum_entries
+                        .get(enum_id.0 as usize)
+                        .and_then(|e| e.variants.get(idx))
+                        .and_then(|v| v.payload_types.get(i))
+                    {
+                        Some(skel) => {
+                            patterns_are_total(enum_entries, &[sub], &substitute_params(skel, args))
+                        }
                         // Arity is checked before exhaustiveness; a missing
                         // skeleton entry is a malformed tree.
                         None => false,
@@ -523,9 +576,9 @@ fn pattern_covers_variant(p: &TypedPatternHir, info: &EnumInfo, args: &[Type], i
         TypedPatternHir::EnumVariant { variant_index, .. } => *variant_index as usize == idx,
         TypedPatternHir::Or(alts, _) => alts
             .iter()
-            .any(|a| pattern_covers_variant(a, info, args, idx)),
+            .any(|a| pattern_covers_variant(enum_entries, a, enum_id, args, idx)),
         TypedPatternHir::TypeGuard { pattern, .. } => {
-            pattern_covers_variant(pattern, info, args, idx)
+            pattern_covers_variant(enum_entries, pattern, enum_id, args, idx)
         }
         _ => false,
     }
@@ -546,15 +599,18 @@ type CoverageRow<'a> = Vec<Option<&'a TypedPatternHir>>;
 /// total. The 0.0.7 per-arm rule stays first at the call site, so this
 /// disjunct only ever adds coverage.
 fn variant_arms_jointly_total(
+    enum_entries: &[EnumEntry],
     arms: &[TypedChooseArmHir],
-    info: &EnumInfo,
+    enum_id: EnumId,
     args: &[Type],
     idx: usize,
 ) -> bool {
-    let Some(skel) = info.payloads.get(idx) else {
-        // Arity is checked before exhaustiveness; a missing skeleton entry
-        // is a malformed tree.
-        return false;
+    let Some(skel) = enum_entries
+        .get(enum_id.0 as usize)
+        .and_then(|e| e.variants.get(idx))
+        .map(|v| v.payload_types.as_slice())
+    else {
+        unreachable!("variant index comes from iterating the enum table");
     };
     let mut rows: Vec<CoverageRow<'_>> = Vec::new();
     for arm in arms.iter().filter(|arm| arm.guard.is_none()) {
@@ -567,7 +623,7 @@ fn variant_arms_jointly_total(
         "variant pattern rows must match the declared payload arity"
     );
     let types: Vec<Type> = skel.iter().map(|ty| substitute_params(ty, args)).collect();
-    pattern_rows_cover(&rows, &types)
+    pattern_rows_cover(enum_entries, &rows, &types)
 }
 
 /// Whether `rows` jointly match every value of the tuple space `types` —
@@ -582,18 +638,41 @@ fn variant_arms_jointly_total(
 /// the values the rows matched. Per-position totality alone — which ignores
 /// that correlation — is never used, and would be unsound:
 /// `P(Some, None)` + `P(None, Some)` pools total per position while
-/// `P(Some, Some)` falls through. Termination: each split replaces
-/// position 0 with the matched constructor's payload types; enums are
-/// non-recursive (`RecursiveEnum`), so payload types strictly shrink.
-fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
+/// `P(Some, Some)` falls through. Termination (C-T06, updated for recursive
+/// types): an empty surviving row set returns `false` immediately (an
+/// unmatched variant has no rows and covers nothing), and an all-wildcard
+/// column is dropped without splitting. A split into payload columns with
+/// surviving non-wildcard rows therefore only recurses on strictly smaller
+/// `TypedPatternHir` sub-patterns from the finite source patterns.
+fn pattern_rows_cover(
+    enum_entries: &[EnumEntry],
+    rows: &[CoverageRow<'_>],
+    types: &[Type],
+) -> bool {
+    if rows.is_empty() {
+        return false;
+    }
     let Some((t0, rest)) = types.split_first() else {
         // Every position consumed: the rows that survived all splits match
         // the whole tuple path — coverage iff one did.
-        return !rows.is_empty();
+        return true;
     };
     let mut expanded: Vec<CoverageRow<'_>> = Vec::with_capacity(rows.len());
     for row in rows {
         expand_row(row, &mut expanded);
+    }
+    // Wildcard column short-circuit (C-T06): no row discriminates on position
+    // 0, so skip its constructors and advance to `rest` without recursing
+    // into payload types. This keeps recursive enum/struct cycles finite.
+    if expanded
+        .iter()
+        .all(|row| row.first().copied().flatten().is_none())
+    {
+        let tail_rows: Vec<CoverageRow<'_>> = expanded
+            .iter()
+            .map(|row| row.iter().skip(1).copied().collect())
+            .collect();
+        return pattern_rows_cover(enum_entries, &tail_rows, rest);
     }
     match t0 {
         Type::Enum(info) | Type::App(info, _) => {
@@ -601,9 +680,13 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
                 Type::App(_, args) => args,
                 _ => &[],
             };
-            (0..info.payloads.len()).all(|v| {
+            let Some(entry) = enum_entries.get(info.id.0 as usize) else {
+                unreachable!("enum type id in exhaustiveness indexes the enum table");
+            };
+            entry.variants.iter().enumerate().all(|(v, variant)| {
                 // The matched constructor's payloads become the next columns.
-                let ptys: Vec<Type> = info.payloads[v]
+                let ptys: Vec<Type> = variant
+                    .payload_types
                     .iter()
                     .map(|ty| substitute_params(ty, args))
                     .collect();
@@ -636,7 +719,7 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
                         _ => {}
                     }
                 }
-                pattern_rows_cover(&spec, &prepend_types(ptys, rest))
+                pattern_rows_cover(enum_entries, &spec, &prepend_types(ptys, rest))
             })
         }
         Type::Result(t, e) => {
@@ -664,8 +747,15 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
                     _ => {}
                 }
             }
-            pattern_rows_cover(&ok_rows, &prepend_types(vec![t.as_ref().clone()], rest))
-                && pattern_rows_cover(&err_rows, &prepend_types(vec![e.as_ref().clone()], rest))
+            pattern_rows_cover(
+                enum_entries,
+                &ok_rows,
+                &prepend_types(vec![t.as_ref().clone()], rest),
+            ) && pattern_rows_cover(
+                enum_entries,
+                &err_rows,
+                &prepend_types(vec![e.as_ref().clone()], rest),
+            )
         }
         // 0.1.0 board A (A-T15): a tuple is a product, so a tuple-typed
         // position splits exactly like a payload product — the row's tuple
@@ -676,9 +766,8 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
         // `V((Some(x), None))` + `V((None, Some(y)))` + the two
         // complementary arms cover `V((Option<int>, Option<int>))` only
         // once the tuple is split. Termination: a split replaces one
-        // position with that tuple's element types, which are structurally
-        // smaller (recursive types are banned), so nesting strictly
-        // shrinks.
+        // position with that tuple's element types; termination is the
+        // wildcard-column short-circuit above (C-T06).
         Type::Tuple(elem_tys) => {
             let mut spec: Vec<CoverageRow<'_>> = Vec::new();
             for row in &expanded {
@@ -706,7 +795,7 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
                     _ => {}
                 }
             }
-            pattern_rows_cover(&spec, &prepend_types(elem_tys.clone(), rest))
+            pattern_rows_cover(enum_entries, &spec, &prepend_types(elem_tys.clone(), rest))
         }
         // Non-enumerable position (scalars, arrays, ...): only a wildcard
         // slot — a binding — matches every value; literal- or
@@ -719,7 +808,7 @@ fn pattern_rows_cover(rows: &[CoverageRow<'_>], types: &[Type]) -> bool {
                 .filter(|row| row.first().copied().flatten().is_none())
                 .map(|row| row[1..].to_vec())
                 .collect();
-            !surviving.is_empty() && pattern_rows_cover(&surviving, rest)
+            !surviving.is_empty() && pattern_rows_cover(enum_entries, &surviving, rest)
         }
     }
 }
@@ -873,6 +962,10 @@ pub struct TypeChecker {
     structs: Vec<StructEntry>,
     /// Struct name → id (declaration order; duplicates are rejected).
     struct_by_name: HashMap<String, StructId>,
+    /// Active phase-3 field conversions (cycle back-edge guard) and raw
+    /// field types retained until conversion (0.1.3 C-T06).
+    struct_converting: HashSet<usize>,
+    structs_raw: Vec<Vec<(String, ast::Type, Span)>>,
     /// Enum table: entries, name index, and the two conversion-state
     /// fields the on-demand payload pass uses (0.0.6 T04, 0.0.7 T04).
     enums: EnumTable,
@@ -972,11 +1065,15 @@ fn typed_pattern_has_variant_position(p: &TypedPatternHir) -> bool {
 /// a non-constructor type covers nothing). 0.1.0 board A (A-T08) factored
 /// this out so the `Type::Tuple` arm of `patterns_are_total` can reuse it
 /// instead of duplicating the fallthrough.
-fn non_tuple_pattern_is_total(p: &TypedPatternHir, ty: &Type) -> bool {
+fn non_tuple_pattern_is_total(enum_entries: &[EnumEntry], p: &TypedPatternHir, ty: &Type) -> bool {
     match p {
         TypedPatternHir::Ident { .. } => true,
-        TypedPatternHir::Or(alts, _) => alts.iter().any(|a| patterns_are_total(&[a], ty)),
-        TypedPatternHir::TypeGuard { pattern, .. } => patterns_are_total(&[pattern], ty),
+        TypedPatternHir::Or(alts, _) => alts
+            .iter()
+            .any(|a| patterns_are_total(enum_entries, &[a], ty)),
+        TypedPatternHir::TypeGuard { pattern, .. } => {
+            patterns_are_total(enum_entries, &[pattern], ty)
+        }
         _ => false,
     }
 }
@@ -1015,6 +1112,8 @@ impl TypeChecker {
             global_ids: HashSet::new(),
             structs: Vec::new(),
             struct_by_name: HashMap::new(),
+            struct_converting: HashSet::new(),
+            structs_raw: Vec::new(),
             enums: EnumTable::default(),
             func_flags: HashMap::new(),
             features: crate::FeatureTable::empty(),
@@ -1259,6 +1358,7 @@ impl TypeChecker {
                     return Type::Unsupported(name.clone());
                 }
                 if let Some(&id) = self.struct_by_name.get(name) {
+                    self.convert_struct_fields(id.0 as usize);
                     let entry = &self.structs[id.0 as usize];
                     // 0.1.1 G-T07 (D4): a bare name is a type only when the
                     // struct is monomorphic. A parameterized struct's bare
@@ -1275,6 +1375,7 @@ impl TypeChecker {
                                 .iter()
                                 .map(|(_, ty, _)| ty.clone())
                                 .collect(),
+                            back_edge: !entry.converted,
                         }))
                     } else {
                         self.add_error(
@@ -1291,6 +1392,7 @@ impl TypeChecker {
                     // 0.0.7 D1: a bare parameterized enum is not a type — a
                     // monomorphic one keeps `Type::Enum`.
                     if self.enums.entries[id.0 as usize].type_params.is_empty() {
+                        self.convert_enum_payloads(id.0 as usize);
                         Type::Enum(Box::new(self.enum_info_for(id)))
                     } else {
                         let expected = self.enums.entries[id.0 as usize].type_params.len();
@@ -1321,18 +1423,17 @@ impl TypeChecker {
         if let Some(info) = &entry.info {
             return info.clone();
         }
-        // Fallback (callers run `convert_enum_payloads` first; keeping the
-        // rebuild here stays total without `unwrap` — SPEC §11).
+        // Cycle back-edge fallback (C-T06): reached only while `id` is still
+        // mid-conversion on the current conversion stack. `payloads` is left
+        // empty and `back_edge` marks this snapshot as non-Copy back-edge;
+        // skeleton consumers look up `entry.variants` by `EnumId`.
         EnumInfo {
             id,
             name: entry.name.clone().into_boxed_str(),
             copy: entry.copy,
             type_param_count: entry.type_params.len(),
-            payloads: entry
-                .variants
-                .iter()
-                .map(|v| v.payload_types.clone())
-                .collect(),
+            payloads: Vec::new(),
+            back_edge: true,
         }
     }
 
@@ -1386,6 +1487,7 @@ impl TypeChecker {
             return Type::Unsupported(name.to_string());
         }
         let conv_args: Vec<Type> = args.iter().map(|a| self.convert_type(a, span)).collect();
+        self.convert_struct_fields(id.0 as usize);
         // D6: the substituted fields are the concrete slots; re-run the same
         // storable seal the declaration-level field walk applies. The snapshot
         // is taken after the argument-conversion phase (which needs `&mut
@@ -1401,11 +1503,16 @@ impl TypeChecker {
             name: entry_snapshot.name.into_boxed_str(),
             copy: entry_snapshot.copy,
             type_param_count: expected,
-            field_skeleton: entry_snapshot
-                .fields
-                .iter()
-                .map(|(_, ty, _)| ty.clone())
-                .collect(),
+            field_skeleton: if entry_snapshot.converted {
+                entry_snapshot
+                    .fields
+                    .iter()
+                    .map(|(_, ty, _)| ty.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            back_edge: !entry_snapshot.converted,
         };
         Type::StructApp(Box::new(info), conv_args)
     }
@@ -1553,10 +1660,9 @@ impl TypeChecker {
         if !self.enums.converting.insert(id) {
             return;
         }
-        debug_assert!(
-            self.enums.param_scope.is_empty(),
-            "type-parameter scope must be empty outside payload conversion"
-        );
+        // C-T06: nested/on-demand conversions save and restore the enclosing
+        // parameter scope rather than requiring an empty one.
+        let saved_scope = std::mem::take(&mut self.enums.param_scope);
         self.enums.param_scope = self.enums.entries[id].type_params.clone();
         // Take the raw shapes out (`self` is borrowed while converting);
         // every unconverted enum is put back so later conversions still
@@ -1578,7 +1684,7 @@ impl TypeChecker {
                     .collect(),
             })
             .collect();
-        self.enums.param_scope.clear();
+        self.enums.param_scope = saved_scope;
         // Build the canonical `EnumInfo` once (§9): every later bare-enum
         // mention clones it instead of re-running the per-mention rebuild.
         let info = EnumInfo {
@@ -1587,6 +1693,7 @@ impl TypeChecker {
             copy: self.enums.entries[id].copy,
             type_param_count: self.enums.entries[id].type_params.len(),
             payloads: converted.iter().map(|v| v.payload_types.clone()).collect(),
+            back_edge: false,
         };
         self.enums.entries[id].variants = converted;
         self.enums.entries[id].info = Some(info);
@@ -1625,6 +1732,7 @@ impl TypeChecker {
                 copy: false,
                 decl_span: decl.span,
                 type_params: decl.type_params.clone(),
+                converted: false,
             });
             raw.push(
                 decl.fields
@@ -1635,8 +1743,8 @@ impl TypeChecker {
             self.struct_by_name.insert(decl.name.clone(), id);
         }
 
-        // Phase 2a: cycle detection (D1: direct or indirect, including via
-        // `box` — a box field is still an edge to the pointee struct).
+        // Phase 2a: unindirected cycle detection (C-T06, D3: `box` and
+        // type-parameter applications break inline cycles and are legal).
         let mut color: Vec<u8> = vec![0; self.structs.len()]; // 0 white, 1 gray, 2 black
         for start in 0..self.structs.len() {
             if color[start] == 0 {
@@ -1651,59 +1759,61 @@ impl TypeChecker {
             self.structs[id.0 as usize].copy = copy;
         }
 
-        // Phase 3: convert field types now that every verdict is final. The
-        // struct's own type-parameter names resolve to `Param(i)` inside a
-        // field type (0.1.1 G-T06, D1) — the same single-setter scope
-        // discipline as the enum's `param_scope` (0.0.7 T04).
-        for (i, fields) in raw.into_iter().enumerate() {
-            debug_assert!(
-                self.enums.param_scope.is_empty(),
-                "type-parameter scope must be empty outside payload resolution"
-            );
-            self.enums.param_scope = self.structs[i].type_params.clone();
-            let converted: Vec<(String, Type, Span)> = fields
-                .into_iter()
-                .map(|(name, ty, span)| {
-                    let conv = self.convert_type(&ty, span);
-                    // 0.0.4 T07d: channels are non-storable — a field read
-                    // deep-copies owned values, which would fork the shared
-                    // buffer silently. 0.0.4 T08: a Future is non-storable
-                    // for the same reason — the read would fork the suspended
-                    // coroutine frame (this also retires the codegen-side
-                    // debug_assert that used to be the only guard). The check
-                    // sees through array nesting: a `[Future]` field is
-                    // copied wholesale by a field read, and a
-                    // `Result<Future, _>` / `Result<channel<_>, _>` field
-                    // through the payload the derived `Clone` deep-copies.
-                    if conv.contains_channel() {
-                        self.add_error(TypeckErrorKind::ChannelNotStorable, span);
-                    } else if conv.contains_future() {
-                        self.add_error(TypeckErrorKind::FutureNotStorable, span);
-                    } else if conv.contains_ptr() {
-                        // 0.0.5 T02 D1/D2: a pointer field read is a
-                        // safe-code deep copy that would hand out a pointer
-                        // without `unsafe` — pointers are non-storable.
-                        self.add_error(TypeckErrorKind::PtrNotStorable, span);
-                    }
-                    (name, conv, span)
-                })
-                .collect();
-            self.structs[i].fields = converted;
-            self.enums.param_scope.clear();
+        // Phase 3: convert field types now that every copy verdict is final
+        // (on-demand conversion from nested references re-enters safely).
+        self.structs_raw = raw;
+        for i in 0..self.structs.len() {
+            self.convert_struct_fields(i);
         }
+        self.structs_raw = Vec::new();
+    }
+
+    /// Convert one struct's field types into `Type` (0.1.3 C-T06: extracted
+    /// from `collect_structs` phase 3 for on-demand, re-entrant conversion).
+    /// The enclosing `param_scope` is saved and restored around nested
+    /// conversions; re-entry on an in-flight struct is a cycle back-edge and
+    /// leaves `converted == false` so the caller emits a back-edge placeholder.
+    fn convert_struct_fields(&mut self, i: usize) {
+        if self.structs[i].converted {
+            return;
+        }
+        if !self.struct_converting.insert(i) {
+            return;
+        }
+        let saved_scope = std::mem::take(&mut self.enums.param_scope);
+        self.enums.param_scope = self.structs[i].type_params.clone();
+        let fields = std::mem::take(&mut self.structs_raw[i]);
+        let converted: Vec<(String, Type, Span)> = fields
+            .into_iter()
+            .map(|(name, ty, span)| {
+                let conv = self.convert_type(&ty, span);
+                if conv.contains_channel() {
+                    self.add_error(TypeckErrorKind::ChannelNotStorable, span);
+                } else if conv.contains_future() {
+                    self.add_error(TypeckErrorKind::FutureNotStorable, span);
+                } else if conv.contains_ptr() {
+                    self.add_error(TypeckErrorKind::PtrNotStorable, span);
+                }
+                (name, conv, span)
+            })
+            .collect();
+        self.enums.param_scope = saved_scope;
+        self.structs[i].fields = converted;
+        self.structs[i].converted = true;
+        self.struct_converting.remove(&i);
     }
 
     /// Build the enum table from the HIR's enum declarations (0.0.6 T04).
     ///
     /// Three phases, mirroring [`Self::collect_structs`]:
     /// 1. register every declaration's name (duplicates reported);
-    /// 2. cycle detection (`RecursiveEnum`, D2) — an enum payload may not
-    ///    reach the enum being declared — directly, via `box`, or via
-    ///    `[T]` — then copy-ness (`is_copy(E)` = every variant payload is
-    ///    Copy, D1). Enum verdicts may depend on struct verdicts (an enum
-    ///    payload may name a struct), so this pass runs **after**
-    ///    [`Self::collect_structs`]; struct fields cannot name enums in
-    ///    0.0.6, so no reverse dependency exists.
+    /// 2. unindirected cycle detection (`RecursiveType` since C-T06, D3:
+    ///    `box`/pointer barriers and type-param applications are permitted)
+    ///    — then copy-ness (`is_copy(E)` = every variant payload is Copy,
+    ///    D1). Enum verdicts may depend on struct verdicts (an enum payload
+    ///    may name a struct), so this pass runs **after**
+    ///    [`Self::collect_structs`]; struct fields cannot name enums, so no
+    ///    reverse dependency exists.
     /// 3. payload-type conversion with the struct-field storage checks
     ///    (`ChannelNotStorable` / `FutureNotStorable` / `PtrNotStorable`).
     fn collect_enums(&mut self, hir: &Hir) {
@@ -1751,9 +1861,10 @@ impl TypeChecker {
         // payload conversion can re-enter for a later-declared enum.
         self.enums.raw = raw.clone();
 
-        // Phase 2a: cycle detection (D2). Only enum-to-enum edges close an
-        // enum cycle; the struct side is acyclic by construction
-        // (`RecursiveStruct` already ran), so a payload reaching a struct
+        // Phase 2a: unindirected cycle detection (C-T06, D3). Only
+        // enum-to-enum inline edges close an enum cycle; the struct side
+        // has no unindirected cycles (`RecursiveType` already ran) and
+        // cannot name enums back, so a payload reaching a struct
         // terminates there.
         let mut color: Vec<u8> = vec![0; self.enums.entries.len()]; // 0 white, 1 gray, 2 black
         for start in 0..self.enums.entries.len() {
@@ -1784,10 +1895,12 @@ impl TypeChecker {
         self.enums.raw = Vec::new();
     }
 
-    /// DFS cycle detection over enum payload references (0.0.6 D2). `path`
-    /// carries the current stack of enum names; a gray hit closes a cycle
-    /// and reports `RecursiveEnum` with the full path. Struct references
-    /// terminate (they cannot close an enum cycle in 0.0.6).
+    /// DFS cycle detection over unindirected enum payload references
+    /// (0.0.6 D2; narrowed by 0.1.3 C-T06 D3 to edges not passing through
+    /// `box`/pointer or type-parameter application). `path` carries the
+    /// current stack of enum names; a gray hit closes a cycle and reports
+    /// `RecursiveType` with the full path. Struct references terminate
+    /// (structs cannot name enums back).
     fn detect_enum_cycle(
         &mut self,
         id: usize,
@@ -1805,7 +1918,7 @@ impl TypeChecker {
             cycle.push(self.enums.entries[id].name.clone());
             let span = self.enums.entries[id].decl_span;
             self.add_error(
-                TypeckErrorKind::RecursiveEnum {
+                TypeckErrorKind::RecursiveType {
                     path: cycle.join(" → "),
                 },
                 span,
@@ -1817,7 +1930,8 @@ impl TypeChecker {
         }
         color[id] = 1;
         path.push(self.enums.entries[id].name.clone());
-        let refs = self.enum_payload_enum_refs(&raw[id]);
+        let refs =
+            self.enum_payload_enum_refs(&raw[id], &self.enums.entries[id].type_params.clone());
         for r in refs {
             self.detect_enum_cycle(r, raw, color, path);
         }
@@ -1828,11 +1942,15 @@ impl TypeChecker {
     /// Enum ids directly referenced by enum `raw` payload types (via `Named`
     /// names resolved through the enum table; struct names and unknown names
     /// are skipped — they get their own error at conversion time).
-    fn enum_payload_enum_refs(&self, variants: &RawEnumVariants) -> Vec<usize> {
+    fn enum_payload_enum_refs(
+        &self,
+        variants: &RawEnumVariants,
+        type_params: &[String],
+    ) -> Vec<usize> {
         let mut refs = Vec::new();
         for (_, payloads) in variants {
             for (ty, _) in payloads {
-                collect_named_type_refs(ty, &mut |name| {
+                collect_inline_cycle_refs(ty, type_params, &mut |name| {
                     if let Some(&r) = self.enums.by_name.get(name) {
                         refs.push(r.0 as usize);
                     }
@@ -1912,9 +2030,10 @@ impl TypeChecker {
         }
     }
 
-    /// DFS cycle detection over struct field references. `path` carries the
-    /// current stack of struct names; a gray hit closes a cycle and reports
-    /// `RecursiveStruct` with the full path.
+    /// DFS cycle detection over unindirected struct field references
+    /// (0.1.3 C-T06 D3). `path` carries the current stack of struct names;
+    /// a gray hit closes a cycle and reports `RecursiveType` with the full
+    /// path.
     fn detect_struct_cycle(
         &mut self,
         id: usize,
@@ -1932,7 +2051,7 @@ impl TypeChecker {
             cycle.push(self.structs[id].name.clone());
             let span = self.structs[id].decl_span;
             self.add_error(
-                TypeckErrorKind::RecursiveStruct {
+                TypeckErrorKind::RecursiveType {
                     path: cycle.join(" → "),
                 },
                 span,
@@ -1944,7 +2063,7 @@ impl TypeChecker {
         }
         color[id] = 1;
         path.push(self.structs[id].name.clone());
-        let refs = self.struct_field_struct_refs(&raw[id]);
+        let refs = self.struct_field_struct_refs(&raw[id], &self.structs[id].type_params.clone());
         for r in refs {
             self.detect_struct_cycle(r, raw, color, path);
         }
@@ -1955,10 +2074,14 @@ impl TypeChecker {
     /// Struct ids directly referenced by `raw` field types (via `Named`
     /// names resolved through the table; unknown names are skipped here —
     /// they get their own error at conversion time).
-    fn struct_field_struct_refs(&self, fields: &[(String, ast::Type, Span)]) -> Vec<usize> {
+    fn struct_field_struct_refs(
+        &self,
+        fields: &[(String, ast::Type, Span)],
+        type_params: &[String],
+    ) -> Vec<usize> {
         let mut refs = Vec::new();
         for (_, ty, _) in fields {
-            collect_named_type_refs(ty, &mut |name| {
+            collect_inline_cycle_refs(ty, type_params, &mut |name| {
                 if let Some(&r) = self.struct_by_name.get(name) {
                     refs.push(r.0 as usize);
                 }
@@ -4391,9 +4514,17 @@ impl TypeChecker {
                 // `Pair<Option<int>, Option<int>>` although no single arm is
                 // individually total. Strictly additive: any program
                 // exhaustive under the 0.0.7 rule still is.
-                let is_covered = arms.iter().any(|arm| {
-                    arm.guard.is_none() && pattern_covers_variant(&arm.pattern, info, args, idx)
-                }) || variant_arms_jointly_total(arms, info, args, idx);
+                let is_covered =
+                    arms.iter().any(|arm| {
+                        arm.guard.is_none()
+                            && pattern_covers_variant(
+                                &self.enums.entries,
+                                &arm.pattern,
+                                info.id,
+                                args,
+                                idx,
+                            )
+                    }) || variant_arms_jointly_total(&self.enums.entries, arms, info.id, args, idx);
                 if !is_covered {
                     missing.push(variant.name.clone());
                 }
@@ -4424,8 +4555,8 @@ impl TypeChecker {
                 collect_result_side_payloads(&arm.pattern, true, &mut ok_payloads);
                 collect_result_side_payloads(&arm.pattern, false, &mut err_payloads);
             }
-            let ok_covered = patterns_are_total(&ok_payloads, t);
-            let err_covered = patterns_are_total(&err_payloads, e);
+            let ok_covered = patterns_are_total(&self.enums.entries, &ok_payloads, t);
+            let err_covered = patterns_are_total(&self.enums.entries, &err_payloads, e);
             if !ok_covered || !err_covered {
                 let mut missing = Vec::new();
                 if !ok_covered {
@@ -4452,6 +4583,7 @@ impl TypeChecker {
         // the result of running `patterns_are_total` on the tuple type.
         if matches!(scrutinee_type, Type::Tuple(_))
             && patterns_are_total(
+                &self.enums.entries,
                 &arms
                     .iter()
                     .filter(|a| a.guard.is_none())
@@ -7271,6 +7403,7 @@ impl TypeChecker {
                 copy: entry.copy,
                 type_param_count: 0,
                 field_skeleton,
+                back_edge: false,
             }))
         } else {
             // One construction path for every `StructApp` use: arity check,

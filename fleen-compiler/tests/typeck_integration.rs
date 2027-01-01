@@ -195,44 +195,221 @@ fn enum_constructor_payload_type_mismatch_is_rejected() {
 
 #[test]
 fn recursive_enum_is_rejected_directly() {
-    // 0.0.6 T04 (D2): a payload that reaches the enum being declared is a
-    // `RecursiveEnum` error carrying the full path.
+    // 0.1.3 C-T06 (D3): an unindirected direct cycle is `RecursiveType`
+    // carrying the full path.
     let errs = typeck_str("enum E { A, B(E) }\nfunc main(): int = 0")
         .expect_err("a directly recursive enum must be rejected");
     assert!(
         errs.iter().any(|e| matches!(
             e.kind,
-            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveEnum { .. }
+            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveType { .. }
         )),
-        "expected RecursiveEnum, got {errs:?}"
+        "expected RecursiveType, got {errs:?}"
     );
 }
 
 #[test]
 fn recursive_enum_is_rejected_via_array() {
-    // 0.0.6 T04 (D2): the cycle check sees through `[T]` nesting.
+    // 0.1.3 C-T06 (D3): `[T]` is not a D3 indirection — the cycle check
+    // still sees through `[T]` nesting.
     let errs = typeck_str("enum E { A, B([E]) }\nfunc main(): int = 0")
         .expect_err("an array-mediated recursive enum must be rejected");
     assert!(
         errs.iter().any(|e| matches!(
             e.kind,
-            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveEnum { .. }
+            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveType { .. }
         )),
-        "expected RecursiveEnum via [T], got {errs:?}"
+        "expected RecursiveType via [T], got {errs:?}"
     );
 }
 
 #[test]
-fn recursive_enum_is_rejected_via_box() {
-    // 0.0.6 T04 (D2): `box` indirection does not lift the ban in 0.0.6.
-    let errs = typeck_str("enum E { A, B(box<E>) }\nfunc main(): int = 0")
-        .expect_err("a box-mediated recursive enum must be rejected");
+fn recursive_enum_is_allowed_via_box() {
+    // 0.1.3 C-T06 (D3): `box` indirection lifts the ban (lifted in 0.1.3).
+    typeck_str("enum E { A, B(box<E>) }\nfunc main(): int = 0")
+        .expect("a box-mediated recursive enum must typecheck");
+}
+
+#[test]
+fn c_t06_recursive_generic_list_typechecks_and_is_owned() {
+    // 0.1.3 D3 / C-T06: recursion through a type-parameter application
+    // (`List<T>`) lifts the ban; a self-containing declaration is owned
+    // (non-Copy) and `is_copy` terminates.
+    let hir = typeck_str(
+        "enum List<T> { Cons(T, List<T>), Nil }\n\
+         func first_or(l: List<int>, dflt: int): int = dflt\n\
+         func main(): int = 0",
+    )
+    .expect("D3 parameterized recursion must typecheck");
+    let ty = hir.items.iter().find_map(|item| match item {
+        fleen_compiler::typeck::typed_hir::TypedHirItem::Decl(
+            fleen_compiler::typeck::typed_hir::TypedDeclHir::Func(f),
+        ) if f.name == "first_or" => Some(f.params[0].ty.clone()),
+        _ => None,
+    });
+    let ty = ty.expect("first_or signature should survive typeck");
+    assert_eq!(ty.name(), "List<int>");
+    assert!(!ty.is_copy(), "recursive type must not be Copy");
+    assert!(ty.is_owned(), "recursive type is owned");
+}
+
+#[test]
+fn c_t06_direct_unindirected_enum_recursion_reports_recursive_type() {
+    let errs = typeck_str("enum Bad { A(Bad) }\nfunc main(): int = 0")
+        .expect_err("bare inline self-recursion must be rejected");
+    assert!(
+        errs.iter().any(|e| matches!(
+            &e.kind,
+            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveType { path } if path == "Bad → Bad"
+        )),
+        "expected RecursiveType with path Bad → Bad, got {errs:?}"
+    );
+}
+
+#[test]
+fn c_t06_recursive_choose_and_box_indirection_typecheck() {
+    let src = "\
+enum List<T> { Cons(T, List<T>), Nil }
+enum BList { ConsB(int, box<BList>), NilB }
+struct Node { next: box<Node> }
+func sum(l: List<int>): int {
+    choose move l {
+        when Nil { 0 }
+        when Cons(0, rest) { sum(move rest) }
+        when Cons(v, Cons(x, rest2)) { v + x + sum(move rest2) }
+        when Cons(v, _) { v }
+    }
+}
+func blen(b: BList): int {
+    choose move b {
+        when NilB { 0 }
+        when ConsB(_, tail) { 1 }
+    }
+}
+func main(): int { 0 }";
+    typeck_str(src).expect("recursive choose + box indirection must typecheck");
+}
+
+#[test]
+fn c_t06_box_forward_enum_reference_has_canonical_payloads() {
+    // Regression for the pre-C-T06 stub snapshot bug: a `box<C>` field inside
+    // an earlier enum used to embed `payloads: []` for `C`, causing a spurious
+    // non-exhaustive `choose` and `expected box<C>, found box<C>` mismatch.
+    let src = "\
+enum A { B(box<C>) }
+enum C { X(int), Y }
+func f(a: A): int {
+    choose move a {
+        when B(b) {
+            choose deref b {
+                when X(n) { n }
+                when Y { 0 }
+            }
+        }
+    }
+}
+func main(): int { 0 }";
+    typeck_str(src).expect("forward box enum payload must expose canonical variants");
+}
+
+#[test]
+fn c_t06_ptr_and_array_unindirected_cycles_stay_rejected() {
+    // `ptr` positions are cycle barriers but the storage seal rejects them
+    // in both struct fields and enum payloads.
+    for src in [
+        "struct P { next: ptr<P> }\nfunc main(): int = 0",
+        "enum P { Next(ptr<P>) }\nfunc main(): int = 0",
+    ] {
+        let errs = typeck_str(src).expect_err("ptr field/payload remains non-storable");
+        assert!(
+            errs.iter().any(|e| matches!(
+                e.kind,
+                fleen_compiler::typeck::error::TypeckErrorKind::PtrNotStorable
+            )),
+            "expected PtrNotStorable, got {errs:?}"
+        );
+    }
+    // Array-only cycle is not a D3 indirection.
+    let errs = typeck_str("enum E { A, B([E]) }\nfunc main(): int = 0")
+        .expect_err("array-only unboxed cycle stays rejected");
     assert!(
         errs.iter().any(|e| matches!(
             e.kind,
-            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveEnum { .. }
+            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveType { .. }
         )),
-        "expected RecursiveEnum via box, got {errs:?}"
+        "expected RecursiveType for array cycle, got {errs:?}"
+    );
+}
+
+#[test]
+fn c_t06_partial_nested_pattern_on_recursive_payload_is_not_exhaustive() {
+    // `Cons(0, Nil)` matches only a one-node list with head 0 — it must NOT
+    // be treated as covering all `List<int>` values via an empty back-edge
+    // `payloads` vector.
+    let src = "\
+enum List<T> { Cons(T, List<T>), Nil }
+func f(l: List<int>): int {
+    choose move l {
+        when Nil { 0 }
+        when Cons(x, Cons(0, Nil)) { 1 }
+    }
+}
+func main(): int { 0 }";
+    let errs = typeck_str(src).expect_err("partial nested pattern must not cover List<int>");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            fleen_compiler::typeck::error::TypeckErrorKind::ChooseNotExhaustive { .. }
+        )),
+        "expected ChooseNotExhaustive, got {errs:?}"
+    );
+}
+
+#[test]
+fn c_t06_non_exhaustive_recursive_tree_choose_reports_not_exhaustive() {
+    // Review finding: an unmatched `Node` variant on a two-self-field
+    // recursive enum must not recurse forever in `pattern_rows_cover` when
+    // no rows survive a constructor split.
+    let src = "\
+enum Tree<T> { Node(Tree<T>, Tree<T>), Leaf(T) }
+func f(t: Tree<int>): int {
+    choose move t {
+        when Leaf(x) { x }
+    }
+}
+func main(): int = 0";
+    let errs = typeck_str(src).expect_err("missing Node arm must be non-exhaustive");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            fleen_compiler::typeck::error::TypeckErrorKind::ChooseNotExhaustive { .. }
+        )),
+        "expected ChooseNotExhaustive, got {errs:?}"
+    );
+}
+
+#[test]
+fn c_t06_concrete_type_arg_cycles_are_not_type_param_indirection() {
+    // D3's type-param path is `N<T>` with type-parameter arguments — a
+    // concrete application `B<int>` does NOT lift bare inline cycles.
+    let s1 = "struct A { b: B<int> } struct B<T> { a: A, tag: T }\nfunc main(): int = 0";
+    let errs = typeck_str(s1).expect_err("concrete-arg struct cycle must be rejected");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveType { .. }
+        )),
+        "expected RecursiveType for concrete-arg struct cycle, got {errs:?}"
+    );
+
+    let s2 = "enum A { V(B<int>) } enum B<T> { W(A), U(T) }\nfunc main(): int = 0";
+    let errs = typeck_str(s2).expect_err("concrete-arg enum cycle must be rejected");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e.kind,
+            fleen_compiler::typeck::error::TypeckErrorKind::RecursiveType { .. }
+        )),
+        "expected RecursiveType for concrete-arg enum cycle, got {errs:?}"
     );
 }
 

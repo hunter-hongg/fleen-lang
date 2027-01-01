@@ -926,7 +926,8 @@ func area(s: Shape): float {
         when Rect(w, h) { w * h }            // full multi-payload destructuring (0.0.7)
     }                                        // exhaustive (one arm per variant), no otherwise needed
 }
-// `enum` is a reserved word; recursive enums are rejected (`RecursiveEnum`);
+// `enum` is a reserved word; unindirected recursive types are rejected (`RecursiveType`,
+// 0.1.3 C-T06 D3 — `box` and bare type-parameter applications `N<T>` are permitted);
 // enums are not comparable (`==` / `as string` are type errors).
 ```
 
@@ -965,8 +966,10 @@ n = choose 3 {                            // or-patterns (D6) and type guards (D
 > **Rules (0.0.7)**: type parameters are declaration-local identifiers (they are not
 > values); every use site is **fully applied** — both `<>` and `[]` spellings accepted
 > (D9). `is_copy(Option<T>)` is argument-dependent (D2): `Option<int>` is Copy,
-> `Option<string>` is owned (needs `move` / `clone`). Recursive parameterized enums stay
-> rejected (`enum List<T> { Cons(T, List<T>) }` is `RecursiveEnum`, D3). Or-pattern
+> `Option<string>` is owned (needs `move` / `clone`). Recursive parameterized types are
+> permitted since 0.1.3 C-T06 (D3) behind `box` or bare type-parameter applications
+> (`enum List<T> { Cons(T, List<T>) }` is legal, owned/non-Copy); unindirected cycles
+> (`Bad` in `B(Bad)`) are `RecursiveType`. Or-pattern
 > alternatives must bind the same names with the same types
 > (`OrPatternBindingMismatch`); a type guard is compile-time only. Bytecode v7 adds one
 > descriptive `type_param_count: u32` per `enum_defs` entry; no new opcodes (D8).

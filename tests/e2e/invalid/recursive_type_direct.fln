@@ -1,0 +1,7 @@
+// 0.1.3 C-T06 (D3): `enum Bad { A(Bad) }` — direct recursion with no `box`
+// indirection and no type-parameter application — stays rejected.
+enum Bad {
+    A(Bad),
+}
+
+func main(): int = 0

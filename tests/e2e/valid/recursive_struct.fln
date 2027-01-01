@@ -1,0 +1,29 @@
+// 0.1.3 C-T06 (D3): recursive structs — D3's parameterized self-reference
+// form (`Tree<T>` fields) and a finitely inhabited struct recursive through
+// its type-parameter application (`Forest<int>` with `[Forest<int>]` children,
+// empty-array base case) both typecheck, lower, verify, and run.
+
+struct Tree<T> {
+    left: Tree<T>,
+    right: Tree<T>,
+    value: T,
+}
+
+struct Forest<T> {
+    value: T,
+    children: [Forest<T>],
+}
+
+// Field access on D3's `Tree<T>` type is typed, lowered, and codegen'd even
+// though `Tree` itself has no leaf-less base constructor call in `main`.
+func tree_value(t: Tree<int>): int {
+    t.value
+}
+
+func main(): int {
+    leaf: Forest<int> = Forest[int] { value: 5, children: [] };
+    root: Forest<int> = Forest[int] { value: 3, children: [move leaf] };
+    print(root.value as string);
+    print(root.children[0].value as string);
+    0
+}

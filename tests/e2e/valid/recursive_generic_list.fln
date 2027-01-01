@@ -1,0 +1,44 @@
+// 0.1.3 C-T06 (D3): parameterized recursive enum `List<T>` — the
+// type-parameter application `List<T>` and `box` both permit finite
+// recursion. Recursive generic functions reuse the existing D8 worklist
+// (same concrete type args deduplicate), and nested constructor patterns
+// bind payloads through the declaration skeleton table.
+
+enum List<T> {
+    Cons(T, List<T>),
+    Nil,
+}
+
+func sum(l: List<int>): int {
+    choose move l {
+        when Nil { 0 }
+        when Cons(v, rest) { v + sum(move rest) }
+    }
+}
+
+func len<T>(l: List<T>): int {
+    choose move l {
+        when Nil { 0 }
+        when Cons(_, rest) { 1 + len(move rest) }
+    }
+}
+
+func first_pair_sum(l: List<int>): int {
+    choose move l {
+        when Nil { 0 }
+        when Cons(a, Cons(b, _)) { a + b }
+        when Cons(a, _) { a }
+    }
+}
+
+func main(): int {
+    a: List<int> = List.Cons(1, List.Cons(2, List.Cons(3, List.Nil)));
+    print(sum(move a) as string);
+
+    s: List<string> = List.Cons("x", List.Cons("y", List.Nil));
+    print(len(move s) as string);
+
+    p: List<int> = List.Cons(10, List.Cons(20, List.Nil));
+    print(first_pair_sum(move p) as string);
+    0
+}

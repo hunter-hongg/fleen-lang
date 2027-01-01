@@ -1,3 +1,5 @@
+// 0.1.3 C-T06 (D3): direct bare struct field recursion is `RecursiveType`.
+// expect-typeck: RecursiveType
 struct Node {
     next: Node,
 }

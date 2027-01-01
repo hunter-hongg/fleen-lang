@@ -5,9 +5,9 @@
 > may reopen one only by adding a new decision entry to `PLAN.md`, not by
 > editing it silently.
 >
-> **Status**: C-T03–C-T04 landed; C-T05 closed as N/A (D1=desugar); C-T01–C-T02
-> landed in code (C-T02's resolver unit-test boxes remain open);
-> C-T06–C-T13 not started.
+> **Status**: C-T03–C-T04 and C-T06 landed; C-T05 closed as N/A (D1=desugar);
+> C-T01–C-T02 landed in code (C-T02's resolver unit-test boxes remain open);
+> C-T07–C-T13 not started.
 >
 > **Posture reminder**: shape (`shape`/`conform`) remains the interface
 > mechanism — no separate trait layer. Card B (deep `==`, map-key expansion,
@@ -250,15 +250,63 @@ representation, no new call/dispatch path, and no v11 or new opcode for
 end-to-end verified-and-executed C-T04 fixtures above.
 
 ### C-T06 — Recursive generic types (D3)
-- [ ] Lift `RecursiveEnum` / recursive-struct rejection when recursion is
+- [x] Lift `RecursiveEnum` / recursive-struct rejection when recursion is
       behind finite indirection permitted by D3 (`box`/pointer/type-param
       indirection as specified).
-- [ ] Keep direct unbounded recursion rejected (`RecursiveType`).
-- [ ] Ensure monomorphization fixpoint terminates (reuse 0.1.1 D8 caps).
+- [x] Keep direct unbounded recursion rejected (`RecursiveType`).
+- [x] Ensure monomorphization fixpoint terminates (reuse 0.1.1 D8 caps).
 
 **Acceptance**: e2e fixtures for `enum List<T> { Cons(T, List<T>), Nil }`
 and a recursive struct case pass; direct-recursion invalid fixture fails
 with `RecursiveType`.
+
+**As built (C-T06)**:
+- Full design refinement in `PLAN.md` `D3 — As built (C-T06)`: permitted
+  indirection is `box<T>` (with `ptr` positions still sealed by
+  `PtrNotStorable` in fields/payloads) and type-parameter applications
+  `N<...>` such as `List<T>`; bare monomorphic cycles (`Bad → Bad`,
+  `A ↔ B`) and non-D3 containers (`[E]`) report `RecursiveType` (which
+  replaces `RecursiveEnum`/`RecursiveStruct`). Recursive declarations are
+  owned (non-Copy). No VM, verifier, opcode, or bytecode-version changes.
+- **Representation & consumers**: finite `Type` trees via `back_edge`
+  placeholders   (`is_copy` stops there as non-Copy; type-param cycle path applies to
+  applications with bare type-parameter args `N<T>`, while concrete-arg
+  cycles like `B<int>` still fail with `RecursiveType`),
+  `EnumInfo`/`StructInfo` `PartialEq` by declaration `id`, skeleton lookup by `EnumId` in
+  exhaustiveness (`infer.rs`) and pattern lowering (`LowerCtx.enum_payloads`),
+  and all-wildcard column short-circuit in `pattern_rows_cover` for
+  termination on recursive types. On-demand `convert_struct_fields` and
+  re-entrant `convert_enum_payloads` use save/restore `param_scope` and emit
+  `back_edge: true` only on genuine conversion-stack back-edges. This also
+  fixed pre-existing forward-reference bugs (`box<C>` snapshot mismatch and
+  `param_scope` debug panic — see PLAN addendum for exact probes).
+- **Monomorphization**: unchanged D8 worklist and caps (256/scheme,
+  1024/module); generic `len<T>` / `count<T>` over `List<T>` instantiate
+  once per concrete type argument and terminate
+  (`c_t06_param_recursive_list_and_monomorphization_fixpoint` asserts one
+  `count<int>` instance and `assert_no_placeholders`).
+- **Fixtures & tests run (all green on the committed tree)**:
+  - `tests/e2e/valid/recursive_generic_list.{fln,expected}` (`List<T>`
+    `Cons(T, List<T>)`, `sum`, generic `len<T>` over `List<string>`,
+    nested pattern `Cons(a, Cons(b, _))` — prints `6`, `2`, `30`) and
+    `tests/e2e/valid/recursive_struct.{fln,expected}` (D3 `Tree<T>` field
+    reader plus `Forest<int>` recursive struct — prints `3`, `5`) executed
+    and verified by `fleen-vm/tests/e2e.rs::valid_programs_print_expected_output`.
+  - `tests/e2e/invalid/recursive_type_direct.{fln,exit,stderr}` (`enum Bad
+    { A(Bad) }`, exit 1, stderr contains `recursive type is not allowed:
+    Bad → Bad`) and updated `enum_recursive` stderr; obsolete
+    `recursive_param_enum.*` removed from invalid. `enum_param_recursive`,
+    `enum_recursive_via_box`, `struct_recursive_via_box` moved to
+    `tests/typeck/valid/`; four remaining invalid typeck fixtures carry
+    `// expect-typeck: RecursiveType`.
+  - `cargo test --offline -p fleen-compiler --test typeck_integration`
+    (34 tests incl. 8 new `c_t06_*` tests — 6 initial plus 2 two-axis review
+    regressions pinning the `Tree<T>` non-exhaustive stack overflow fix and
+    concrete-arg cycle rejection; PLAN `D3 — As built (C-T06)` review round 1)
+    and `cargo test --offline -p fleen-compiler` all green.
+  - Full gates with project `CARGO_HOME` offline: `cargo test --offline
+    --workspace` all green, `cargo clippy --offline --workspace --all-targets
+    -- -D warnings` clean, `cargo fmt --all -- --check` clean.
 
 ### C-T07 — std.arr higher-order helpers (D7)
 - [ ] Add/adjust std.arr helpers to accept closure/function values (`map`,
@@ -334,10 +382,16 @@ and matching invalid fixtures pinned.
 
 ### D-T01 — DESIGN.md / SYNTAX.ebnf / SPEC.md
 - [ ] Add closure syntax/semantics to `docs/DESIGN.md` (new § or extend
-      functions/ownership) and feature-matrix rows.
-- [ ] Update `docs/SYNTAX.ebnf` for closure expr and any new forms.
+      functions/ownership) and feature-matrix rows; sync recursive-type
+      ban text with C-T06 D3 (DESIGN §9 / `RecursiveEnum` references,
+      `lang_docs` 0.1.3 rule rows, and feature-matrix row).
+- [ ] Update `docs/SYNTAX.ebnf` for closure expr and any new forms; update
+      its stale "recursive enum is rejected" comment to D3's rule.
 - [ ] Update `SPEC.md §13` status line from "planned, not started" as
-      tickets land; keep versioning rules unchanged.
+      tickets land; keep versioning rules unchanged. (The inline enum /
+      parameterized-type `RecursiveEnum` mentions at SPEC §type lines
+      ~929/~968 were updated by C-T06; D-T01 sweeps any remaining stale
+      `RecursiveEnum` mentions outside historical release notes.)
 
 **Acceptance**: docs consistent with implemented behavior; no stale "TBD" left
 for landed features.

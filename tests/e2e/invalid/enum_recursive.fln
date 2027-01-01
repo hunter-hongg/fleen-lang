@@ -1,6 +1,6 @@
-// 0.0.6 T08 e2e: a recursive enum is rejected — an enum's size must be
-// statically known, so a payload may not reach the enum being declared
-// (D2). `box` indirection does not lift the ban in 0.0.6.
+// 0.0.6 T08 e2e; updated 0.1.3 C-T06 (D3): an unindirected direct payload
+// cycle (`B(E)` without `box` or type-parameter application) is still
+// rejected, now with `RecursiveType`. `box` indirection is permitted.
 enum E {
     A,
     B(E),

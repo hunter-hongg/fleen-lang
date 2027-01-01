@@ -312,6 +312,115 @@ recursive occurrence is behind an indirection that makes the size finite).
   recursive types add a type-level fixpoint that stops when the concrete
   argument is fully applied.
 
+### D3 — As built (C-T06): indirection rule, finite `Type` carrier, and `RecursiveType`
+
+C-T06 landed D3 with the clarifications below (original D3 text above
+unchanged; per `TICKETS.md` rule refinements are recorded as an addendum):
+
+- **What counts as permitted indirection**:
+  - `box<T>` stops the inline cycle walk (a genuine heap indirection).
+    `ptr<T>` is also skipped as a cycle edge, but the 0.0.5 storage seal is
+    unchanged: `ptr` struct fields and enum payloads still fail with
+    `PtrNotStorable` (pinned by
+    `c_t06_ptr_and_array_unindirected_cycles_stay_rejected`).
+  - A type application `N<...>` whose arguments are **all bare type
+    parameters of the enclosing declaration** (`List<T>`, `Pair<T, U>`) is
+    the "type parameter" path: no inline edge to `N` itself. Applications
+    with concrete or composite arguments (`B<int>`, `Foo<List<T>>`) are
+    **not** type-param indirection and emit an inline edge to `N` (plus
+    walking their args), so `A { b: B<int> }` / `B<T> { a: A, tag: T }`
+    fails with `RecursiveType` (`A → B → A`) and growing self-applications
+    like `Foo<List<T>>` are conservatively rejected. Type-parameter
+    identifiers themselves (`T`) never match an unrelated struct/enum of
+    the same name. (Cycles expressible only after substituting a type
+    argument into a generic wrapper's `Param` field, such as
+    `struct W<T> { v: T } struct S<T> { w: W<S<T>> }`, are finite `Type`
+    trees via back-edge placeholders and conservatively non-Copy; Fleen
+    runtime `Value` storage is heap-vectored as noted below.)
+  - Other composites (`[T]`, `Result`, tuple, `map`, `ref`, `Func`) do NOT
+    break inline cycles for D3: `enum E { A, B([E]) }` and bare struct
+    cycles (`Node { next: Node }`, `A ↔ B`) remain rejected.
+- **Diagnostic**: disallowed unindirected cycles now report
+  `TypeckErrorKind::RecursiveType { path }` (e.g. `Bad → Bad`,
+  `A → B → A`), superseding and removing `RecursiveStruct` and
+  `RecursiveEnum`. Message: `recursive type is not allowed: <path>` with a
+  `box` indirection help line (replacing the stale 0.0.6 "syntax once it
+  exists" help text).
+- **Why inline `List<T>` needs no VM or bytecode change**: Fleen values are
+  `Value::Enum { payload: Box<[Value]> }` / `Value::Struct(Box<[Value]>)`
+  (fixed-size `Value` handles with heap payload buffers) and
+  `struct_defs`/`enum_defs` store coarse `FieldTypeTag` tags and slot
+  counts. Parameterized types are not monomorphized into new declaration
+  entries — only generic *functions* are monomorphized — so inline
+  `Cons(T, List<T>)` never creates an infinite C-style byte layout.
+  Recursive declarations and their `Type::App`/`Type::StructApp` instances
+  are conservatively **owned (non-Copy)** (`is_copy == false`,
+  `is_owned == true`); non-recursive `Option<int>` Copy behavior is
+  unchanged. `fleen-vm`, `fleen-verify`, `encoder.rs` and `bytecode.rs`
+  are untouched and the bytecode ceiling stays v10.
+- **Finite `Type` trees (`back_edge` + identity `PartialEq`)**: building a
+  skeleton like `Cons(T, List<T>)` cannot embed `List`'s full skeleton
+  inside its own nested `Type::App` infinitely. `EnumInfo`/`StructInfo`
+  therefore carry `back_edge: bool`: a genuine cycle back-edge built while
+  its target declaration is still mid-conversion has `back_edge: true` and
+  empty `payloads`/`field_skeleton`, and `app_is_copy` /
+  `struct_app_is_copy` return `false` immediately on `back_edge` (which
+  both terminates `is_copy` and marks recursive instances owned).
+  `EnumInfo` and `StructInfo` now implement `PartialEq` by declaration `id`
+  (with `Type::App`/`StructApp` comparing `args` as before), so a type's
+  equality never depends on whether its embedded snapshot is canonical or
+  a back-edge placeholder.
+- **Skeleton consumers read the declaration table**: typeck pattern typing
+  already read `self.enums.entries[id].variants`; exhaustiveness
+  (`patterns_are_total`, `enum_group_covers`, `pattern_covers_variant`,
+  `variant_arms_jointly_total`, `pattern_rows_cover`) and lowering's
+  `enum_payload_ty` now also look skeletons up by `EnumId` in the
+  declaration table (`self.enums.entries` and `LowerCtx.enum_payloads`
+  from `TypedEnumDef.payloads`) instead of `info.payloads`. Missing
+  `EnumId`/variant-index invariant breaches hit commented `unreachable!`
+  (never a vacuous `0` variant count). `pattern_rows_cover` returns `false`
+  immediately for an empty surviving row set and short-circuits an
+  all-wildcard column without constructor splitting, so matrix recursion
+  consumes source pattern depth rather than unbounded recursive payload
+  types (pinned by
+  `c_t06_non_exhaustive_recursive_tree_choose_reports_not_exhaustive`).
+- **Re-entrant field/payload conversion**: `convert_enum_payloads` now
+  saves and restores `param_scope` around nested conversions (instead of
+  asserting it is empty), and struct phase 3 was extracted into
+  `convert_struct_fields` with the same save/restore plus on-demand
+  conversion of referenced structs. Only genuine cycle back-edges keep
+  `back_edge: true`; non-recursive forward references get the full
+  converted `info` snapshot.
+- **Enabling boundary fixes (intrinsic to the finite-`Type` design; both
+  reproduced on pre-C-T06 binary before editing)**: these are not standalone
+  cleanups — recursive skeletons require `EnumInfo`/`StructInfo` equality to
+  ignore embedded snapshot depth and require re-entrant payload conversion
+  to preserve `param_scope`. They only turn previously failing/crashing
+  inputs into compiling ones; already-compiling non-recursive output is
+  unchanged (the full workspace suite incl. `std_byte_identity` is green).
+  1. Forward `box<C>` enum field embedded an empty `payloads` snapshot,
+     causing `expected box<C>, found box<C>` on `A.B(box C.X(5))` and a
+     false `choose is not exhaustive for type C: missing X` on
+     `choose clone deref b` (`c_t06_box_forward_enum_reference_has_canonical_payloads`
+     pins the fix).
+  2. `enum A<T> { V(Later<T>) } enum Later<T> { L(T) }` panicked on
+     `debug_assert!(param_scope.is_empty())` (exit 101); fixed by the
+     save/restore scope discipline.
+- **Review round 1 fixes (two-axis review probes, all reproduced pre-fix)**:
+  - `pattern_rows_cover` on `Tree<T>` with non-exhaustive `choose move t
+    { when Leaf(x) { x } }` stack-overflowed (SIGABRT, exit 134): an
+    unmatched variant produced empty `spec` rows which kept splitting
+    `Tree` payloads. Fixed by the empty-rows `false` base case; also added
+    commented `unreachable!` for missing `EnumId`/variant lookups instead of
+    `unwrap_or(0)`/`unwrap_or(&[])`.
+  - `collect_inline_cycle_refs` dropped the edge for *any* non-empty `args`,
+    letting concrete-arg cycles `struct A { b: B<int> } struct B<T> { a: A,
+    tag: T }` (and the enum analogue) compile. Tightened to bare type-param
+    args only (`c_t06_concrete_type_arg_cycles_are_not_type_param_indirection`).
+  - Extended `c_t06_ptr_and_array_unindirected_cycles_stay_rejected` to also
+    assert `ptr` enum payload `PtrNotStorable` (matching the PLAN bullet
+    above).
+
 ### D4 — Deep `==`
 
 `==` (and `!=`) become defined on:

@@ -184,6 +184,11 @@ struct LowerCtx {
     /// (name, argc) → FuncId; the base instance registered in `new` covers
     /// its own arity.
     builtin_arities: HashMap<(String, u16), FuncId>,
+    /// Declaration payload skeletons per `EnumId` (`TypedEnumDef.payloads`).
+    /// Pattern lowering reads these by `EnumId` rather than the `EnumInfo`
+    /// embedded in a nested `Type::App`, which for recursive types can be a
+    /// finite cycle back-edge placeholder with empty `payloads` (C-T06).
+    enum_payloads: Vec<Vec<Vec<Type>>>,
 }
 
 impl LowerCtx {
@@ -213,6 +218,7 @@ impl LowerCtx {
             global_of_binding: HashMap::new(),
             param_types: HashMap::new(),
             builtin_arities: HashMap::new(),
+            enum_payloads: hir.enums.iter().map(|def| def.payloads.clone()).collect(),
         };
         // Builtin functions occupy leading FuncIds.
         for sig in crate::typeck::builtins::builtins() {
@@ -885,26 +891,23 @@ fn dup_kind(ty: &Type) -> MirInstrKind {
 /// against, or the indices are out of range — typeck guarantees a
 /// well-formed, arity-checked pattern tree, so either is a compiler bug and
 /// must not be papered over with a wrong-type lowering.
-fn enum_payload_ty(scrutinee_ty: &Type, variant_index: u32, payload_index: usize) -> Type {
-    match scrutinee_ty {
-        Type::Enum(info) => info
-            .payloads
-            .get(variant_index as usize)
-            .and_then(|v| v.get(payload_index))
-            .cloned()
-            .unwrap_or_else(|| unreachable!("pattern payload indices are arity-checked by typeck")),
-        Type::App(info, args) => {
-            let skel = info
-                .payloads
-                .get(variant_index as usize)
-                .and_then(|v| v.get(payload_index))
-                .unwrap_or_else(|| {
-                    unreachable!("pattern payload indices are arity-checked by typeck")
-                });
-            crate::typeck::typed_hir::substitute_params(skel, args)
-        }
+fn enum_payload_ty(
+    enum_payloads: &[Vec<Vec<Type>>],
+    scrutinee_ty: &Type,
+    variant_index: u32,
+    payload_index: usize,
+) -> Type {
+    let (enum_id, args): (EnumId, &[Type]) = match scrutinee_ty {
+        Type::Enum(info) => (info.id, &[]),
+        Type::App(info, args) => (info.id, args.as_slice()),
         _ => unreachable!("enum pattern lowering only runs on a typeck-approved enum scrutinee"),
-    }
+    };
+    let skel = enum_payloads
+        .get(enum_id.0 as usize)
+        .and_then(|v| v.get(variant_index as usize))
+        .and_then(|v| v.get(payload_index))
+        .unwrap_or_else(|| unreachable!("pattern payload indices are arity-checked by typeck"));
+    crate::typeck::typed_hir::substitute_params(skel, args)
 }
 
 /// Concrete element type of a tuple subject at `index`.
@@ -4127,7 +4130,7 @@ impl<'a> FnBodyCx<'a> {
     ) -> Result<(), LowerError> {
         for (i, subpat) in payloads.iter().enumerate() {
             fb.emit(MirInstr::new(scr.dup.clone(), span));
-            let pty = enum_payload_ty(scr.ty, variant_index, i);
+            let pty = enum_payload_ty(&self.lcx.enum_payloads, scr.ty, variant_index, i);
             fb.emit(MirInstr::new(
                 MirInstrKind::EnumPayload(variant_index, i as u16),
                 span,

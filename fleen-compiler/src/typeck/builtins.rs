@@ -873,6 +873,7 @@ mod tests {
                 copy: true,
                 type_param_count: 1,
                 payloads: vec![vec![Type::Param(0)]],
+                back_edge: false,
             },
             crate::typeck::typed_hir::StructInfo {
                 id: StructId(0),
@@ -880,6 +881,7 @@ mod tests {
                 copy: true,
                 type_param_count: 2,
                 field_skeleton: vec![Type::Param(0), Type::Param(1)],
+                back_edge: false,
             },
         )
     }

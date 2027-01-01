@@ -1,0 +1,7 @@
+// 0.1.3 C-T06 (D3): `box` indirection breaks the inline cycle, so a
+// `box<Node>` field is legal.
+struct Node {
+    next: box<Node>,
+}
+
+func main(): int { 0 }

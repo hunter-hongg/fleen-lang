@@ -194,14 +194,11 @@ pub enum TypeckErrorKind {
     /// see DESIGN §10.3 / U12).
     DerefAssignOfGlobalBox,
     // ---- 0.0.3 V02: struct error family ----
-    /// A struct refers to itself, directly or indirectly (including via
-    /// `box`); the cycle path is reported (`A → B → A`).
-    RecursiveStruct { path: String },
-    /// An enum payload type graph reaches the enum being declared —
-    /// directly, via `box`, or via `[T]` (0.0.6 T04, D2): the
-    /// `RecursiveStruct` cycle check generalized to the enum table. The
-    /// cycle path is reported (`A → B → A`).
-    RecursiveEnum { path: String },
+    /// A struct/enum type cycle with no `box`/pointer or type-parameter
+    /// indirection (`enum Bad { A(Bad) }`, 0.1.3 D3, C-T06; supersedes the
+    /// 0.0.3 `RecursiveStruct` and 0.0.6 `RecursiveEnum` ban diagnostics).
+    /// The cycle path is reported (`A → B → A`).
+    RecursiveType { path: String },
     /// Two enum declarations share one name (0.0.6 T04).
     DuplicateEnumName { name: String },
     /// A struct literal does not initialize a declared field.
@@ -861,20 +858,13 @@ impl TypeckErrorKind {
                      (0.0.2 limit — see DESIGN §10.3)"
                 )
             }
-            TypeckErrorKind::RecursiveStruct { path } => {
+            TypeckErrorKind::RecursiveType { path } => {
                 write!(
                     f,
-                    "recursive struct is not allowed: {path} — a struct's \
-                     size must be statically known; help: break the cycle \
-                     with `box` indirection syntax once it exists"
-                )
-            }
-            TypeckErrorKind::RecursiveEnum { path } => {
-                write!(
-                    f,
-                    "recursive enum is not allowed: {path} — an enum's size \
-                     must be statically known; help: break the cycle with \
-                     `box` indirection syntax once it exists"
+                    "recursive type is not allowed: {path} — an unindirected \
+                     cycle has infinite inline depth; help: break the cycle \
+                     with `box` indirection (e.g. `box<Node>`) or a fully \
+                     applied type-parameter reference"
                 )
             }
             TypeckErrorKind::DuplicateEnumName { name } => {

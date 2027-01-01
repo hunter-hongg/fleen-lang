@@ -1,0 +1,4 @@
+// 0.1.3 C-T06 (D3): parameterized recursion through `List<T>` (a fully
+// applied type-parameter reference) is permitted; `List` is owned (non-Copy).
+enum List<T> { Cons(T, List<T>), Nil }
+func main(): int = 0
