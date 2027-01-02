@@ -750,10 +750,12 @@ zero-opcode work. Plan in `docs/0.1.3/PLAN.md` (D1–D7), tickets in
 (C-T01–C-T04, C-T08; `|params| body`, captures by move/copy, frozen-capture rule,
 `RefCapturedByClosure` / `ForkHandleCapturedByClosure`), recursive generic types
 (C-T06, D3 — `box` / bare type-parameter indirection, `RecursiveType` otherwise), and
-`std.arr.map` / `filter` / `foldl` / `foldr` (C-T07, D7). C-T05 is closed as N/A
-(D1 = desugar; fallback (a) retired — **zero new opcodes, bytecode ceiling stays v10**).
-C-T02's resolver unit-test boxes remain open. Card B (L-T01–L-T05: deep `==`, expanded
-map keys, `for` over map / `string`, file I/O), D-T02 and R-T01–R-T02 are not started.**
+`std.arr.map` / `filter` / `foldl` / `foldr` (C-T07, D7); docs synced (D-T01 —
+`docs/DESIGN.md` §5/§9.8/§10.9/§17, `docs/SYNTAX.ebnf`, this file). C-T05 is closed
+as N/A (D1 = desugar; fallback (a) retired — **zero new opcodes, bytecode ceiling
+stays v10**). C-T02's resolver unit-test boxes remain open. Card B (L-T01–L-T05:
+deep `==`, expanded map keys, `for` over map / `string`, file I/O), D-T02 and
+R-T01–R-T02 are not started.**
 
 ---
 
@@ -1041,58 +1043,6 @@ x = id[int, string](42);  // GenericArgArityMismatch — the count must match th
 > `impl`, operator overloading, closures, recursive generic types, higher-kinded types, default
 > type parameters. See `docs/DESIGN.md` §5/§9.8 and `docs/0.1.1/PLAN.md` D1–D12.
 
-### Closures (0.1.3)
-
-> **Status: Card A landed (C-T01–C-T04, C-T08); the board is in progress.** Closure
-> literals are expression-position values of a function type (`Type::Func`, Copy). The
-> full semantics are in `docs/DESIGN.md` §5 *Closures* and §10.9 *Closure captures*;
-> grammar in `docs/SYNTAX.ebnf` `closure_expr`.
-
-```fleen
-// `|params| body` — parameters are `ident` or `ident: type`, comma-separated,
-// a trailing comma before the closing `|` is tolerated; `||` is zero parameters.
-inc = |x: int| x + 1;                 // annotated: (int) -> int
-add = |a: int, b: int| { a + b };     // block body; params need annotation or an expected type
-answer = || 42;                       // zero parameters
-
-// Closures are values of a function type and type exactly like named functions.
-apply = |f: (int) -> int, x: int| f(x);
-n = apply(inc, 41);                   // n = 42
-
-// A capture is taken by value: a Copy local is copied, an owned local is moved
-// (the source is then `UseAfterMove`); a global is snapshotted at closure creation.
-k = 10;
-plus_k = |x: int| x + k;              // k: int is Copy -> copied
-s = "hi";
-shout = |p: string| std.str.concat(p, s); // s: string is owned -> moved; s is unusable after
-
-// A captured binding is frozen: assigning to it (even a Copy) is `MutationOfCaptured`.
-// A body-local re-binding of the same name is a new local and is legal.
-
-// `std.arr` higher-order helpers (C-T07) consume closures:
-nums = [1, 2, 3];
-doubled = std.arr.map(nums, |x: int| x * 2);
-evens = std.arr.filter(nums, |x: int| x % 2 == 0);
-total = std.arr.foldl(nums, 0, |acc: int, x: int| acc + x);
-```
-
-> **Rules (0.1.3)**: no new keyword and no new token — the parser dispatches on `|` at
-> primary position (`choose` or-patterns `p₁ | p₂` are unaffected). A parameter with no
-> annotation whose type cannot be inferred from an expected function type is
-> `ClosureParamTypeUnknown`; a wrong argument count is `ArityMismatch`. Free variables
-> of the body are captured (Copy locals copied, owned locals moved, globals snapshotted,
-> function names not captured); a `ref` binding captured across the closure boundary is
-> `RefCapturedByClosure`, a channel / `Future` / `ptr` handle is
-> `ForkHandleCapturedByClosure`, and an unknown or self-referencing name is
-> `UndeclaredVariable`. Recursive local closures are not supported — use a named `func`.
-> The body runs at loop depth 0 (`BreakOutsideLoop` / `ContinueOutsideLoop`), `?`
-> propagates from the closure's own `Result` (`QuestionOutsideResultFn` otherwise), and a
-> closure does **not** inherit the enclosing `unsafe` / `trusted` status. Lowering
-> synthesizes one top-level function per closure and reuses the partial-application
-> carrier (`LoadFunc` + captures + `PartialApply(k)`, no `PartialApply` when `k = 0`):
-> **zero new opcodes, no v11**, bytecode ceiling stays v10 (a closure-free module is
-> byte-identical). See `docs/DESIGN.md` §5/§9.8/§10.9 and `docs/0.1.3/PLAN.md` D1–D3.
-
 ### Modules and the std Library (0.0.3)
 
 ```fleen
@@ -1323,13 +1273,6 @@ Feature coverage is tracked per version in the version's `RELEASE_NOTES.md`,
 `docs/<version>/PLAN.md` and `docs/<version>/TICKETS.md` (and in
 `docs/DESIGN.md` §17). The brief status notes below record what each version
 shipped.
-
-**Status of 0.1.3**: **in progress** — Card A landed: closures (C-T01–C-T04, C-T08),
-recursive generic types under D3 (C-T06), and `std.arr.map` / `filter` / `foldl` /
-`foldr` (C-T07); C-T05 closed N/A (D1 = desugar, zero new opcodes, ceiling v10).
-C-T02's resolver unit-test boxes remain open; Card B (deep `==`, expanded map keys,
-`for` over map / `string`, file I/O — L-T01–L-T05), D-T02 and R-T01–R-T02 are **not
-started** (see `docs/0.1.3/TICKETS.md`). Card B features are not implemented.
 
 **Status of 0.1.1**: **released (2026-12-26, the `v0.1.1` tag)** — G-T01–G-T16 +
 E-T01–E-T06 complete. The **generics board** (`docs/0.1.1/PLAN.md` D1–D12,

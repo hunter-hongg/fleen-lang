@@ -1844,8 +1844,9 @@ copy_me = inc;     // copy of the function value, captures included
 
 ### 10.9 Closure captures (0.1.3, D2)
 
-A closure captures the free variables of its body; the capture rules are in §5
-*Closures* and summarized here for the ownership model:
+A closure captures the free variables of its body; this table summarizes the ownership
+model — the frozen-capture rule, join / loop behavior, boundary rationale and lowering
+are specified in §5 *Closures*:
 
 | Capture | Enclosing scope after closure creation |
 |---------|----------------------------------------|
@@ -1854,18 +1855,6 @@ A closure captures the free variables of its body; the capture rules are in §5
 | Global (Copy or owned) | snapshot at creation (deep copy for owned); later global writes are not observed |
 | `ref` parameter | rejected (`RefCapturedByClosure`) |
 | `channel` / `Future` / `ptr` (bare or in a container) | rejected (`ForkHandleCapturedByClosure`) |
-
-- A closure value is Copy (§10.1); copying it deep-copies its capture list, exactly like
-  a partial application's captures (§10.8). That is why fork handles are rejected at the
-  capture site instead of failing at runtime.
-- The frozen set is the enclosing scope's rule only: inside the closure body a capture
-  is the closure's own local value, and nested closures re-freeze at their own level.
-  Freezes union at `if` / `choose` / `select` joins and across `while` / `for` back edges;
-  sibling branches do not leak freezes into each other.
-- Capture lowering reuses the partial-application carrier: the synthesized function takes
-  the variable captures as leading parameters and the value is built with `LoadFunc` +
-  the capture values + `PartialApply(k)` (no `PartialApply` when `k = 0`). No new opcode,
-  no new `MirInstrKind`, no `Value` change.
 
 ---
 
@@ -2117,90 +2106,64 @@ This follows the **concise and clear** principle.
 
 ## 17. Feature Matrix
 
-| Feature | 0.0.1 | 0.0.2 | 0.0.3 | 0.0.4 | 0.0.5 | 0.0.6 | 0.0.7 | 0.0.8 | 0.0.9 | 0.0.10 | 0.0.11 | 0.1.0 | 0.1.1 | 0.1.2 | 0.1.3 |
+| Feature | 0.0.1 | 0.0.2 | 0.0.3 | 0.0.4 | 0.0.5 | 0.0.6 | 0.0.7 | 0.0.8 | 0.0.9 | 0.0.10 | 0.0.11 | 0.1.0 | 0.1.1 | 0.1.3 |
 |---------|-------|-------|-------|-------|-------|-------|-------|-------|-------|--------|--------|-------|-------|-------|-------|
-| `=` binding/assignment | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `const` immutable | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `int` / `bool` / `string` / `float` | ✅ | ✅ (string switches to owned semantics) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `func` single-line / multi-line | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `if` / `elif` / `else` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `while` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `choose` | ✅ | ✅ (+ `Ok`/`Err` patterns) | ✅ | ✅ | ✅ | ✅ | ✅ (+ recursive patterns) | ✅ | ✅ (+ zero-payload variant patterns, D1/D7) | ✅ | ✅ | ✅ (+ tuple patterns) | ✅ | ✅ | ✅ |
-| `Result` | ✅ (type only) | ✅ (+ `Ok`/`Err` constructors, `?`) | ✅ | ✅ | ✅ | ✅ | ✅ (stays builtin, D9) | ✅ | ✅ (+ `otherwise` on a Result scrutinee, D2) | ✅ (declared in std, non-shadowable; D1/D2) | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Function types | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (curried arrow notation behind the flag, §9) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Semicolon `;` | ✅ required | ✅ optional (ASI) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `?` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `move` / `clone` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `box<T>` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `ref` | ❌ | ✅ (parameters only) | ✅ | ✅ (async is borrow-free, §10.6) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `struct` | ❌ | ❌ | ✅ (V02) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `[T]` arrays | ❌ | ❌ | ✅ (V03) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `Range` / `for` | ❌ | ❌ | ✅ (V04) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Modules (`import` / `pub`) | ❌ | ❌ | ✅ (V05) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `std` library (modules + intrinsics) | ❌ | ❌ | ✅ (V06) | ✅ (+ `async` / `concurrent` modules, §6/§9.7) | ✅ | ✅ (+ `concat` / `flatten` / `foldl` / `foldr`) | ✅ | ✅ | ✅ (+ std.str batch: 8 intrinsics, §11) | ✅ | ✅ (+ `std.map` batch: 8 intrinsics, §9.10) | ✅ (+ std.map.entries / substring / slice / chars) | ✅ | ✅ | ✅ (+ `std.arr.map` / `filter` / `foldl` / `foldr` higher-order helpers, C-T07; D7) |
-| std iterator helpers (`std.collection.iter`) | ❌ | ❌ | ✅ (V07, eager) | ✅ | ✅ | ✅ (`fold`→`foldl`, `foldr`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (unchanged) | ✅ | ✅ (unchanged) | ✅ (unchanged) |
-| String interpolation `"${expr}"` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T04–T06, §2/§9.9; D4–D6) | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `map` type + `std.map` intrinsics | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T08: literal, `m[k]` → `Result[V, string]`, chained `m[k][k2]`, always-owned + consuming `insert`/`remove`, key whitelist, 8 intrinsics, §9.10) | ✅ (+ mutable `m[k] = v`, D1/D2) | ✅ | ✅ | ✅ |
-| `flint` package manager | ❌ | ❌ | ✅ (V08) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `async` / `await` / `Future<T>` | ❌ | ❌ | ❌ | ✅ (T02/T05, §6/§9.6) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| Cooperative executor (`std.async.run` / `yield_now` / `std.io.sleep`) | ❌ | ❌ | ❌ | ✅ (T06) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| Channels (`channel<T>` + `std.concurrent.split`) | ❌ | ❌ | ❌ | ✅ (T07, §9.7) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ (+ `close`, `select`; D26–D32) | ✅ | ✅ | ✅ |
-| Pointers `ptr` / `addr` / `deref_ptr` | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06, §10.7) | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `unsafe` / `trusted` | ❌ | ❌ | ❌ | ❌ | ✅ (T03, §12) | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `enum` | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06, §9.8) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| Parameterized enums (`enum Option<T>`, D1–D3) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (§9.8) | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| Nested / or / type-guard patterns (D4–D7) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (§7) | ✅ | ✅ | ✅ | — | ✅ (+ tuple patterns) | ✅ | ✅ | ✅ |
-| Per-file feature flags (`#feature curry`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01, §5; D1/D6) | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| Curried declarations + arrow types | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T02/T03, §5/§9; D2–D4) | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| Implicit partial application (captures, §10.8) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T05/T06; D5/D9–D11) | ✅ | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `break` / `continue` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T03/T04, §6; D4) | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| FFI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — | ❌ (post-0.1.1) | ❌ (post-0.1.x) | ❌ (post-0.1.x) | ❌ (post-0.1.x) |
-| Generics (function-level) | ❌ | ❌ | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | — | ❌ (0.1.1) | ✅ (**unconstrained** function-level generics + parameterized structs, released in 0.1.1; bounds / traits / closures stay ❌) | ✅ | ✅ (+ recursive generic types, D3) |
-| Operator overloading | ❌ | ❌ | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | — | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) |
-| Tuples `(T₁, …, Tₙ)` + destructuring (D1–D12) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D1–D12) | ✅ | ✅ | ✅ |
-| Mutable map write `m[k] = v` (D13–D16) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D13–D16) | ✅ | ✅ | ✅ |
-| `for (k, v)` over a map via `std.map.entries` (D17) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D17) | ✅ | ✅ | ✅ |
-| Extended escapes `\0` `\b` `\f` `\uXXXX` (D18–D20) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D18; `\xHH` dropped, D20) | ✅ | ✅ | ✅ |
-| `std.str.substring` / `slice` / `chars` (D21–D25) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D21–D25) | ✅ | ✅ | ✅ |
-| Channel `close` (D26–D28) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D26–D28) | ✅ | ✅ | ✅ |
-| Channel `select` (D29–D32) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D29–D32) | ✅ | ✅ | ✅ |
-| Bytecode v10 (content-driven: `MapSet`/`TupleNew`/`ChanClose`/`Select`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (§2) | ✅ | ✅ (ceiling unchanged) | ✅ (ceiling unchanged; zero new opcodes) |
-| `FieldTypeTag::Tuple = 14` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ | ✅ | ✅ | ✅ |
-| `shape` / `conform` (bounds + dot method calls) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D1–D4) | ✅ |
-| `fleen-run` standalone executable | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (S-T05–S-T08) | ✅ |
-| Closures / free-variable capture | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ✅ (C-T01–C-T04, C-T08; §5/§10.9; zero new opcodes) |
-| Recursive types revisit (recursive enum / recursive struct) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ✅ (C-T06; D3 — `box` / bare type-param indirection; §9.8 `RecursiveType`) |
-| Full `as` conversion matrix / user conversions | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) |
-| `==` on tuple / struct / array / enum / `Result` / `map` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board — L-T01 not landed) |
-| File I/O | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board — L-T04 not landed) |
-| `for` over `string` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1; `chars` is the escape hatch, D23) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board — L-T03 not landed) |
-| `for` over user types / iterator protocol / lazy iterators | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) |
-| `for x in m` (map directly as iterable) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board — L-T03 not landed) |
-| `async {}` blocks / `select!` / `join!` fan-out | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) |
-
-**0.1.2 status: released (the `v0.1.2` tag, Kiln Kestrel).** The `0.1.2` column is the
-**shape & standalone release** (`docs/0.1.2/PLAN.md` D1–D4): `shape` declarations,
-`conform <Target> <Shape>[<Args>]` implementations, type-parameter bounds `[T: Show]`,
-dot method calls `x.show()`, and the `fleen-run` standalone executable (S-T05–S-T08).
-Bytecode stayed at the content-driven **v10** baseline — zero new opcodes, no
-`FieldTypeTag` / table change, no `fleen-verify` / `fleen-vm` change.
-
-**0.1.3 status: in progress — Board A (closures) and C-T07 (`std.arr` higher-order
-helpers) landed, Board B not started.** The `0.1.3` column is the **closures &
-standard-library completion** board (`docs/0.1.3/PLAN.md` D1–D7, tickets
-`docs/0.1.3/TICKETS.md`): closures with free-variable capture (C-T01–C-T04, C-T08;
-§5 *Closures*, §10.9), recursive generic types under D3 (C-T06; §9.8 *Recursive generic
-types* — `box` / bare type-parameter indirection permitted, `RecursiveType` otherwise),
-and `std.arr.map` / `filter` / `foldl` / `foldr` (C-T07). The closure machinery is
-lowering desugaring — **zero new opcodes, bytecode ceiling still v10**; the closure
-fixtures are `tests/e2e/valid/closure_*.fln` (8 valid) and `tests/e2e/invalid/closure_*.fln`
-(7 invalid), and the recursive-type fixtures are `tests/e2e/valid/recursive_generic_list.fln`,
-`tests/e2e/valid/recursive_struct.fln`, `tests/e2e/invalid/recursive_type_direct.fln`,
-`tests/e2e/invalid/recursive_type_mixed_args.fln`. Board B (deep `==`, expanded map keys,
-`for` over map / `string`, file I/O — L-T01–L-T05) is **not landed**: the `==` / File I/O /
-`for` rows stay ❌. C-T02's resolver unit-test boxes remain open; C-T05 is closed as N/A
-(D1 = desugar). Deep `==`, expanded map keys, `for` over `map` / `string` and file I/O
-stay on the later 0.1.x backlog; no 0.1.3 `lang_docs/` exists yet (D-T02).
+| `=` binding/assignment | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `const` immutable | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `int` / `bool` / `string` / `float` | ✅ | ✅ (string switches to owned semantics) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `func` single-line / multi-line | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `if` / `elif` / `else` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `while` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `choose` | ✅ | ✅ (+ `Ok`/`Err` patterns) | ✅ | ✅ | ✅ | ✅ | ✅ (+ recursive patterns) | ✅ | ✅ (+ zero-payload variant patterns, D1/D7) | ✅ | ✅ | ✅ (+ tuple patterns) | ✅ | ✅ |
+| `Result` | ✅ (type only) | ✅ (+ `Ok`/`Err` constructors, `?`) | ✅ | ✅ | ✅ | ✅ | ✅ (stays builtin, D9) | ✅ | ✅ (+ `otherwise` on a Result scrutinee, D2) | ✅ (declared in std, non-shadowable; D1/D2) | ✅ | ✅ | ✅ | ✅ |
+| Function types | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (curried arrow notation behind the flag, §9) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Semicolon `;` | ✅ required | ✅ optional (ASI) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `?` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `move` / `clone` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `box<T>` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `ref` | ❌ | ✅ (parameters only) | ✅ | ✅ (async is borrow-free, §10.6) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `struct` | ❌ | ❌ | ✅ (V02) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `[T]` arrays | ❌ | ❌ | ✅ (V03) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `Range` / `for` | ❌ | ❌ | ✅ (V04) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Modules (`import` / `pub`) | ❌ | ❌ | ✅ (V05) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `std` library (modules + intrinsics) | ❌ | ❌ | ✅ (V06) | ✅ (+ `async` / `concurrent` modules, §6/§9.7) | ✅ | ✅ (+ `concat` / `flatten` / `foldl` / `foldr`) | ✅ | ✅ | ✅ (+ std.str batch: 8 intrinsics, §11) | ✅ | ✅ (+ `std.map` batch: 8 intrinsics, §9.10) | ✅ (+ std.map.entries / substring / slice / chars) | ✅ | ✅ (+ `std.arr.map` / `filter` / `foldl` / `foldr` higher-order helpers, C-T07; D7) |
+| std iterator helpers (`std.collection.iter`) | ❌ | ❌ | ✅ (V07, eager) | ✅ | ✅ | ✅ (`fold`→`foldl`, `foldr`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (unchanged) | ✅ | ✅ (unchanged) |
+| String interpolation `"${expr}"` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T04–T06, §2/§9.9; D4–D6) | ✅ | ✅ | ✅ | ✅ |
+| `map` type + `std.map` intrinsics | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T08: literal, `m[k]` → `Result[V, string]`, chained `m[k][k2]`, always-owned + consuming `insert`/`remove`, key whitelist, 8 intrinsics, §9.10) | ✅ (+ mutable `m[k] = v`, D1/D2) | ✅ | ✅ |
+| `flint` package manager | ❌ | ❌ | ✅ (V08) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| `async` / `await` / `Future<T>` | ❌ | ❌ | ❌ | ✅ (T02/T05, §6/§9.6) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| Cooperative executor (`std.async.run` / `yield_now` / `std.io.sleep`) | ❌ | ❌ | ❌ | ✅ (T06) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| Channels (`channel<T>` + `std.concurrent.split`) | ❌ | ❌ | ❌ | ✅ (T07, §9.7) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ (+ `close`, `select`; D26–D32) | ✅ | ✅ |
+| Pointers `ptr` / `addr` / `deref_ptr` | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06, §10.7) | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| `unsafe` / `trusted` | ❌ | ❌ | ❌ | ❌ | ✅ (T03, §12) | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| `enum` | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01–T06, §9.8) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| Parameterized enums (`enum Option<T>`, D1–D3) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (§9.8) | ✅ | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| Nested / or / type-guard patterns (D4–D7) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (§7) | ✅ | ✅ | ✅ | — | ✅ (+ tuple patterns) | ✅ | ✅ |
+| Per-file feature flags (`#feature curry`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T01, §5; D1/D6) | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| Curried declarations + arrow types | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T02/T03, §5/§9; D2–D4) | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| Implicit partial application (captures, §10.8) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T05/T06; D5/D9–D11) | ✅ | ✅ | — | ✅ | ✅ | ✅ |
+| `break` / `continue` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (T03/T04, §6; D4) | ✅ | — | ✅ | ✅ | ✅ |
+| FFI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — | ❌ (post-0.1.1) | ❌ (post-0.1.x) | ❌ (post-0.1.x) |
+| Generics (function-level) | ❌ | ❌ | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | — | ❌ (0.1.1) | ✅ (**unconstrained** function-level generics + parameterized structs, released in 0.1.1; bounds / traits / closures stay ❌) | ✅ (+ recursive generic types, D3) |
+| Operator overloading | ❌ | ❌ | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | ❌ (0.1.0) | — | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) |
+| Tuples `(T₁, …, Tₙ)` + destructuring (D1–D12) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (D1–D12) | ✅ | ✅ |
+| Mutable map write `m[k] = v` (D13–D16) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D13–D16) | ✅ | ✅ |
+| `for (k, v)` over a map via `std.map.entries` (D17) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D17) | ✅ | ✅ |
+| Extended escapes `\0` `\b` `\f` `\uXXXX` (D18–D20) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D18; `\xHH` dropped, D20) | ✅ | ✅ |
+| `std.str.substring` / `slice` / `chars` (D21–D25) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D21–D25) | ✅ | ✅ |
+| Channel `close` (D26–D28) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D26–D28) | ✅ | ✅ |
+| Channel `select` (D29–D32) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (D29–D32) | ✅ | ✅ |
+| Bytecode v10 (content-driven: `MapSet`/`TupleNew`/`ChanClose`/`Select`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ (§2) | ✅ | ✅ (ceiling unchanged) |
+| `FieldTypeTag::Tuple = 14` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.0) | ✅ | ✅ | ✅ |
+| Closures / free-variable capture | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ✅ (C-T01–C-T04, C-T08; §5/§10.9) |
+| Recursive types revisit (recursive enum / recursive struct) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ✅ (C-T06; D3 — `box` / bare type-param indirection; §9.8 `RecursiveType`) |
+| Full `as` conversion matrix / user conversions | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) |
+| `==` on tuple / struct / array / enum / `Result` / `map` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board — L-T01 not landed) |
+| File I/O | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board — L-T04 not landed) |
+| `for` over `string` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1; `chars` is the escape hatch, D23) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board — L-T03 not landed) |
+| `for` over user types / iterator protocol / lazy iterators | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) |
+| `for x in m` (map directly as iterable) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board — L-T03 not landed) |
+| `async {}` blocks / `select!` / `join!` fan-out | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ (0.1.1) | ❌ (later 0.1.x board) | ❌ (later 0.1.x board) |
 
 **0.1.1 status: released (the `v0.1.1` tag, 2026-12-26).** The `0.1.1` column is the **generics board** (`docs/0.1.1/PLAN.md`), and its one ✅ is deliberately narrow: **unconstrained** function-level generics plus parameterized structs, compiled by monomorphization (§9.8 *Monomorphization and the `Param` / `Var` invariant*). Bounds, traits / `impl` blocks and closures stay ❌ there. Sixteen rows of this table previously carried only eleven version cells (the `0.1.0` slot was missing); they now read `—` there — the row shipped in that release but the table had not been updated for it.
 
@@ -2290,8 +2253,6 @@ decisions D1–D7 and `docs/0.0.10/TICKETS.md`.**
 | 0.0.11 | the `map` type — `map { k -> v }` literals (`map` a reserved word, D1), `m[k]` access riding the existing `index_suffix` (D4), a `std/map.fln` module with eight intrinsics (D3), always-owned `map[K, V]` (D2), key whitelist `{int, bool, string}` (D5), no `Future`/`channel`/`ptr` in the `V` slot (D6), insertion order preserved (D8); bytecode v9 by the content-driven rule (a module is v9 only when a `NewMap` 0xAF was encoded; every map-free module stays v8, D7) — **implemented (T01–T08 green)**; `docs/0.0.11/PLAN.md` (D1–D8) and `docs/0.0.11/TICKETS.md` (T01–T08); version bumped to 0.0.11, release publication pending |
 | 0.1.0 | the feature-completion release — **four boards**: (A) tuples `(T₁, …, Tₙ)` — literal, type (the 0.0.8 legacy function-type ambiguity resolved syntactically by the presence of `->`, D2), pattern, destructuring binding `(a, b) = expr;` (D1–D12); (B) mutable map write `m[k] = v` (upsert, place-required, D13–D16) + `std.map.entries(m) -> [(K, V)]` for `for (k, v)` (D17); (C) string — the four scalar escapes `\0`/`\b`/`\f`/`\uXXXX` (D18–D20, `docs/0.1.0/PLAN.md` board C) + `std.str.substring`/`slice`/`chars` (D21–D25); (D) concurrency — channel `close` (`recv` EOF returns `unit`, D26–D28) + `select` (`select` a reserved word, tag semantics, D29–D32); bytecode **v10** by the **generalized** content-driven rule — a module is v10 iff its MIR contains at least one of `MapSet` 0xA6 / `MapSetGlobal` 0xAB / `TupleNew` 0xA7 / `TupleGet` 0xA8 / `TupleIs` 0xA9 / `TuplePayload` 0xAA / `ChanClose` 0xCF / `Select` 0xD0; eight new opcodes, `FieldTypeTag::Tuple = 14`, no new table. Two source breaks: `select` reserved; the four escapes now valid. See `docs/0.1.0/PLAN.md` (A/B/C/D D-cards) and `docs/0.1.0/TICKETS.md` (59 cards). **Implemented (boards A–D complete; E-T01/E-T03/E-T10 landed); version bumped to 0.1.0, release publication pending (tag + six-target archives)** |
 | 0.1.1 | **the generics board** (the abstraction machinery cut down to one board — see `docs/0.1.1/PLAN.md` D1–D12): a declaration-local type-parameter layer shared by `func`, `struct` and `enum` (head `<...>`), function-level generics `func id<T>(x: T): T`, parameterized structs `struct Pair<A, B>`, call-site type arguments `[...]` with argument-only inference `id[int](42)` / bare instance value `id[int]` (D3/D7), and `[...]` as the single expression-position spelling — `id<int>(42)` stays rejected with `GenericCallAngleRejected` pointing at `[...]` (D1/D2/D4). Compiled by compile-time **monomorphization** (§9.8 *Monomorphization and the `Param` / `Var` invariant*, D5/D8): **zero new opcodes, zero `FieldTypeTag` / table changes, no `fleen-verify` / `fleen-vm` change** — the bytecode stays v10. Bounds / traits / `impl` blocks, operator overloading, closures `(x) => …` with capture, recursive generic types, deep `==`, the `as` conversion matrix, `for` over user types / `string` / `map`, `async {}` blocks and fan-out, file I/O, method-call syntax, higher-kinded types: **not in 0.1.1** — each keeps its destination on a **later 0.1.x board** with its own `PLAN.md` revision when scheduled (the 21-item historical "0.1.1" backlog in `docs/0.1.0/PLAN.md §0.1`; 2 items land here, 19 move on — audit in `docs/0.1.1/TICKETS.md`). **Released in 0.1.1 (the `v0.1.1` tag, 2026-12-26)** — D13 defers curried generics past 0.1.1. See `docs/0.1.1/PLAN.md` and `docs/0.1.1/TICKETS.md` |
-| 0.1.2 | **the shape & standalone release** (`docs/0.1.2/PLAN.md` D1–D4, S-T05–S-T08): `shape` declarations, `conform <Target> <Shape>[<Args>]` implementations, type-parameter bounds `[T: Show]`, dot method calls `x.show()` (board A, 8 cards), plus the `fleen-run` standalone executable (embedded `.flnc` unpack + one-step `.fln` runner). Bytecode stays the content-driven **v10** baseline — zero new opcodes, no table change — **released (Kiln Kestrel, the `v0.1.2` tag)** |
-| 0.1.3 | **the closures & standard-library completion release** (`docs/0.1.3/PLAN.md` D1–D7): (A) closures with free-variable capture by move for owned values / by copy for Copy values, frozen-capture rule, `ForkHandleCapturedByClosure`, and recursive generic types under D3 (`box` / bare type-parameter indirection) — lowered by desugaring into the existing `Value::Func` carrier, **zero new opcodes, bytecode ceiling v10**; `std.arr.map` / `filter` / `foldl` / `foldr` (C-T07); (B) deep `==`, expanded map keys, `for` over map / `string`, file I/O (L-T01–L-T05) **not landed** |
 
 ### Known Hacks
 
